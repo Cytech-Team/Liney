@@ -4300,6 +4300,7 @@ function ChatList({
 }) {
   const { t, td } = useAppTranslation();
   const [contextMenu, setContextMenu] = useState<{ chat: Chat; x: number; y: number } | null>(null);
+  const contextMenuRef = useRef<HTMLDivElement>(null);
   const [mergeDialogChat, setMergeDialogChat] = useState<Chat | null>(null);
   const [mergeTargetId, setMergeTargetId] = useState("");
   const [mergeBusy, setMergeBusy] = useState(false);
@@ -4352,6 +4353,16 @@ function ChatList({
       window.removeEventListener("pointerdown", close);
       window.removeEventListener("blur", close);
     };
+  }, [contextMenu]);
+  // Keep the menu inside the window when the row is near an edge.
+  useLayoutEffect(() => {
+    const menu = contextMenuRef.current;
+    if (!contextMenu || !menu) return;
+    const bounds = menu.getBoundingClientRect();
+    const left = Math.max(8, Math.min(contextMenu.x, window.innerWidth - bounds.width - 8));
+    const top = Math.max(8, Math.min(contextMenu.y, window.innerHeight - bounds.height - 8));
+    menu.style.left = `${left}px`;
+    menu.style.top = `${top}px`;
   }, [contextMenu]);
   const title = section === "openchat" ? t("OpenChat") : section === "friends" ? t("เพื่อน") : section === "calls" ? t("ประวัติการโทร") : t("แชต");
   // Virtualize the full list instead of silently dropping contacts past 120.
@@ -4483,8 +4494,9 @@ function ChatList({
         </div>
         {visibleChats.length === 0 && <div className="empty-list">{t("ไม่พบรายการ")}</div>}
       </div>
-      {contextMenu ? (
+      {contextMenu ? createPortal((
         <div
+          ref={contextMenuRef}
           className="chat-context-menu"
           style={{ left: contextMenu.x, top: contextMenu.y }}
           onPointerDown={(event) => event.stopPropagation()}
@@ -4525,7 +4537,7 @@ function ChatList({
             </button>
           ) : null}
         </div>
-      ) : null}
+      ), document.body) : null}
       {mergeDialogChat ? (
         <div className="modal-backdrop identity-merge-backdrop" onMouseDown={() => { if (!mergeBusy) setMergeDialogChat(null); }}>
           <section
