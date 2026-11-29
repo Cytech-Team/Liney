@@ -57,6 +57,8 @@ function runEditAction(action, webContents) {
     case "copy": webContents.copy(); break;
     case "paste": webContents.paste(); break;
     case "selectAll": webContents.selectAll(); break;
+    case "undo": webContents.undo(); break;
+    case "redo": webContents.redo(); break;
   }
 }
 
@@ -65,6 +67,8 @@ const EDIT_KEY_ACTIONS = new Map([
   ["KeyC", "copy"],
   ["KeyX", "cut"],
   ["KeyV", "paste"],
+  ["KeyZ", "undo"],
+  ["KeyY", "redo"],
 ]);
 
 /**
@@ -75,8 +79,12 @@ const EDIT_KEY_ACTIONS = new Map([
  */
 export function installNativeEditShortcuts(webContents) {
   const onBeforeInput = (event, input) => {
-    if (input.type !== "keyDown" || input.alt || input.shift || (!input.control && !input.meta)) return;
-    const action = EDIT_KEY_ACTIONS.get(input.code);
+    if (input.type !== "keyDown" || input.alt || (!input.control && !input.meta)) return;
+    const action = input.code === "KeyZ" && input.shift
+      ? "redo"
+      : EDIT_KEY_ACTIONS.get(input.code);
+    // Shift is only meaningful for redo; every other shifted chord stays native.
+    if (input.shift && input.code !== "KeyZ") return;
     if (!action) return;
     event.preventDefault();
     runEditAction(action, webContents);

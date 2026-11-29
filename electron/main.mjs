@@ -305,6 +305,9 @@ function createWindow(label="main", opts={}) {
   // Keep the Edit menu available for native editing and handle keyboard chords
   // at the Electron input boundary, even though the visible menu bar is hidden.
   win.setMenuBarVisibility(false);
+  // autoHideMenuBar still lets Alt reveal the default menu bar. Removing the
+  // window menu means there is nothing for Alt to open.
+  win.setMenu(null);
   installNativeEditShortcuts(win.webContents);
   windows.set(label,win);
   win.on("closed",()=>windows.delete(label));

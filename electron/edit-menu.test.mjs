@@ -49,6 +49,8 @@ describe("Electron native Edit menu", () => {
     webContents.copy = () => calls.push("copy");
     webContents.paste = () => calls.push("paste");
     webContents.selectAll = () => calls.push("selectAll");
+    webContents.undo = () => calls.push("undo");
+    webContents.redo = () => calls.push("redo");
     const uninstall = installNativeEditShortcuts(webContents);
     const send = (input) => {
       let prevented = false;
@@ -56,16 +58,20 @@ describe("Electron native Edit menu", () => {
       return prevented;
     };
 
-    for (const [code, action] of [["KeyA", "selectAll"], ["KeyC", "copy"], ["KeyX", "cut"], ["KeyV", "paste"]]) {
+    for (const [code, action] of [["KeyA", "selectAll"], ["KeyC", "copy"], ["KeyX", "cut"], ["KeyV", "paste"], ["KeyZ", "undo"]]) {
       expect(send({ type: "keyDown", code, key: "ค", control: true })).toBe(true);
     }
-    expect(calls).toEqual(["selectAll", "copy", "cut", "paste"]);
-    expect(getEditActionCalls()).toEqual(["selectAll", "copy", "cut", "paste"]);
+    // Ctrl+Shift+Z and Ctrl+Y are redo; other shifted chords stay native.
+    expect(send({ type: "keyDown", code: "KeyZ", key: "z", control: true, shift: true })).toBe(true);
+    expect(send({ type: "keyDown", code: "KeyY", key: "y", control: true })).toBe(true);
+    expect(calls).toEqual(["selectAll", "copy", "cut", "paste", "undo", "redo", "redo"]);
+    expect(getEditActionCalls()).toEqual(["selectAll", "copy", "cut", "paste", "undo", "redo", "redo"]);
     expect(send({ type: "keyDown", code: "KeyA", key: "a", control: false, meta: false })).toBe(false);
     expect(send({ type: "keyDown", code: "KeyA", key: "a", control: true, shift: true })).toBe(false);
+    expect(send({ type: "keyDown", code: "KeyC", key: "c", control: true, shift: true })).toBe(false);
     expect(send({ type: "keyDown", code: "Unidentified", key: "Process", control: true })).toBe(false);
     expect(send({ type: "keyUp", code: "KeyA", key: "a", control: true })).toBe(false);
-    expect(calls).toHaveLength(4);
+    expect(calls).toHaveLength(7);
 
     uninstall();
     expect(webContents.listenerCount("before-input-event")).toBe(0);
