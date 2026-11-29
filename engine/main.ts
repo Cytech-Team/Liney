@@ -7465,6 +7465,14 @@ async function handle(request: any) {
               }
               : {}),
           };
+          // media-upload-tmp is removed on startup and only re-created by the
+          // picker path, so a forward must create it and stage the bytes before
+          // anything is persisted (a saved row without a file would otherwise be
+          // retried forever by the outbox).
+          if (media) {
+            ensurePrivateDirectory(mediaUploadTempDir);
+            await writeFileAsync(record.filePath!, media.bytes, { mode: 0o600, flag: "w" });
+          }
           database.saveOutbox(ACCOUNT_ID, record);
           database.upsertMessage(ACCOUNT_ID, {
             id: localId,
@@ -7478,7 +7486,6 @@ async function handle(request: any) {
             status: "sending",
           });
           if (media) {
-            await writeFileAsync(record.filePath!, media.bytes, { mode: 0o600, flag: "w" });
             await sendMediaOutbox(record);
           } else {
             await sendOutbox(record);
