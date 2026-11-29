@@ -88,3 +88,12 @@ export function officialLineMessageUrl(chatId: string, messageId: string): strin
   const params = new URLSearchParams({ chatId, messageId });
   return `line://nv/chatMsg?${params.toString()}`;
 }
+
+/** Content types the engine can re-send as a forward (mirrors engine/forward.ts). */
+export const FORWARDABLE_CONTENT_TYPES = [0, 1, 2, 3, 7, 14, 22];
+
+export function isForwardableMessage(message: { contentType?: number; unsent?: boolean; status?: string }): boolean {
+  return !message.unsent
+    && (message.status ?? "sent") === "sent"
+    && FORWARDABLE_CONTENT_TYPES.includes(Number(message.contentType ?? 0));
+}

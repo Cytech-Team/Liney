@@ -1769,3 +1769,10 @@ button.message-mention:focus-visible { outline: 2px solid color-mix(in srgb, #16
 .user-profile-mid { max-width: 100%; margin: 0; color: var(--muted); font-size: 10px; overflow-wrap: anywhere; }
 .user-profile-error { margin: 0; color: #e06464; font-size: 11px; line-height: 1.5; }
 .user-profile-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 10px; }
+
+.message-forwarded-label {
+  font-size: 11px;
+  opacity: .6;
+  margin-bottom: 2px;
+  padding-inline: 4px;
+}

@@ -12,6 +12,7 @@ import { renameGroup, inviteGroupFriends, leaveGroup, leaveSquareChat, renameFri
 import { uploadProfileAvatar } from "./profile-media";
 import { loginWithAuthToken, loginWithPassword, loginWithQR, Client as LineJsRuntimeClient, SquareMessage, TalkMessage, User as LineJsUser, type Client } from "@evex/linejs";
 import { BaseClient } from "@evex/linejs/base";
+import { LINEStruct } from "@evex/linejs/thrift";
 import { MemoryStorage } from "@evex/linejs/storage";
 import { parseCancelCall, parseIncomingCall } from "@evex/linejs/call";
 
@@ -100,6 +101,9 @@ export const LineJsAdapter = {
   getTalkMessageReadRanges,
   talkMessageEditState,
   replyTargetMessageId,
+  isForwardedMessage,
+  sendTalkForward,
+  sendSquareForward,
   getUserFriendIds,
   getSquareChatStatus,
   fetchSquareChatEvents,
@@ -645,6 +649,25 @@ export function replyTargetMessageId(value: unknown): string | undefined {
   if (relation !== 3 && String(relation ?? "").trim().toUpperCase() !== "REPLY") return undefined;
   const id = String(nested.relatedMessageId ?? "").trim();
   return id || undefined;
+}
+
+/**
+ * Forwarded messages use relatedMessageId too, but LINE's clients mark them
+ * with a FORWARD relation (wire value 0) and/or the "forward" code in
+ * contentMetadata. Both shapes appear in real history; accept either.
+ */
+export function isForwardedMessage(value: unknown): boolean {
+  const wrapper = value && typeof value === "object" ? value as Record<string, unknown> : {};
+  const nested = wrapper.message && typeof wrapper.message === "object"
+    ? wrapper.message as Record<string, unknown>
+    : wrapper;
+  const metadata = nested.contentMetadata && typeof nested.contentMetadata === "object"
+    ? nested.contentMetadata as Record<string, unknown>
+    : {};
+  if (String(metadata.message_relation_type_code ?? "").trim().toLowerCase() === "forward") return true;
+  const relation = nested.messageRelationType;
+  const forwarded = relation === 0 || (typeof relation === "string" && relation.trim().toUpperCase() === "FORWARD");
+  return forwarded && Boolean(String(nested.relatedMessageId ?? "").trim());
 }
 
 export type TalkMessageEditState = {
@@ -1341,9 +1364,10 @@ export async function sendTalkMediaE2EE(
     preview?: Blob;
     durationMs?: number;
     relatedMessageId?: string;
+    relation?: ForwardSendRelation;
   },
 ): Promise<unknown> {
-  const { to, oType, data, filename, preview, durationMs, relatedMessageId } = options;
+  const { to, oType, data, filename, preview, durationMs, relatedMessageId, relation } = options;
   if (!(to.startsWith("u") || to.startsWith("c"))) throw new Error("invalid Talk MID");
 
   const typeSet: Record<TalkMediaObjectType, [string, number]> = {
@@ -1416,20 +1440,158 @@ export async function sendTalkMediaE2EE(
       : {}),
     ...durationMetadata,
   };
-  const buildEncryptedMessage = async () => ({
-    to,
-    chunks: await base.e2ee.encryptE2EEMessage(
+  const buildEncryptedMessage = async () => {
+    const chunks = await base.e2ee.encryptE2EEMessage(
       to,
       { keyMaterial: encrypted.keyMaterial, fileName: filename || "line." + ext },
       contentType,
-    ),
-    contentType,
-    contentMetadata,
-    ...(relatedMessageId ? { relatedMessageId } : {}),
-    e2ee: true,
-  });
+    );
+    if (relation) {
+      return {
+        to,
+        chunks,
+        contentType,
+        contentMetadata,
+        relatedMessageId: relation.relatedMessageId,
+        messageRelationType: "FORWARD",
+        relatedMessageServiceCode: relation.relatedMessageServiceCode,
+      };
+    }
+    return {
+      to,
+      chunks,
+      contentType,
+      contentMetadata,
+      ...(relatedMessageId ? { relatedMessageId } : {}),
+      e2ee: true,
+    };
+  };
+
+  if (relation) {
+    const talk = (client as any).base.talk;
+    const send = async () => request(
+      client,
+      LINEStruct.sendMessage_args({ seq: await getReqseq(client), message: await buildEncryptedMessage() } as any),
+      "sendMessage",
+      talk.protocolType,
+      true,
+      talk.requestPath,
+    );
+    try {
+      return await send();
+    } catch (error) {
+      if (!isTalkSenderKeyError(error)) throw error;
+      await updateE2EESenderKey(client);
+      return await send();
+    }
+  }
 
   return sendTalkMessage(client, await buildEncryptedMessage(), buildEncryptedMessage);
+}
+
+export type ForwardSendRelation = {
+  relatedMessageId: string;
+  relatedMessageServiceCode: "TALK" | "SQUARE";
+};
+
+export type TalkForwardOptions = {
+  to: string;
+  text?: string;
+  contentType: number;
+  contentMetadata?: Record<string, string>;
+  relatedMessageId: string;
+  relatedMessageServiceCode: "TALK" | "SQUARE";
+  e2ee: boolean;
+};
+
+/**
+ * Send a message that carries LINE's forward relation. LINEJS's own
+ * sendMessage rewrites any relatedMessageId to relation REPLY, so forwards
+ * must build the thrift arguments themselves.
+ */
+export async function sendTalkForward(client: LineClient, options: TalkForwardOptions): Promise<unknown> {
+  const talk = (client as any).base.talk;
+  const contentMetadata: Record<string, string> = { ...(options.contentMetadata ?? {}) };
+  const buildMessage = async (): Promise<Record<string, unknown>> => {
+    const message: Record<string, unknown> = {
+      to: options.to,
+      contentType: options.contentType,
+      contentMetadata,
+      relatedMessageId: options.relatedMessageId,
+      messageRelationType: "FORWARD",
+      relatedMessageServiceCode: options.relatedMessageServiceCode,
+      // Letter Sealing covers the body: LINEJS's own E2EE path drops the
+      // plaintext field, and so must a forward.
+      ...(options.text !== undefined && !options.e2ee ? { text: options.text } : {}),
+    };
+    if (options.e2ee) {
+      message.chunks = await (client as any).base.e2ee.encryptE2EEMessage(options.to, options.text ?? " ", options.contentType);
+      Object.assign(contentMetadata, {
+        e2eeVersion: "2",
+        contentType: String(options.contentType || 0),
+        e2eeMark: "2",
+      });
+    }
+    return message;
+  };
+  const send = async () => request(
+    client,
+    LINEStruct.sendMessage_args({ seq: await getReqseq(client), message: await buildMessage() } as any),
+    "sendMessage",
+    talk.protocolType,
+    true,
+    talk.requestPath,
+  );
+  try {
+    return await send();
+  } catch (error) {
+    if (!options.e2ee || !isTalkSenderKeyError(error)) throw error;
+    await updateE2EESenderKey(client);
+    try {
+      return await send();
+    } catch (retryError) {
+      if (isTalkSenderKeyError(retryError)) {
+        throw new Error(
+          "LINE still rejects the verified E2EE sender key. Reconnect this LINE account to refresh its encrypted session.",
+          { cause: retryError },
+        );
+      }
+      throw retryError;
+    }
+  }
+}
+
+export async function sendSquareForward(
+  client: LineClient,
+  options: {
+    squareChatMid: string;
+    text?: string;
+    contentType: number;
+    contentMetadata?: Record<string, string>;
+    relatedMessageId: string;
+    relatedMessageServiceCode: "TALK" | "SQUARE";
+  },
+): Promise<unknown> {
+  const square = (client as any).base.square;
+  const fields = LINEStruct.SquareService_sendMessage_args({
+    request: {
+      reqSeq: await (client as any).base.getReqseq("sq"),
+      squareChatMid: options.squareChatMid,
+      squareMessage: {
+        squareMessageRevision: 4,
+        message: {
+          to: options.squareChatMid,
+          text: options.text,
+          contentType: options.contentType,
+          contentMetadata: options.contentMetadata ?? {},
+          relatedMessageId: options.relatedMessageId,
+          messageRelationType: "FORWARD",
+          relatedMessageServiceCode: options.relatedMessageServiceCode,
+        },
+      },
+    },
+  } as any);
+  return request(client, fields, "sendMessage", square.protocolType, true, square.requestPath);
 }
 
 export function getReqseq(client: LineClient) {

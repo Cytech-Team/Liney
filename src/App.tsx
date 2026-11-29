@@ -27,6 +27,7 @@ import {
   LoaderCircle,
   LogIn,
   LogOut,
+  Forward,
   Maximize2,
   Mail,
   MessageCircle,
@@ -74,10 +75,11 @@ import { LineNotesModal } from "./components/LineNotesModal";
 import { LineProfileSettings } from "./components/LineProfileSettings";
 import { FriendSyncDiagnostics } from "./components/FriendSyncDiagnostics";
 import { LineChatManageModal } from "./components/LineChatManageModal";
+import { ForwardModal } from "./components/ForwardModal";
 import { ImageViewerOverlay } from "./components/ImageViewerOverlay";
 import { EngineRequestError, lineyEngine } from "./lib/engine";
 import { type AppLanguage, getLocaleTag, LanguageProvider, translateDisplayText, translateText, useAppTranslation } from "./lib/i18n";
-import { callMessagePreview, liveMessagePreview, notificationSenderName, officialLineMessageUrl } from "./lib/message-presentation";
+import { callMessagePreview, isForwardableMessage, liveMessagePreview, notificationSenderName, officialLineMessageUrl } from "./lib/message-presentation";
 import { notificationAvatarUrl, prepareNotificationArtwork } from "./lib/notification-avatar";
 import { chooseCallOutput } from "./lib/call-output";
 import { isLikelyBotChat } from "./lib/chat-bot";
@@ -131,6 +133,7 @@ type LiveMessageResult = {
   reactions?: Message["reactions"];
   replyTo?: Message["replyTo"];
   replyToId?: string;
+  forwarded?: boolean;
   unsent?: boolean;
   readByPeer?: boolean;
   status?: Message["status"];
@@ -191,6 +194,7 @@ function mapLiveMessageResult(item: LiveMessageResult, kind: Chat["kind"], autoM
     reactions: item.reactions,
     replyTo: item.replyTo ?? (item.replyToId ? { id: item.replyToId, text: "ข้อความ" } : undefined),
     replyToId: item.replyToId,
+    forwarded: item.forwarded,
     unsent: item.unsent,
     status: item.status ?? "sent",
     sendError: item.sendError ? formatSendError(item.sendError) : undefined,
@@ -808,6 +812,7 @@ function MainApp() {
   const [query, setQuery] = useState("");
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [newChatOpen, setNewChatOpen] = useState(false);
+  const [forwardTarget, setForwardTarget] = useState<{ message: Message; chat: Chat } | null>(null);
   const [albumsOpen, setAlbumsOpen] = useState(false);
   const [albumTarget, setAlbumTarget] = useState<{ chatId: string; albumId: string; title: string } | null>(null);
   const [profileTarget, setProfileTarget] = useState<{ mid: string; fallbackName?: string; fallbackAvatarUrl?: string } | null>(null);
@@ -1697,6 +1702,7 @@ function MainApp() {
              stickerUrl: raw.stickerUrl,
              flex: raw.flex,
              raw: raw.raw,
+             forwarded: raw.forwarded,
              rich: raw.rich,
              call: raw.call,
              filename: raw.filename,
@@ -2463,6 +2469,7 @@ function MainApp() {
           stickerUrl: item.stickerUrl,
           flex: item.flex,
           raw: item.raw,
+          forwarded: item.forwarded,
            rich: item.rich,
            postNotification: item.postNotification,
            call: item.call,
@@ -3916,6 +3923,7 @@ function MainApp() {
         onReact={(message, type) => void reactMessage(message, type)}
         onReply={beginReply}
         onDeleteForMe={(message) => void deleteMessageForMe(message)}
+        onForward={(message) => setForwardTarget({ message, chat: activeChat })}
         onUnsend={(message) => void unsendMessage(message)}
         onOpenOfficialMessage={openOfficialLineMessage}
         replyTarget={replyTarget}
@@ -3963,6 +3971,17 @@ function MainApp() {
             onClose={() => setNewChatOpen(false)}
           />
         )}
+        {forwardTarget ? (
+          <ForwardModal
+            sourceChatId={forwardTarget.chat.id}
+            sourceKind={forwardTarget.chat.kind}
+            messageId={forwardTarget.message.id}
+            chats={allChats}
+            friends={allFriends}
+            showOpenChat={settings.openchat}
+            onClose={() => setForwardTarget(null)}
+          />
+        ) : null}
         {imageViewerSrc && <ImageViewerOverlay src={imageViewerSrc} onClose={() => setImageViewerSrc(null)} />}
         {albumsOpen && <LineAlbumsModal initialAlbum={albumTarget ?? undefined} onClose={() => { setAlbumsOpen(false); setAlbumTarget(null); }} />}
         {profileTarget && (
@@ -4866,6 +4885,7 @@ function Conversation({
   onReact,
   onReply,
   onDeleteForMe,
+  onForward,
   onUnsend,
   onOpenOfficialMessage,
   replyTarget,
@@ -4919,6 +4939,7 @@ function Conversation({
   onReact: (message: Message, type: number) => void | Promise<void>;
   onReply: (message: Message) => void;
   onDeleteForMe: (message: Message) => void | Promise<void>;
+  onForward: (message: Message) => void;
   onUnsend: (message: Message) => void | Promise<void>;
   onOpenOfficialMessage: (message: Message) => void;
   replyTarget: ReplyTarget | null;
@@ -5923,6 +5944,7 @@ function Conversation({
                         </div>
                       </div>
                     ) : null}
+                    {message.forwarded ? <span className="message-forwarded-label">{t("ส่งต่อ")}</span> : null}
                     {message.unsent ? (
                       <div className="bubble bubble-unsent"><Undo2 size={14} /><span>{t("ยกเลิกข้อความแล้ว")}</span></div>
                     ) : (
@@ -6154,6 +6176,9 @@ function Conversation({
             <>
               <button type="button" onClick={() => setReactionMenuId(activeMenuMessage.id)}><Smile size={15} />{t("รีแอคชั่น")}</button>
               <button type="button" onClick={() => { setMessageMenuId(null); onReply(activeMenuMessage); }}><Reply size={15} />{t("ตอบกลับ")}</button>
+              {isForwardableMessage(activeMenuMessage) ? (
+                <button type="button" onClick={() => { setMessageMenuId(null); onForward(activeMenuMessage); }}><Forward size={15} />{t("ส่งต่อ")}</button>
+              ) : null}
               <button type="button" onClick={() => { setMessageMenuId(null); void onDeleteForMe(activeMenuMessage); }}><Trash size={15} />{t("ลบเฉพาะคุณ")}</button>
               {activeMenuMessage.author === "me" && activeMenuMessage.status === "sent" ? (
                 <button className="danger-action" type="button" onClick={() => { setMessageMenuId(null); void onUnsend(activeMenuMessage); }}><Undo2 size={15} />{t("ยกเลิกข้อความ")}</button>

@@ -66,3 +66,6 @@ website/dist/
 
 # Graft repo-index cache (tooling, not source)
 /graft/
+
+# agent scratch
+.superpowers/

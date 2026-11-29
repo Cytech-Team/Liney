@@ -4,6 +4,7 @@ import {
   isRetryableError,
   isUncertainSendError,
   messageFingerprint,
+  outboxToMessage,
   retryDelayMs,
 } from "./outbox";
 import type { OutboxRecord } from "./database";
@@ -91,5 +92,39 @@ describe("outbox reconciliation", () => {
     expect(isUncertainSendError(new Error("invalid message content"))).toBe(false);
     expect(retryDelayMs(1)).toBeGreaterThanOrEqual(2_000);
     expect(retryDelayMs(99)).toBeLessThanOrEqual(69_000);
+  });
+});
+
+describe("forward relation", () => {
+  test("a forward echo does not match a reply record", () => {
+    const reply = { ...record, relatedMessageId: "srv-1", relationType: "reply" as const };
+    expect(echoMatches(reply, {
+      chatId: reply.chatId, kind: reply.kind, contentType: 0, text: reply.text,
+      relatedMessageId: "srv-1", relationType: "forward", createdTime: reply.createdAt,
+    })).toBe(false);
+  });
+
+  test("a forward echo matches a forward record", () => {
+    const forward = { ...record, relatedMessageId: "srv-1", relationType: "forward" as const };
+    expect(echoMatches(forward, {
+      chatId: forward.chatId, kind: forward.kind, contentType: 0, text: forward.text,
+      relatedMessageId: "srv-1", relationType: "forward", createdTime: forward.createdAt,
+    })).toBe(true);
+  });
+
+  test("a forward has no reply target, a reply does", () => {
+    expect(outboxToMessage({ ...record, relationType: "forward", relatedMessageId: undefined }).replyToId).toBeUndefined();
+    expect(outboxToMessage({ ...record, relationType: "forward", relatedMessageId: "srv-1" }).replyToId).toBeUndefined();
+    expect(outboxToMessage({ ...record, relationType: "reply", relatedMessageId: "srv-1" }).replyToId).toBe("srv-1");
+  });
+});
+
+describe("forward echo without a reply target", () => {
+  test("a forward echo reconciles even though forward candidates carry no related id", () => {
+    const forward = { ...record, relatedMessageId: "srv-1", relationType: "forward" as const };
+    expect(echoMatches(forward, {
+      chatId: forward.chatId, kind: forward.kind, contentType: 0, text: forward.text,
+      relationType: "forward", createdTime: forward.createdAt,
+    })).toBe(true);
   });
 });

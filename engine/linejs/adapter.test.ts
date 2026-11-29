@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { createPrivateKey, createPublicKey } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { BaseClient } from "@evex/linejs/base";
-import { LineJsAdapter, createPollingSession, fetchMessageAsset, getChatMetadataBatch, getTalkMessageReadRanges, getTargetProfiles, LINEJS_VERSION, updateOwnProfile, markTalkMessageRead, normalizeTalkMessageReadRanges, parseE2EEKeyData, replyTargetMessageId, sendTalkMessage, sendTalkMediaE2EE, talkMessageEditState } from "./adapter";
+import { LineJsAdapter, createPollingSession, fetchMessageAsset, getChatMetadataBatch, getTalkMessageReadRanges, getTargetProfiles, LINEJS_VERSION, updateOwnProfile, markTalkMessageRead, normalizeTalkMessageReadRanges, parseE2EEKeyData, replyTargetMessageId, sendSquareForward, sendTalkForward, sendTalkMessage, sendTalkMediaE2EE, talkMessageEditState } from "./adapter";
 
 function publicKeyFromX25519PrivateKey(privateKey: Buffer): Buffer {
   const pkcs8Prefix = Buffer.from("302e020100300506032b656e04220420", "hex");
@@ -421,6 +421,57 @@ describe("LineJsAdapter E2EE Talk media", () => {
         DURATION: "1235",
       },
     });
+  });
+
+  test("a media forward sends FORWARD instead of REPLY", async () => {
+    const calls: Array<{ method: string; fields: any }> = [];
+    const privateKey = Buffer.alloc(32, 12);
+    const publicKey = publicKeyFromX25519PrivateKey(privateKey);
+    const verifyKeyPair = createRealE2EEKeyVerifier();
+    const client = {
+      base: {
+        profile: { mid: "u-self" },
+        getReqseq: async () => 12,
+        request: { request: async (fields: any, method: string) => { calls.push({ method, fields }); return { id: "srv-msg" }; } },
+        e2ee: {
+          getE2EESelfKeyData: async () => ({ keyId: 7, privKey: privateKey.toString("base64"), pubKey: publicKey.toString("base64") }),
+          verifyE2EEKeyPair: verifyKeyPair,
+          encryptByKeyMaterial: async () => ({ keyMaterial: Buffer.alloc(32, 1).toString("base64"), encryptedData: Buffer.from("encrypted") }),
+          encryptE2EEMessage: async () => ["chunk-a"],
+        },
+        obs: { uploadObjectForService: async () => ({ objId: "obj-e2ee" }) },
+        talk: {
+          protocolType: "TALK",
+          requestPath: "/S4",
+          getE2EEPublicKeys: async () => [{ keyId: 7, keyData: publicKey.toString("base64") }],
+          sendMessage: async () => { throw new Error("media forwards must not use the REPLY-rewriting sender"); },
+        },
+      },
+    } as any;
+
+    function findValue(fields: any, id: number): any {
+      if (!Array.isArray(fields)) return undefined;
+      for (const entry of fields) {
+        if (!Array.isArray(entry)) continue;
+        if (entry[1] === id) return entry[2];
+        const nested = findValue(entry[2], id);
+        if (nested !== undefined) return nested;
+      }
+      return undefined;
+    }
+
+    await sendTalkMediaE2EE(client, {
+      to: "u-peer",
+      oType: "image",
+      data: new Blob(["image"], { type: "image/jpeg" }),
+      filename: "a.jpg",
+      relation: { relatedMessageId: "srv-1", relatedMessageServiceCode: "TALK" },
+    });
+
+    expect(calls[0].method).toBe("sendMessage");
+    const message = findValue(calls[0].fields, 2);
+    expect(findValue(message, 22)).toBe(0);
+    expect(findValue(message, 21)).toBe("srv-1");
   });
 
   test("round-trips an uploaded file through two real LINEJS E2EE clients offline", async () => {
@@ -864,5 +915,112 @@ describe("LineJsAdapter public facade contract", () => {
     );
     const missing = [...used].filter((name) => (LineJsAdapter as Record<string, unknown>)[name] === undefined);
     expect(missing).toEqual([]);
+  });
+});
+
+describe("forwarded message detection", () => {
+  test("forwarded messages are detected from either wire shape", () => {
+    expect(LineJsAdapter.isForwardedMessage({ relatedMessageId: "1", messageRelationType: "FORWARD" })).toBe(true);
+    expect(LineJsAdapter.isForwardedMessage({ relatedMessageId: "1", messageRelationType: 0 })).toBe(true);
+    expect(LineJsAdapter.isForwardedMessage({ relatedMessageId: "1", messageRelationType: "REPLY" })).toBe(false);
+    expect(LineJsAdapter.isForwardedMessage({ contentMetadata: { message_relation_type_code: "forward" } })).toBe(true);
+    expect(LineJsAdapter.isForwardedMessage({ relatedMessageId: "1" })).toBe(false);
+    expect(LineJsAdapter.isForwardedMessage(undefined)).toBe(false);
+  });
+});
+
+describe("forward sends", () => {
+  function captureClient(calls: Array<{ method: string; fields: any }>) {
+    const record = (method: string) => async (fields: any) => { calls.push({ method, fields }); return { ok: true }; };
+    return {
+      base: {
+        getReqseq: async () => 12,
+        request: { request: record("sendMessage") },
+        talk: { protocolType: "TALK", requestPath: "/S4" },
+        square: { protocolType: "SQUARE", requestPath: "/SQ1" },
+        e2ee: { encryptE2EEMessage: async () => ["chunk-a"] },
+      },
+    } as any;
+  }
+
+  /** LINEJS thrift arguments are nested [type, fieldId, value] triples. */
+  function findValue(fields: any, id: number): any {
+    if (!Array.isArray(fields)) return undefined;
+    for (const entry of fields) {
+      if (!Array.isArray(entry)) continue;
+      if (entry[1] === id) return entry[2];
+      const nested = findValue(entry[2], id);
+      if (nested !== undefined) return nested;
+    }
+    return undefined;
+  }
+
+  test("talk forward sends FORWARD with the source service", async () => {
+    const calls: Array<{ method: string; fields: any }> = [];
+    await sendTalkForward(captureClient(calls), {
+      to: "u1", text: "hi", contentType: 0, relatedMessageId: "srv-1",
+      relatedMessageServiceCode: "TALK", e2ee: false,
+    });
+    expect(calls[0].method).toBe("sendMessage");
+    const message = findValue(calls[0].fields, 2);
+    expect(findValue(message, 22)).toBe(0);
+    expect(findValue(message, 21)).toBe("srv-1");
+    expect(findValue(message, 24)).toBe(1);
+  });
+
+  test("square forward uses the square request path and keeps the source service", async () => {
+    const calls: Array<{ method: string; fields: any }> = [];
+    await sendSquareForward(captureClient(calls), {
+      squareChatMid: "c1", text: "hi", contentType: 0, relatedMessageId: "srv-1", relatedMessageServiceCode: "TALK",
+    });
+    expect(calls[0].method).toBe("sendMessage");
+    expect(findValue(calls[0].fields, 22)).toBe(0);
+    expect(findValue(calls[0].fields, 24)).toBe(1);
+  });
+
+  test("an E2EE forward carries chunks and E2EE metadata", async () => {
+    const calls: Array<{ method: string; fields: any }> = [];
+    await sendTalkForward(captureClient(calls), {
+      to: "u1", text: "hi", contentType: 0, relatedMessageId: "srv-1", relatedMessageServiceCode: "TALK", e2ee: true,
+    });
+    const message = findValue(calls[0].fields, 2);
+    // The writer tags each chunk with its binary type marker.
+    expect(JSON.stringify(findValue(message, 20))).toContain("chunk-a");
+    expect(JSON.stringify(message)).toContain("e2eeMark");
+  });
+});
+
+describe("forward E2EE body", () => {
+  test("an E2EE forward never carries plaintext text next to its chunks", async () => {
+    const calls: Array<{ method: string; fields: any }> = [];
+    const record = (method: string) => async (fields: any) => { calls.push({ method, fields }); return { ok: true }; };
+    const client = {
+      base: {
+        getReqseq: async () => 12,
+        request: { request: record("sendMessage") },
+        talk: { protocolType: "TALK", requestPath: "/S4" },
+        e2ee: { encryptE2EEMessage: async () => ["chunk-a"] },
+      },
+    } as any;
+
+    function findValue(fields: any, id: number): any {
+      if (!Array.isArray(fields)) return undefined;
+      for (const entry of fields) {
+        if (!Array.isArray(entry)) continue;
+        if (entry[1] === id) return entry[2];
+        const nested = findValue(entry[2], id);
+        if (nested !== undefined) return nested;
+      }
+      return undefined;
+    }
+
+    await sendTalkForward(client, {
+      to: "u1", text: "secret", contentType: 0, relatedMessageId: "srv-1",
+      relatedMessageServiceCode: "TALK", e2ee: true,
+    });
+    const message = findValue(calls[0].fields, 2);
+    expect(findValue(message, 10)).toBeUndefined();
+    expect(JSON.stringify(message)).not.toContain("secret");
+    expect(JSON.stringify(findValue(message, 20))).toContain("chunk-a");
   });
 });

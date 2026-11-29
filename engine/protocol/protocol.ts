@@ -64,6 +64,7 @@ export const RPC_METHODS = [
   "message.history",
   "message.read_state",
   "message.send",
+  "message.forward",
   "message.sendSticker",
   "message.sendEmoji",
   "message.retry",
