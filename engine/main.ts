@@ -48,6 +48,17 @@ import {
 import { eventTransportPolicy } from "./events/transport-policy";
 import { CallManager } from "./call-manager";
 import { LineyDatabase, type DatabaseChat, type DatabaseMessage, type OfficialAccountRow, type OutboxRecord } from "./database";
+import {
+  forwardMediaSource,
+  forwardMetadata,
+  forwardOutboxDraft,
+  forwardPayload,
+  forwardRejection,
+  planForwardTargets,
+  sourceServerMessageId,
+  sourceServiceCode,
+  type ForwardSource,
+} from "./forward";
 import { LineyMediaCache } from "./media-cache";
 import { LineyVideoCache, MAX_VIDEO_ENTRY_BYTES, videoCacheToken } from "./video-cache";
 import { mediaDurationMs } from "./media-duration";
@@ -5626,15 +5637,43 @@ function mentionContentMetadata(value: unknown): Record<string, string> | undefi
 
 async function sendRemoteMessage(record: OutboxRecord): Promise<unknown> {
   if (!client || (!record.text && record.contentType === 0)) throw new Error("not authenticated");
+  const forwardRelation = record.relationType === "forward" && record.relatedMessageId
+    ? { relatedMessageId: record.relatedMessageId, relatedMessageServiceCode: sourceServiceCode(record.kind) }
+    : undefined;
+  // Stickers and flex carry their payload in contentMetadata, so an empty
+  // E2EE body would be rejected.
+  const metadataOnly = record.contentType === 7 || record.contentType === 22;
   const options = {
     text: record.text,
     ...(record.contentType ? { contentType: record.contentType === 7 ? "STICKER" : record.contentType } : {}),
     ...(record.contentMetadata ? { contentMetadata: record.contentMetadata } : {}),
-    ...(record.relatedMessageId ? { relatedMessageId: record.relatedMessageId } : {}),
+    ...(record.relatedMessageId && !forwardRelation ? { relatedMessageId: record.relatedMessageId } : {}),
   };
   if (record.kind === "openchat") {
+    if (forwardRelation) {
+      return LineJsAdapter.sendSquareForward(client, {
+        squareChatMid: record.chatId,
+        text: record.text,
+        contentType: record.contentType,
+        contentMetadata: record.contentMetadata,
+        relatedMessageId: forwardRelation.relatedMessageId,
+        relatedMessageServiceCode: forwardRelation.relatedMessageServiceCode,
+      });
+    }
     const chat: any = await LineJsAdapter.getSquareChat(client, record.chatId);
     return chat.sendMessage(options);
+  }
+  if (forwardRelation) {
+    return LineJsAdapter.sendTalkForward(client, {
+      to: record.chatId,
+      text: record.text,
+      contentType: record.contentType,
+      contentMetadata: record.contentMetadata,
+      relatedMessageId: forwardRelation.relatedMessageId,
+      relatedMessageServiceCode: forwardRelation.relatedMessageServiceCode,
+      // Text and LINE emoji are E2EE; sticker and flex payloads live in metadata.
+      e2ee: record.contentType === 0,
+    });
   }
   // Leave normal text sends unspecified so LINEJS can negotiate the recipient's
   // E2EE requirement and retry encrypted when LINE requires it. Forcing E2EE
@@ -5642,8 +5681,7 @@ async function sendRemoteMessage(record: OutboxRecord): Promise<unknown> {
   return LineJsAdapter.sendTalkMessage(client, {
     to: record.chatId,
     ...options,
-    // Stickers carry their payload in contentMetadata; an empty E2EE body is invalid.
-    ...(record.contentType === 7 ? { e2ee: false } : {}),
+    ...(metadataOnly ? { e2ee: false } : {}),
   });
 }
 
@@ -5676,17 +5714,53 @@ async function sendRemoteMedia(record: OutboxRecord, jobId: string, signal: Abor
   // upstream helper with relatedMessageId so replying with media does not
   // silently downgrade the attachment to a plaintext OBS object.
   mediaWorker.assertActive(signal);
+  const forwardRelation = record.relationType === "forward" && record.relatedMessageId
+    ? { relatedMessageId: record.relatedMessageId, relatedMessageServiceCode: sourceServiceCode(record.kind) }
+    : undefined;
   const sent = await LineJsAdapter.sendTalkMediaE2EE(client, {
     to: record.chatId,
     oType: objectType,
     data: blob,
     filename,
     durationMs,
-    ...(record.relatedMessageId ? { relatedMessageId: record.relatedMessageId } : {}),
+    ...(forwardRelation
+      ? { relation: forwardRelation }
+      : record.relatedMessageId ? { relatedMessageId: record.relatedMessageId } : {}),
   });
   mediaWorker.assertActive(signal);
   emit({ type: "media.progress", jobId, phase: "uploading", done: bytes.byteLength, total: bytes.byteLength });
   return sent;
+}
+
+async function forwardMediaBytes(source: ForwardSource): Promise<{ bytes: Buffer; filename?: string; mime: string; durationMs?: number }> {
+  if (!client) throw new Error("not authenticated");
+  const expired = () => new Error("ไฟล์นี้หมดอายุแล้ว · LINE เก็บไฟล์ไว้ประมาณ 7 วัน");
+  let blob: Blob;
+  try {
+    blob = forwardMediaSource(source.raw).useE2EE
+      ? await LineJsAdapter.downloadMediaByE2EE(client, source.raw)
+      : await LineJsAdapter.downloadMessageData(client, {
+        messageId: sourceServerMessageId(source),
+        isSquare: source.kind === "openchat",
+      });
+  } catch {
+    throw expired();
+  }
+  if (!blob || !blob.size) throw expired();
+  const contentType = Number(source.contentType);
+  const fallback = contentType === 1
+    ? { name: `${source.messageId}.jpg`, mime: "image/jpeg" }
+    : contentType === 2
+      ? { name: `${source.messageId}.mp4`, mime: "video/mp4" }
+      : contentType === 3
+        ? { name: `${source.messageId}.m4a`, mime: "audio/mp4" }
+        : { name: `${source.messageId}.bin`, mime: "application/octet-stream" };
+  return {
+    bytes: Buffer.from(await blob.arrayBuffer()),
+    filename: mediaFilename(source.raw) || fallback.name,
+    mime: blob.type || fallback.mime,
+    durationMs: contentType === 2 ? mediaDurationMs(source.raw) : undefined,
+  };
 }
 
 async function sendOutbox(record: OutboxRecord): Promise<unknown> {
@@ -6372,7 +6446,7 @@ async function handle(request: any) {
 
   if (method === "capabilities") {
     const callStatus = callManager.status;
-    const features = ["talk", "openchat", "media", "asset-proxy", "e2ee", "session-restore", "history-sqlite", "outbox", "talk-read-range", "e2ee-media"];
+    const features = ["talk", "openchat", "media", "asset-proxy", "e2ee", "session-restore", "history-sqlite", "outbox", "talk-read-range", "e2ee-media", "forward"];
     if (callStatus.enabled) features.push("call-audio-1to1");
     if (callStatus.incomingAnswer) features.push("call-audio-incoming");
     features.push("album-read", "profile-update", "note-list", "note-create", "note-edit", "note-delete", "note-like", "note-comment", "note-image-upload", "group-rename", "group-invite", "group-leave", "friend-rename", "friend-favorite", "friend-mute", "profile-avatar-upload");
@@ -7324,6 +7398,101 @@ async function handle(request: any) {
       });
       const result = await sendOutbox(record);
       emit({ id, ok: true, result: normalize(result), localId });
+      return;
+    }
+
+    if (method === "message.forward") {
+      if (!client) throw new Error("not authenticated");
+      const params = request?.params ?? {};
+      const sourceChatId = String(params.sourceChatId ?? "").trim();
+      const messageId = String(params.messageId ?? "").trim();
+      const sourceKind = outboxKind(params.kind, sourceChatId);
+      const targetInputs = Array.isArray(params.targets) ? params.targets as Array<Record<string, unknown>> : [];
+      if (!sourceChatId || !messageId || targetInputs.length === 0) {
+        throw new Error("sourceChatId, messageId and targets are required");
+      }
+
+      const stored = database.getMessage(ACCOUNT_ID, sourceChatId, messageId);
+      if (!stored) throw new Error("ไม่พบข้อความนี้ในเครื่อง");
+      const rejection = forwardRejection({ contentType: stored.contentType, unsent: stored.unsent });
+      if (rejection === "unsent") throw new Error("ข้อความนี้ถูกยกเลิกแล้ว");
+      if (rejection === "unsupported") throw new Error("ข้อความประเภทนี้ส่งต่อไม่ได้");
+
+      const source: ForwardSource = {
+        chatId: sourceChatId,
+        kind: sourceKind,
+        messageId: stored.id,
+        serverId: stored.serverId,
+        contentType: stored.contentType,
+        raw: stored.raw,
+      };
+      const payload = forwardPayload(source);
+      if (!payload) throw new Error("ไม่พบเนื้อหาของข้อความนี้ในเครื่อง");
+
+      const isMedia = payload.contentType === 1 || payload.contentType === 2 || payload.contentType === 3 || payload.contentType === 14;
+      const media = isMedia ? await forwardMediaBytes(source) : undefined;
+      const targets = targetInputs.map((item) => {
+        const chatId = String(item?.chatId ?? "").trim();
+        return { chatId, kind: outboxKind(item?.kind, chatId) };
+      });
+
+      const results: Array<{ chatId: string; ok: boolean; forwardedAs?: "relation" | "copy"; error?: string }> = [];
+      for (const { target, mode } of planForwardTargets(source, targets)) {
+        if (!target.chatId) { results.push({ chatId: "", ok: false, error: "chatId is required" }); continue; }
+        const sendOnce = async (sendMode: "relation" | "copy") => {
+          const localId = crypto.randomUUID();
+          const createdAt = Date.now();
+          const draft = forwardOutboxDraft(source, target, localId, createdAt);
+          if (!draft) throw new Error("ข้อความประเภทนี้ส่งต่อไม่ได้");
+          const record: OutboxRecord = {
+            ...draft,
+            contentMetadata: { ...(draft.contentMetadata ?? {}), ...forwardMetadata(source, sendMode) },
+            ...(media
+              ? {
+                filePath: mediaTempPath(localId),
+                filename: media.filename,
+                mime: media.mime,
+                ...(media.durationMs ? { durationMs: media.durationMs } : {}),
+              }
+              : {}),
+          };
+          database.saveOutbox(ACCOUNT_ID, record);
+          database.upsertMessage(ACCOUNT_ID, {
+            id: localId,
+            chatId: record.chatId,
+            kind: record.kind,
+            text: record.text,
+            isMine: true,
+            createdTime: record.createdAt,
+            contentType: record.contentType,
+            ...(record.contentMetadata ? { raw: { contentType: record.contentType, contentMetadata: record.contentMetadata, text: record.text } } : {}),
+            status: "sending",
+          });
+          if (media) {
+            await writeFileAsync(record.filePath!, media.bytes, { mode: 0o600, flag: "w" });
+            await sendMediaOutbox(record);
+          } else {
+            await sendOutbox(record);
+          }
+        };
+        try {
+          await sendOnce(mode);
+          results.push({ chatId: target.chatId, ok: true, forwardedAs: mode });
+        } catch (error) {
+          if (mode === "relation" && !isRetryableError(error) && !isUncertainSendError(error)) {
+            try {
+              await sendOnce("copy");
+              results.push({ chatId: target.chatId, ok: true, forwardedAs: "copy" });
+              continue;
+            } catch (retryError) {
+              results.push({ chatId: target.chatId, ok: false, error: errorInfo(retryError).message });
+              continue;
+            }
+          }
+          results.push({ chatId: target.chatId, ok: false, error: errorInfo(error).message });
+        }
+      }
+      emit({ id, ok: true, result: { results } });
       return;
     }
 

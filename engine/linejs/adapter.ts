@@ -102,6 +102,8 @@ export const LineJsAdapter = {
   talkMessageEditState,
   replyTargetMessageId,
   isForwardedMessage,
+  sendTalkForward,
+  sendSquareForward,
   getUserFriendIds,
   getSquareChatStatus,
   fetchSquareChatEvents,
