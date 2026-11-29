@@ -423,6 +423,57 @@ describe("LineJsAdapter E2EE Talk media", () => {
     });
   });
 
+  test("a media forward sends FORWARD instead of REPLY", async () => {
+    const calls: Array<{ method: string; fields: any }> = [];
+    const privateKey = Buffer.alloc(32, 12);
+    const publicKey = publicKeyFromX25519PrivateKey(privateKey);
+    const verifyKeyPair = createRealE2EEKeyVerifier();
+    const client = {
+      base: {
+        profile: { mid: "u-self" },
+        getReqseq: async () => 12,
+        request: { request: async (fields: any, method: string) => { calls.push({ method, fields }); return { id: "srv-msg" }; } },
+        e2ee: {
+          getE2EESelfKeyData: async () => ({ keyId: 7, privKey: privateKey.toString("base64"), pubKey: publicKey.toString("base64") }),
+          verifyE2EEKeyPair: verifyKeyPair,
+          encryptByKeyMaterial: async () => ({ keyMaterial: Buffer.alloc(32, 1).toString("base64"), encryptedData: Buffer.from("encrypted") }),
+          encryptE2EEMessage: async () => ["chunk-a"],
+        },
+        obs: { uploadObjectForService: async () => ({ objId: "obj-e2ee" }) },
+        talk: {
+          protocolType: "TALK",
+          requestPath: "/S4",
+          getE2EEPublicKeys: async () => [{ keyId: 7, keyData: publicKey.toString("base64") }],
+          sendMessage: async () => { throw new Error("media forwards must not use the REPLY-rewriting sender"); },
+        },
+      },
+    } as any;
+
+    function findValue(fields: any, id: number): any {
+      if (!Array.isArray(fields)) return undefined;
+      for (const entry of fields) {
+        if (!Array.isArray(entry)) continue;
+        if (entry[1] === id) return entry[2];
+        const nested = findValue(entry[2], id);
+        if (nested !== undefined) return nested;
+      }
+      return undefined;
+    }
+
+    await sendTalkMediaE2EE(client, {
+      to: "u-peer",
+      oType: "image",
+      data: new Blob(["image"], { type: "image/jpeg" }),
+      filename: "a.jpg",
+      relation: { relatedMessageId: "srv-1", relatedMessageServiceCode: "TALK" },
+    });
+
+    expect(calls[0].method).toBe("sendMessage");
+    const message = findValue(calls[0].fields, 2);
+    expect(findValue(message, 22)).toBe(0);
+    expect(findValue(message, 21)).toBe("srv-1");
+  });
+
   test("round-trips an uploaded file through two real LINEJS E2EE clients offline", async () => {
     const alicePrivateKey = Buffer.alloc(32, 41);
     const alicePublicKey = publicKeyFromX25519PrivateKey(alicePrivateKey);

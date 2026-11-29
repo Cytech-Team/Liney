@@ -1362,9 +1362,10 @@ export async function sendTalkMediaE2EE(
     preview?: Blob;
     durationMs?: number;
     relatedMessageId?: string;
+    relation?: ForwardSendRelation;
   },
 ): Promise<unknown> {
-  const { to, oType, data, filename, preview, durationMs, relatedMessageId } = options;
+  const { to, oType, data, filename, preview, durationMs, relatedMessageId, relation } = options;
   if (!(to.startsWith("u") || to.startsWith("c"))) throw new Error("invalid Talk MID");
 
   const typeSet: Record<TalkMediaObjectType, [string, number]> = {
@@ -1437,18 +1438,51 @@ export async function sendTalkMediaE2EE(
       : {}),
     ...durationMetadata,
   };
-  const buildEncryptedMessage = async () => ({
-    to,
-    chunks: await base.e2ee.encryptE2EEMessage(
+  const buildEncryptedMessage = async () => {
+    const chunks = await base.e2ee.encryptE2EEMessage(
       to,
       { keyMaterial: encrypted.keyMaterial, fileName: filename || "line." + ext },
       contentType,
-    ),
-    contentType,
-    contentMetadata,
-    ...(relatedMessageId ? { relatedMessageId } : {}),
-    e2ee: true,
-  });
+    );
+    if (relation) {
+      return {
+        to,
+        chunks,
+        contentType,
+        contentMetadata,
+        relatedMessageId: relation.relatedMessageId,
+        messageRelationType: "FORWARD",
+        relatedMessageServiceCode: relation.relatedMessageServiceCode,
+      };
+    }
+    return {
+      to,
+      chunks,
+      contentType,
+      contentMetadata,
+      ...(relatedMessageId ? { relatedMessageId } : {}),
+      e2ee: true,
+    };
+  };
+
+  if (relation) {
+    const talk = (client as any).base.talk;
+    const send = async () => request(
+      client,
+      LINEStruct.sendMessage_args({ seq: await getReqseq(client), message: await buildEncryptedMessage() } as any),
+      "sendMessage",
+      talk.protocolType,
+      true,
+      talk.requestPath,
+    );
+    try {
+      return await send();
+    } catch (error) {
+      if (!isTalkSenderKeyError(error)) throw error;
+      await updateE2EESenderKey(client);
+      return await send();
+    }
+  }
 
   return sendTalkMessage(client, await buildEncryptedMessage(), buildEncryptedMessage);
 }
