@@ -100,6 +100,7 @@ export const LineJsAdapter = {
   getTalkMessageReadRanges,
   talkMessageEditState,
   replyTargetMessageId,
+  isForwardedMessage,
   getUserFriendIds,
   getSquareChatStatus,
   fetchSquareChatEvents,
@@ -645,6 +646,25 @@ export function replyTargetMessageId(value: unknown): string | undefined {
   if (relation !== 3 && String(relation ?? "").trim().toUpperCase() !== "REPLY") return undefined;
   const id = String(nested.relatedMessageId ?? "").trim();
   return id || undefined;
+}
+
+/**
+ * Forwarded messages use relatedMessageId too, but LINE's clients mark them
+ * with a FORWARD relation (wire value 0) and/or the "forward" code in
+ * contentMetadata. Both shapes appear in real history; accept either.
+ */
+export function isForwardedMessage(value: unknown): boolean {
+  const wrapper = value && typeof value === "object" ? value as Record<string, unknown> : {};
+  const nested = wrapper.message && typeof wrapper.message === "object"
+    ? wrapper.message as Record<string, unknown>
+    : wrapper;
+  const metadata = nested.contentMetadata && typeof nested.contentMetadata === "object"
+    ? nested.contentMetadata as Record<string, unknown>
+    : {};
+  if (String(metadata.message_relation_type_code ?? "").trim().toLowerCase() === "forward") return true;
+  const relation = nested.messageRelationType;
+  const forwarded = relation === 0 || (typeof relation === "string" && relation.trim().toUpperCase() === "FORWARD");
+  return forwarded && Boolean(String(nested.relatedMessageId ?? "").trim());
 }
 
 export type TalkMessageEditState = {

@@ -3090,6 +3090,7 @@ async function fetchOpenChatMessagesNormalized(chatId: string, limit: number): P
         flex: contentType === 22 ? parseFlexMessage(message) : undefined,
         reactions: squareReactionSummaries(payload?.messageReactionStatus, selfMid),
         replyToId: relatedMessageId(message),
+        forwarded: LineJsAdapter.isForwardedMessage(message) || undefined,
         rich,
         call: contentType === 6 ? parseCallHistory(message) : undefined,
         raw: withSquareEventToken(message, typeof event?.syncToken === "string" ? event.syncToken : undefined),
@@ -3279,6 +3280,7 @@ async function fetchTalkMessagesNormalized(
       flex: contentType === 22 ? parseFlexMessage(raw) : undefined,
       reactions: reactionSummaries(raw?.reactions, selfMid),
       replyToId: relatedMessageId(raw),
+      forwarded: LineJsAdapter.isForwardedMessage(raw) || undefined,
       rich,
       call: contentType === 6 ? parseCallHistory(raw) : undefined,
       raw,
@@ -3336,6 +3338,7 @@ function squareHistoryItem(event: any, chatId: string, selfMid: string): any | n
     flex: contentType === 22 ? parseFlexMessage(message) : undefined,
     reactions: squareReactionSummaries(envelope.reactionStatus, selfMid),
     replyToId: relatedMessageId(message),
+    forwarded: LineJsAdapter.isForwardedMessage(message) || undefined,
     rich,
     call: contentType === 6 ? parseCallHistory(message) : undefined,
     raw: withSquareEventToken(message, envelope.eventToken),
@@ -3901,6 +3904,7 @@ function reconcileEcho(chatId: string, kind: "dm" | "group" | "openchat", messag
     createdTime: Number(message.createdTime ?? Date.now()),
     id: String(message.id ?? ""),
     relatedMessageId: message.replyToId ?? message.relatedMessageId,
+    relationType: message.forwarded === true ? "forward" as const : "reply" as const,
   };
   const match = database.listPendingOutbox(ACCOUNT_ID).find((record) => echoMatches(record, candidate));
   if (!match) return undefined;
@@ -4196,6 +4200,7 @@ async function handleTalkMessage(next: LineClient, message: any, rawOverride?: a
     flex: contentType === 22 ? parseFlexMessage(raw) : undefined,
     reactions: reactionSummaries(raw?.reactions, midString(LineJsAdapter.profileMid(next))),
     replyToId: relatedMessageId(raw),
+    forwarded: LineJsAdapter.isForwardedMessage(raw) || undefined,
     rich,
     call: contentType === 6 ? parseCallHistory(raw) : undefined,
     postNotification,
@@ -4300,6 +4305,7 @@ async function handleSquareMessage(
     flex: contentType === 22 ? parseFlexMessage(raw) : undefined,
     reactions: squareReactionSummaries(reactionStatus ?? envelope?.messageReactionStatus ?? raw?.messageReactionStatus, selfMid),
     replyToId: relatedMessageId(raw),
+    forwarded: LineJsAdapter.isForwardedMessage(raw) || undefined,
     rich,
     call: contentType === 6 ? parseCallHistory(raw) : undefined,
     raw: withSquareEventToken(raw, eventToken),
@@ -5822,6 +5828,7 @@ async function reconcileUnknownOutbox(record: OutboxRecord): Promise<string | un
     createdTime: Number(message.createdTime ?? Date.now()),
     id: String(message.id ?? ""),
     relatedMessageId: message.replyToId ?? message.relatedMessageId,
+    relationType: message.forwarded === true ? "forward" as const : "reply" as const,
   }));
   if (!matches.length) return undefined;
   const ranked = [...matches].sort((a, b) => Math.abs(Number(a.createdTime ?? 0) - record.createdAt) - Math.abs(Number(b.createdTime ?? 0) - record.createdAt));

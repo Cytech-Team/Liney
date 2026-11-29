@@ -104,6 +104,7 @@ export type Message = {
   reactions?: MessageReaction[];
   replyTo?: ReplyReference;
   replyToId?: string;
+  forwarded?: boolean;
   rich?: RichMessageData;
   unsent?: boolean;
   readByPeer?: boolean;

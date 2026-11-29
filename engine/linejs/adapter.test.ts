@@ -866,3 +866,14 @@ describe("LineJsAdapter public facade contract", () => {
     expect(missing).toEqual([]);
   });
 });
+
+describe("forwarded message detection", () => {
+  test("forwarded messages are detected from either wire shape", () => {
+    expect(LineJsAdapter.isForwardedMessage({ relatedMessageId: "1", messageRelationType: "FORWARD" })).toBe(true);
+    expect(LineJsAdapter.isForwardedMessage({ relatedMessageId: "1", messageRelationType: 0 })).toBe(true);
+    expect(LineJsAdapter.isForwardedMessage({ relatedMessageId: "1", messageRelationType: "REPLY" })).toBe(false);
+    expect(LineJsAdapter.isForwardedMessage({ contentMetadata: { message_relation_type_code: "forward" } })).toBe(true);
+    expect(LineJsAdapter.isForwardedMessage({ relatedMessageId: "1" })).toBe(false);
+    expect(LineJsAdapter.isForwardedMessage(undefined)).toBe(false);
+  });
+});

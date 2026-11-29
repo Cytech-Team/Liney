@@ -131,6 +131,7 @@ type LiveMessageResult = {
   reactions?: Message["reactions"];
   replyTo?: Message["replyTo"];
   replyToId?: string;
+  forwarded?: boolean;
   unsent?: boolean;
   readByPeer?: boolean;
   status?: Message["status"];
@@ -191,6 +192,7 @@ function mapLiveMessageResult(item: LiveMessageResult, kind: Chat["kind"], autoM
     reactions: item.reactions,
     replyTo: item.replyTo ?? (item.replyToId ? { id: item.replyToId, text: "ข้อความ" } : undefined),
     replyToId: item.replyToId,
+    forwarded: item.forwarded,
     unsent: item.unsent,
     status: item.status ?? "sent",
     sendError: item.sendError ? formatSendError(item.sendError) : undefined,
@@ -5923,6 +5925,7 @@ function Conversation({
                         </div>
                       </div>
                     ) : null}
+                    {message.forwarded ? <span className="message-forwarded-label">{t("ส่งต่อ")}</span> : null}
                     {message.unsent ? (
                       <div className="bubble bubble-unsent"><Undo2 size={14} /><span>{t("ยกเลิกข้อความแล้ว")}</span></div>
                     ) : (
