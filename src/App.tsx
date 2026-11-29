@@ -4000,6 +4000,7 @@ function DetachedImageViewer() {
   const [offset, setOffset] = useState({ x: 0, y: 0 });
   const [panning, setPanning] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [saveNotice, setSaveNotice] = useState(false);
   const [editing, setEditing] = useState<string | null>(null);
   const stageRef = useRef<HTMLElement>(null);
   const imageRef = useRef<HTMLImageElement>(null);
@@ -4159,6 +4160,8 @@ function DetachedImageViewer() {
       anchor.click();
       anchor.remove();
       if (blob) window.setTimeout(() => URL.revokeObjectURL(href), 1_000);
+      setSaveNotice(true);
+      window.setTimeout(() => setSaveNotice(false), 3_000);
     } catch {
       window.alert(t("บันทึกรูปไม่สำเร็จ"));
     } finally {
@@ -4212,6 +4215,7 @@ function DetachedImageViewer() {
           <button key={thumb.id} className={thumbIndex === index ? "active" : ""} type="button" onClick={() => { setImageState("loading"); setIndex(thumbIndex); }}><img src={thumb.src} alt="" loading="lazy" /></button>
         ))}
       </footer>
+      {saveNotice ? <div className="detached-image-toast" role="status">{t("บันทึกแล้วที่ ~/Downloads")}</div> : null}
       {editing ? <ImageViewerOverlay src={editing} onClose={() => setEditing(null)} /> : null}
     </main>
   );
