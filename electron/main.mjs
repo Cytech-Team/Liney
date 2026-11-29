@@ -2,7 +2,7 @@
  * Liney Electron shell. React UI and LINEJS are reused verbatim.
  * This is an isolated preview until live session, packaging and security QA pass.
  */
-import { app, BrowserWindow, ipcMain, dialog, Notification, shell, clipboard, ClipboardItem, Menu, Tray, protocol, net } from "electron";
+import { app, BrowserWindow, ipcMain, dialog, Notification, shell, clipboard, ClipboardItem, Menu, Tray, protocol, net, session } from "electron";
 import updater from "electron-updater";
 const { autoUpdater } = updater;
 import { Worker } from "node:worker_threads";
@@ -629,6 +629,22 @@ app.whenReady().then(async()=>{
   if (!primaryInstance) return;
   // Keep standard Edit roles for native text controls; the menu bar remains hidden per window.
   installNativeEditMenu(Menu);
+  // Without a will-download handler Electron cancels renderer downloads, so
+  // "Save image" from the viewer and editor silently did nothing. Write them
+  // to the user's Downloads folder with a non-clobbering name.
+  session.defaultSession.on("will-download", (_event, item) => {
+    const suggested = String(item.getFilename() || `liney-${Date.now()}`);
+    const folder = app.getPath("downloads");
+    const extension = path.extname(suggested);
+    const baseName = path.basename(suggested, extension);
+    let target = path.join(folder, suggested);
+    let index = 1;
+    while (existsSync(target)) {
+      target = path.join(folder, `${baseName}-${index}${extension}`);
+      index += 1;
+    }
+    item.setSavePath(target);
+  });
   protocol.handle("lineyapp",async request=>{
     const url=new URL(request.url);
     if(url.hostname!=="app")return new Response("Unknown app host",{status:403});

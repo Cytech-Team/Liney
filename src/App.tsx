@@ -4055,6 +4055,13 @@ function DetachedImageViewer() {
     setImageState("loading");
   }, [index, resetView]);
 
+  // A cached/data URL can finish loading before React attaches onLoad, which
+  // left the viewer stuck on "loading" with Save and Edit disabled forever.
+  useEffect(() => {
+    const image = imageRef.current;
+    if (image?.complete && image.naturalWidth > 0) setImageState("ready");
+  }, [index, gallery?.items]);
+
   useEffect(() => {
     const stage = stageRef.current;
     if (!stage) return;
@@ -4114,20 +4121,44 @@ function DetachedImageViewer() {
     }
   }
 
-  async function saveCurrent() {
+  function dataUrlToBlob(src: string): Blob | null {
+    const match = /^data:([^;,]+)?(;base64)?,([\s\S]*)$/.exec(src);
+    if (!match) return null;
+    const type = match[1] || "application/octet-stream";
+    try {
+      if (match[2]) {
+        const binary = atob(match[3]);
+        const bytes = new Uint8Array(binary.length);
+        for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+        return new Blob([bytes], { type });
+      }
+      return new Blob([decodeURIComponent(match[3])], { type });
+    } catch {
+      return null;
+    }
+  }
+
+  function saveCurrent() {
     const current = gallery?.items[index];
     if (!current || saving) return;
     setSaving(true);
     try {
-      const blob = await (await fetch(current.src)).blob();
-      const type = blob.type || "image/jpeg";
-      const extension = type.includes("png") ? "png" : type.includes("webp") ? "webp" : type.includes("gif") ? "gif" : "jpg";
-      const url = URL.createObjectURL(blob);
+      // fetch() on a data: URL is blocked by the app's CSP connect-src, so
+      // decode the payload locally and download a Blob instead.
+      const blob = current.src.startsWith("data:") ? dataUrlToBlob(current.src) : null;
+      const href = blob ? URL.createObjectURL(blob) : current.src;
+      const extension = (blob?.type || current.src).includes("png")
+        ? "png"
+        : (blob?.type || current.src).includes("webp")
+          ? "webp"
+          : (blob?.type || current.src).includes("gif") ? "gif" : "jpg";
       const anchor = document.createElement("a");
-      anchor.href = url;
+      anchor.href = href;
       anchor.download = `liney-${Date.now()}.${extension}`;
+      document.body.append(anchor);
       anchor.click();
-      window.setTimeout(() => URL.revokeObjectURL(url), 1_000);
+      anchor.remove();
+      if (blob) window.setTimeout(() => URL.revokeObjectURL(href), 1_000);
     } catch {
       window.alert(t("บันทึกรูปไม่สำเร็จ"));
     } finally {
