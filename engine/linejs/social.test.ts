@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { requireTalkGroupMid, requireFriendMid, renameGroup, inviteGroupFriends, leaveGroup, renameFriend, setFriendFavorite, setFriendMuted } from "./social";
+import { requireTalkGroupMid, requireTalkChatMid, requireFriendMid, renameGroup, inviteGroupFriends, leaveGroup, leaveSquareChat, renameFriend, setFriendFavorite, setFriendMuted } from "./social";
 
 const chatId = `c${"a".repeat(32)}`;
 const mid = `u${"b".repeat(32)}`;
@@ -7,12 +7,27 @@ const mid = `u${"b".repeat(32)}`;
 function fakeClient() {
   const calls: Array<{ method: string; args: unknown }> = [];
   const client = {
+    base: {
+      getReqseq: async () => {
+        calls.push({ method: "getReqseq", args: null });
+        return 42;
+      },
+      talk: {
+        deleteSelfFromChat: async (value: unknown) => {
+          calls.push({ method: "deleteSelfFromChat", args: value });
+        },
+      },
+      square: {
+        leaveSquareChat: async (value: unknown) => {
+          calls.push({ method: "leaveSquareChat", args: value });
+        },
+      },
+    },
     getChat: async (id: string) => {
       calls.push({ method: "getChat", args: id });
       return {
         updateName: async (value: unknown) => { calls.push({ method: "updateName", args: value }); },
         invite: async (value: unknown) => { calls.push({ method: "invite", args: value }); },
-        leave: async () => { calls.push({ method: "leave", args: null }); },
       };
     },
     getUser: async (id: string) => {
@@ -33,6 +48,9 @@ describe("LINE group and friend commands", () => {
     expect(() => requireTalkGroupMid(mid)).toThrow();
     expect(() => requireFriendMid(chatId)).toThrow();
     expect(requireTalkGroupMid(chatId)).toBe(chatId);
+    expect(() => requireTalkChatMid(mid)).toThrow();
+    expect(requireTalkChatMid(chatId)).toBe(chatId);
+    expect(requireTalkChatMid(`r${"a".repeat(32)}`)).toBe(`r${"a".repeat(32)}`);
   });
   test("renames and invites real group via high-level LINEJS Chat", async () => {
     const { client, calls } = fakeClient();
@@ -43,10 +61,26 @@ describe("LINE group and friend commands", () => {
     expect(calls[3].args).toEqual([mid]);
     await expect(inviteGroupFriends(client, chatId, [])).rejects.toThrow();
   });
-  test("leaving a group is a separate, explicit command", async () => {
+  test("leaving a group uses reqSeq and accepts legacy rooms", async () => {
     const { client, calls } = fakeClient();
     await leaveGroup(client, chatId);
-    expect(calls.map((entry) => entry.method)).toEqual(["getChat", "leave"]);
+    const roomId = `r${"c".repeat(32)}`;
+    await leaveGroup(client, roomId);
+    expect(calls).toEqual([
+      { method: "getReqseq", args: null },
+      { method: "deleteSelfFromChat", args: { request: { chatMid: chatId, reqSeq: 42 } } },
+      { method: "getReqseq", args: null },
+      { method: "deleteSelfFromChat", args: { request: { chatMid: roomId, reqSeq: 42 } } },
+    ]);
+  });
+  test("leaving an OpenChat sends the member revision", async () => {
+    const { client, calls } = fakeClient();
+    const squareChatMid = `m${"d".repeat(32)}`;
+    await leaveSquareChat(client, squareChatMid);
+    expect(calls).toEqual([{
+      method: "leaveSquareChat",
+      args: { request: { squareChatMid, sayGoodbye: false, squareChatMemberRevision: 0 } },
+    }]);
   });
   test("friend rename, favorite and mute call LINEJS service", async () => {
     const { client, calls } = fakeClient();

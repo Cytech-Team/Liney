@@ -3680,7 +3680,14 @@ function MainApp() {
       setManagedChat(null);
       setAuthError("");
     } catch (error) {
-      setAuthError(formatSendError(error));
+      const message = formatSendError(error);
+      setAuthError(message);
+      // Leaving is destructive and irreversible; a silent failure looks like
+      // the menu item did nothing at all.
+      window.alert(`${translateText(
+        settingsRef.current.language,
+        openchat ? "ออกจากห้อง OpenChat ไม่สำเร็จ" : "ออกจากกลุ่มไม่สำเร็จ",
+      )}\n\n${message}`);
     }
   }
 

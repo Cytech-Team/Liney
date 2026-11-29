@@ -6,6 +6,16 @@ export function requireTalkGroupMid(value: unknown): string {
   }
   return value;
 }
+/**
+ * Legacy LINE rooms ("r…") are shown as groups in Liney and can be left with
+ * the same Talk API, so leaving accepts both chat types.
+ */
+export function requireTalkChatMid(value: unknown): string {
+  if (typeof value !== "string" || !/^[cr][a-f0-9]{32}$/i.test(value)) {
+    throw new TypeError("A LINE group or room MID is required");
+  }
+  return value;
+}
 export function requireSquareChatMid(value: unknown): string {
   if (typeof value !== "string" || !/^m[a-f0-9]{32}$/i.test(value)) {
     throw new TypeError("A LINE OpenChat room MID is required");
@@ -39,8 +49,16 @@ export async function inviteGroupFriends(client: Client, roomId: string, memberM
   return { invited: mids.length };
 }
 export async function leaveGroup(client: Client, roomId: string) {
-  const group = await client.getChat(requireTalkGroupMid(roomId));
-  await group.leave();
+  const chatMid = requireTalkChatMid(roomId);
+  const base = (client as any).base;
+  if (typeof base?.talk?.deleteSelfFromChat !== "function" || typeof base?.getReqseq !== "function") {
+    throw new Error("LINEJS group leave service is unavailable");
+  }
+  // LINEJS's high-level Chat.leave() omits reqSeq, which LINE rejects. The
+  // official LINEJS CLI builds the same request with a fresh sequence number.
+  await base.talk.deleteSelfFromChat({
+    request: { chatMid, reqSeq: await base.getReqseq() },
+  });
   return { left: true };
 }
 export async function leaveSquareChat(client: Client, roomId: string) {
@@ -49,7 +67,7 @@ export async function leaveSquareChat(client: Client, roomId: string) {
     throw new Error("LINEJS OpenChat service is unavailable");
   }
   await square.leaveSquareChat({
-    request: { squareChatMid: requireSquareChatMid(roomId), sayGoodbye: false },
+    request: { squareChatMid: requireSquareChatMid(roomId), sayGoodbye: false, squareChatMemberRevision: 0 },
   });
   return { left: true };
 }

@@ -589,6 +589,19 @@ export class LineyDatabase {
     });
   }
 
+  /**
+   * Forgets a room after the user left it on the LINE side. Without this the
+   * cache-first chat list keeps resurrecting the group that was just left.
+   */
+  deleteChat(accountId: string, chatId: string): void {
+    this.transaction(() => {
+      for (const table of ["chats", "chat_members", "messages", "hidden_messages"] as const) {
+        this.db.query(`DELETE FROM ${table} WHERE account_id = ? AND chat_id = ?`).run(accountId, chatId);
+      }
+      this.db.query("DELETE FROM outbox WHERE account_id = ? AND chat_id = ?").run(accountId, chatId);
+    });
+  }
+
   listChats(accountId: string, kind?: ChatKind): DatabaseChat[] {
     const rows = (kind
       ? this.db.query("SELECT * FROM chats WHERE account_id = ? AND kind = ? ORDER BY pinned DESC, last_message_time DESC").all(accountId, kind)

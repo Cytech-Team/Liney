@@ -225,6 +225,9 @@ function legyInit(): { legy?: { encrypted: false } } {
     : { legy: { encrypted: false } };
 }
 const liveMessageOverlayKeys = new Set<string>();
+// Rooms the user left during this session. The server can keep returning them
+// for a moment, so keep them filtered until the next login.
+const leftChatIds = new Set<string>();
 let preSyncedChats: any[] | null = null;
 let preSyncedFriends: any[] | null = null;
 let preSyncedOpenChats: any[] | null = null;
@@ -732,6 +735,7 @@ async function resetSessionState(reason: string): Promise<void> {
   messageMediaSourceCache.clear();
   preSyncedMessages.clear();
   liveMessageOverlayKeys.clear();
+  leftChatIds.clear();
   preSyncedChats = null;
   preSyncedFriends = null;
   preSyncedOpenChats = null;
@@ -857,6 +861,7 @@ async function activateAccount(profile: any): Promise<{ changed: boolean; migrat
     messageMediaSourceCache.clear();
     preSyncedMessages.clear();
     liveMessageOverlayKeys.clear();
+    leftChatIds.clear();
     preSyncedChats = null;
     preSyncedFriends = null;
     preSyncedOpenChats = null;
@@ -2628,7 +2633,11 @@ async function loadChatsList(persist = true, canPersist: () => boolean = () => t
   } catch (error) {
     joinedError = error;
   }
-  const boxes = await loadTalkMessageBoxes();
+  if (leftChatIds.size) {
+    chats = chats.filter((chat: any) => !leftChatIds.has(String(chat?.mid ?? "")));
+  }
+  const boxes = (await loadTalkMessageBoxes())
+    .filter((box: any) => !leftChatIds.has(talkMessageBoxId(box)));
   const boxMap = new Map(boxes.map((box: any) => [talkMessageBoxId(box), box]));
   const joinedIds = chats.map((chat: any) => String(chat.mid));
   const additionalIds = [...new Set([
@@ -2739,7 +2748,8 @@ async function loadChatsList(persist = true, canPersist: () => boolean = () => t
         }]
       : [];
   });
-  let result = mergeKnownTalkChats([...remoteResult, ...recoveredArchivedGroups]);
+  let result = mergeKnownTalkChats([...remoteResult, ...recoveredArchivedGroups])
+    .filter((chat: any) => !leftChatIds.has(String(chat?.id ?? "")));
   if (!result.length && joinedError) throw joinedError;
   if (persist && canPersist()) {
     // Store both MIDs before reconciling so the database transaction can move
@@ -3002,6 +3012,9 @@ async function loadOpenChatList(persist = true, canPersist: () => boolean = () =
   } catch (error) {
     joinedError = error;
   }
+  if (leftChatIds.size) {
+    chats = chats.filter((chat: any) => !leftChatIds.has(String(chat?.mid ?? "")));
+  }
   const result: any[] = [];
   // Bounded concurrency (not Promise.all) so a refresh doesn't fan out one
   // getSquareChatStatus request per OpenChat at the same instant.
@@ -3030,9 +3043,10 @@ async function loadOpenChatList(persist = true, canPersist: () => boolean = () =
   });
   const byId = new Map<string, any>(result.map((chat) => [String(chat.id), chat]));
   for (const known of database.listChats(ACCOUNT_ID, "openchat")) {
+    if (leftChatIds.has(known.id)) continue;
     if (!byId.has(known.id)) byId.set(known.id, known);
   }
-  const merged = [...byId.values()];
+  const merged = [...byId.values()].filter((chat) => !leftChatIds.has(String(chat.id)));
   if (!merged.length && joinedError) throw joinedError;
   merged.sort((a, b) => b.lastMessageTime - a.lastMessageTime);
   if (persist && canPersist()) database.upsertChats(ACCOUNT_ID, merged as DatabaseChat[]);
@@ -6383,10 +6397,23 @@ async function handle(request: any) {
       switch (method) {
         case "group.rename": result = await LineJsAdapter.renameGroup(client, params.chatId, params.name); break;
         case "group.invite": result = await LineJsAdapter.inviteGroupFriends(client, params.chatId, params.memberMids); break;
-        case "group.leave": result = params.kind === "openchat"
-          ? await LineJsAdapter.leaveSquareChat(client, String(params.chatId ?? ""))
-          : await LineJsAdapter.leaveGroup(client, params.chatId);
+        case "group.leave": {
+          const chatId = String(params.chatId ?? "");
+          const openchat = params.kind === "openchat";
+          result = openchat
+            ? await LineJsAdapter.leaveSquareChat(client, chatId)
+            : await LineJsAdapter.leaveGroup(client, chatId);
+          // Forget the room locally. The cache-first chat list and partial
+          // server snapshots would otherwise bring it straight back.
+          leftChatIds.add(chatId);
+          database.deleteChat(ACCOUNT_ID, chatId);
+          const cacheKey = `${openchat ? "openchat" : "talk"}:${chatId}`;
+          preSyncedMessages.delete(cacheKey);
+          liveMessageOverlayKeys.delete(cacheKey);
+          if (preSyncedChats) preSyncedChats = preSyncedChats.filter((chat: any) => String(chat?.id ?? "") !== chatId);
+          if (preSyncedOpenChats) preSyncedOpenChats = preSyncedOpenChats.filter((chat: any) => String(chat?.id ?? "") !== chatId);
           break;
+        }
         case "friend.add_by_mid": {
           const mid = String(params.mid ?? "").trim();
           if (!/^u[a-f0-9]{32}$/i.test(mid)) throw new Error("valid user mid is required");

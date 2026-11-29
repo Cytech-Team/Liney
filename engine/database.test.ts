@@ -217,6 +217,43 @@ describe("LineyDatabase", () => {
     database.close();
   });
 
+  test("deleteChat forgets a left room, its messages and pending outbox", () => {
+    const root = mkdtempSync(join(tmpdir(), "liney-delete-chat-test-"));
+    const database = new LineyDatabase(join(root, "liney.sqlite"));
+    database.upsertChat("default", { id: "c-left", kind: "group", name: "Left" });
+    database.upsertChat("default", { id: "c-keep", kind: "group", name: "Keep" });
+    for (const chatId of ["c-left", "c-keep"]) {
+      database.upsertMessage("default", {
+        id: `msg-${chatId}`,
+        chatId,
+        kind: "group",
+        text: "hello",
+        isMine: false,
+        createdTime: 1,
+      });
+    }
+    database.saveOutbox("default", {
+      localId: "pending-left",
+      chatId: "c-left",
+      kind: "group",
+      contentType: 0,
+      text: "queued",
+      fingerprint: "fp-left",
+      status: "queued",
+      attempts: 0,
+      createdAt: 1,
+      updatedAt: 1,
+    });
+
+    database.deleteChat("default", "c-left");
+
+    expect(database.listChats("default").map((chat) => chat.id)).toEqual(["c-keep"]);
+    expect(database.listMessages("default", "c-left")).toEqual([]);
+    expect(database.listMessages("default", "c-keep")).toHaveLength(1);
+    expect(database.getOutbox("default", "pending-left")).toBeNull();
+    database.close();
+  });
+
   test("clearHistory removes deleted message text from the database files", () => {
     const root = mkdtempSync(join(tmpdir(), "liney-clear-history-test-"));
     const path = join(root, "liney.sqlite");
