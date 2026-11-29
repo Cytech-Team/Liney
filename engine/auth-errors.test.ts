@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { authErrorCode, authErrorSummary, isDefinitiveAuthFailure } from "./auth-errors";
+import { authErrorCode, authErrorSummary, isDefinitiveAuthFailure, isTransientAuthFailure } from "./auth-errors";
 
 describe("auth error classification", () => {
   test("reads the LINE error code from the flat data payload", () => {
@@ -20,6 +20,44 @@ describe("auth error classification", () => {
     expect(isDefinitiveAuthFailure(new Error("fetch failed"))).toBe(false);
     expect(isDefinitiveAuthFailure({ data: { code: "INTERNAL_ERROR" } })).toBe(false);
     expect(isDefinitiveAuthFailure(null)).toBe(false);
+  });
+
+  test("reads the LINE code from the message when the payload is empty", () => {
+    const error = new Error(
+      'Request internal failed, getMessageReadRange(/S4) -> {"code":"NOT_AUTHORIZED_DEVICE","reason":"V3_TOKEN_CLIENT_LOGGED_OUT"}',
+    );
+    expect(authErrorCode(error)).toBe("NOT_AUTHORIZED_DEVICE");
+    expect(isDefinitiveAuthFailure(error)).toBe(true);
+  });
+
+  test("does not treat a transient HTTP failure as a revoked credential", () => {
+    const notFound = new Error('Request internal failed: status=404 headers=[["server","legy"]] body=<>');
+    const unavailable = new Error("Request internal failed: status=503");
+    const network = new Error("fetch failed");
+
+    expect(authErrorCode(notFound)).toBe("");
+    expect(isTransientAuthFailure(notFound)).toBe(true);
+    expect(isTransientAuthFailure(unavailable)).toBe(true);
+    expect(isTransientAuthFailure(network)).toBe(true);
+    expect(isTransientAuthFailure(new Error("Login key does not match"))).toBe(false);
+  });
+
+  test("never retries a definitive rejection", () => {
+    expect(isTransientAuthFailure(new Error(
+      'Request internal failed: status=404 -> {"code":"NOT_AUTHORIZED_DEVICE"}',
+    ))).toBe(false);
+  });
+
+  test("redacts the whole header list, not only the first nested array", () => {
+    const summary = authErrorSummary(new Error(
+      'Request internal failed: status=404 headers=[["content-length","0"],["server","legy"],["x-line-access","abc123secret"]] body=<68 74 6d 6c>',
+    ));
+
+    expect(summary.status).toBe("404");
+    expect(summary.message).toContain("status=404");
+    expect(summary.message).not.toContain("legy");
+    expect(summary.message).not.toContain("abc123secret");
+    expect(summary.message).not.toContain("68 74");
   });
 
   test("summarizes a failed QR request without leaking headers or bodies", () => {

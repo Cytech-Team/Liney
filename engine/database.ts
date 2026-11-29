@@ -1101,19 +1101,55 @@ export class LineyDatabase {
   }
 
   listPendingE2EEMessages(accountId: string, limit = 200): DatabaseMessage[] {
+    // Older builds persisted an undecryptable history page as an empty bubble
+    // ("ข้อความใหม่") without the recovery flag. Include those legacy rows so a
+    // repaired keychain can still rescue them.
     const rows = this.db.query(`
       SELECT * FROM messages
-      WHERE account_id = ? AND kind IN ('dm', 'group')
-        AND unsent = 0 AND raw_json LIKE '%lineyE2eeDecodeError%'
+      WHERE account_id = ? AND kind IN ('dm', 'group') AND unsent = 0
+        AND (
+          raw_json LIKE '%lineyE2eeDecodeError%'
+          OR (
+            content_type = 0
+            AND (text IS NULL OR text = '' OR text = 'ข้อความใหม่' OR text = 'ข้อความเข้ารหัส — ไม่สามารถถอดรหัสได้')
+            AND raw_json LIKE '%"chunks"%'
+            AND raw_json LIKE '%"e2eeVersion"%'
+            AND coalesce(json_extract(raw_json, '$.contentMetadata.UNSENT'), '') <> 'true'
+          )
+        )
       ORDER BY created_time DESC, id DESC
       LIMIT ?
     `).all(accountId, Math.max(1, Math.min(limit, 500))) as Record<string, unknown>[];
     return rows.map((row) => this.messageFromRow(row)).filter((message) => {
       const raw = message.raw;
-      return raw !== null && typeof raw === "object"
-        && !Array.isArray(raw)
-        && (raw as Record<string, unknown>).lineyE2eeDecodeError === true;
+      if (raw === null || typeof raw !== "object" || Array.isArray(raw)) return false;
+      const value = raw as Record<string, unknown>;
+      if (value.lineyE2eeDecodeError === true) return true;
+      const metadata = value.contentMetadata;
+      const meta = metadata && typeof metadata === "object" ? metadata as Record<string, unknown> : null;
+      return Array.isArray(value.chunks)
+        && value.chunks.length > 0
+        && Boolean(meta?.e2eeVersion)
+        && String(meta?.UNSENT ?? "").toLowerCase() !== "true"
+        && !String(value.text ?? "").trim();
     });
+  }
+
+  /**
+   * Historical pages carry the recall marker in contentMetadata.UNSENT but
+   * older builds stored them as empty bubbles instead of unsent rows.
+   */
+  markRecalledHistoryMessages(accountId: string): number {
+    const result = this.db.query(`
+      UPDATE messages SET
+        text = 'ยกเลิกข้อความแล้ว', filename = NULL, content_type = 0,
+        post_notification_json = NULL, reactions_json = NULL, reply_to_id = NULL,
+        unsent = 1, status = 'sent', raw_json = NULL, updated_at = ?
+      WHERE account_id = ? AND unsent = 0
+        AND raw_json LIKE '%"UNSENT"%'
+        AND json_extract(raw_json, '$.contentMetadata.UNSENT') = 'true'
+    `).run(Date.now(), accountId);
+    return Number(result.changes ?? 0);
   }
 
   listMessagesByContentType(accountId: string, contentType: number, limit = 100): DatabaseMessage[] {

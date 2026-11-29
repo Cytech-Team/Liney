@@ -1383,6 +1383,10 @@ function MainApp() {
         setAuthBusy(false);
         setAuthenticated(false);
         setAuthOpen(true);
+        // A revoked session cannot continue a keychain import; show the login
+        // form instead of leaving the import panel on screen.
+        setKeyImportMode(false);
+        setKeyImportResult(null);
         officialAccountChatsRef.current = null;
         officialAccountsLoadedRef.current = false;
         setAuthError(translateText(settingsRef.current.language, "Session เดิมใช้ต่อไม่ได้ กรุณาเข้าสู่ระบบด้วย QR หรือ Email/Password ใหม่"));
@@ -2954,6 +2958,10 @@ function MainApp() {
         setQrUrl("");
         setPin("");
         setAuthError(authErrorText(error, settingsRef.current.language));
+        // The QR import signs in a fresh session, and auth.ready closes this
+        // dialog before the RPC settles. Reopen it so a keychain failure after
+        // login is visible instead of disappearing with the dialog.
+        if (keyImportDialogOpenRef.current) setAuthOpen(true);
       })
       .finally(() => setAuthBusy(false));
   }

@@ -4,6 +4,8 @@
  * Future LINEJS API changes or replacements require changes only here.
  */
 import { Buffer } from "node:buffer";
+import { isTransientAuthFailure } from "../auth-errors";
+import { retryTransient } from "../retry";
 import { listLineAlbums, listLineAlbumPhotos, previewLineAlbumCover, previewLineAlbumPhoto } from "./albums";
 import { listNotes, getNote, createNote, updateNote, deleteNote, likeNote, commentNote } from "./notes";
 import { renameGroup, inviteGroupFriends, leaveGroup, leaveSquareChat, renameFriend, setFriendFavorite, setFriendMuted } from "./social";
@@ -204,7 +206,14 @@ export async function loginWithBrandedQR(
   base.on("qrcall", opts.onReceiveQRUrl);
   base.on("pincall", opts.onPincodeRequest);
   await loginProcess.withQrCode({});
-  await loginProcess.ready();
+  // withQrCode already installed the new V3 token, which means LINE has
+  // replaced this device's previous session. One flaky profile read must not
+  // abort the login and strand the app on the revoked token.
+  await retryTransient(() => loginProcess.ready(), {
+    attempts: 3,
+    baseDelayMs: 400,
+    shouldRetry: isTransientAuthFailure,
+  });
   return new LineJsRuntimeClient(base as any) as Client;
 }
 

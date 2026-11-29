@@ -1,7 +1,8 @@
 import { bindClientStorage, createTemporaryQrStorage, getTargetProfiles, LineJsAdapter, parseE2EEKeyData, type LineClient, type LineyPollingSession, type TalkSyncCursor } from "./linejs/adapter";
 import { AuthDiagnostics } from "./auth-diagnostics";
 import { attachAuthEvents } from "./auth-events";
-import { authErrorCode, authErrorSummary, isDefinitiveAuthFailure } from "./auth-errors";
+import { authErrorCode, authErrorSummary, isDefinitiveAuthFailure, isTransientAuthFailure, redactLineErrorPayloads } from "./auth-errors";
+import { retryTransient } from "./retry";
 import { selectCredential, type CredentialSource } from "./credential-source";
 import { resolveTalkOwnership, reconcileTalkOwnership } from "./talk-ownership";
 import { presentOwnProfile } from "./linejs/profile-display";
@@ -577,7 +578,7 @@ const callManager = new CallManager((event) => emit({
 }));
 
 function redactSecrets(value: string): string {
-  return value
+  return redactLineErrorPayloads(value)
     .replace(/\b[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b/g, "[redacted]")
     .replace(/\b(?:Bearer\s+)?(?:accessToken|refreshToken|authToken|authorization)\s*[:=]\s*[^\s,;]+/gi, "[redacted]")
     .replace(/\b(?:password|passwd)\s*[:=]\s*[^\s,;]+/gi, "password=[redacted]");
@@ -625,6 +626,7 @@ const mediaWorker = new MediaWorker(
 
 function replyError(id: string, error: unknown): void {
   emit({ id, ok: false, error: errorInfo(error) });
+  noteRejectedSession(error);
 }
 
 function normalize(value: any): any {
@@ -772,6 +774,54 @@ async function handleRemoteSessionEnd(reason: string) {
     type: "auth.restore_failed",
     error: "LINE ปิดเซสชันของอุปกรณ์นี้ กรุณาเข้าสู่ระบบใหม่ด้วย QR หรือ Email/Password",
   });
+}
+
+let rejectSessionTask: Promise<void> | null = null;
+
+/**
+ * LINE rejected the token this client is using, so retrying cannot recover it.
+ * Stop the session and ask for a new login instead of looping until restart.
+ * Only the credential is dropped; the E2EE keychain and cached history stay so
+ * locally stored messages remain readable and the next login reuses the keys.
+ */
+async function handleRejectedSession(reason: string): Promise<void> {
+  await resetSessionState("session-rejected");
+  clearCredentialFromWallet(keyring);
+  clearCredentialFromFallback(credentialFallback);
+  migratedWalletCredential = null;
+  legacyCredential = null;
+  try { await store.delete("refreshToken"); } catch { /* best effort */ }
+  authDiagnostics.record("auth.session_rejected", { reason });
+  emit({
+    type: "auth.restore_failed",
+    error: "LINE ยกเลิกเซสชันของเครื่องนี้ กรุณาเข้าสู่ระบบใหม่ด้วย QR — ประวัติแชตและคีย์ที่เก็บไว้ยังอยู่",
+  });
+}
+
+/**
+ * Called for every failed RPC. A definitive auth rejection ends the session
+ * exactly once, but only after the *current* client is confirmed to be
+ * rejected too: an in-flight request may still belong to a client that a fresh
+ * login just replaced, and that stale failure must not log the user out again.
+ */
+function noteRejectedSession(error: unknown): void {
+  if (rejectSessionTask || !client || loginKind !== null) return;
+  if (!isDefinitiveAuthFailure(error)) return;
+  const candidate = client;
+  const reason = authErrorCode(error) || "NOT_AUTHORIZED_DEVICE";
+  rejectSessionTask = (async () => {
+    try {
+      await candidate.getMyProfile();
+      return;
+    } catch (confirmError) {
+      if (client !== candidate) return;
+      // A network failure cannot prove the credential is dead; keep it.
+      if (!isDefinitiveAuthFailure(confirmError)) return;
+      await handleRejectedSession(reason);
+    }
+  })()
+    .catch(() => undefined)
+    .finally(() => { rejectSessionTask = null; });
 }
 
 function accountIdForMid(value: unknown): string | null {
@@ -3068,11 +3118,19 @@ async function fetchTalkMessagesNormalized(
     (Array.isArray(rawList) ? rawList : []).map(async (raw: any) => {
       try {
         return await fromRawTalk(client!, raw);
-      } catch {
+      } catch (error) {
+        // Keep the encrypted envelope and flag it: the recovery pass retries
+        // these after the keychain changes. Without the flag an old history
+        // page stayed as an empty "ข้อความใหม่" bubble forever.
+        const fallbackText = E2EE_UNDECRYPTABLE_TEXT;
+        emit({ type: "event.message.decode_error", source: "talk-history", error: errorInfo(error).message });
         return {
-          raw,
-          text: raw?.text ?? "",
-          isMyMessage: midString(raw?.from) === midString(LineJsAdapter.profileMid(client)),
+          id: String(raw?.id ?? ""),
+          raw: { ...raw, text: fallbackText, lineyE2eeDecodeError: true },
+          text: fallbackText,
+          createdTime: Number(raw?.createdTime ?? 0),
+          contentType: contentTypeCode(raw?.contentType),
+          isMine: midString(raw?.from) === midString(LineJsAdapter.profileMid(client)),
         };
       }
     }),
@@ -3702,26 +3760,38 @@ function enrichCachedMessagesInBackground(
 function persistNormalizedMessages(chatId: string, openchat: boolean, messages: any[]): void {
   const canonicalChatId = openchat ? chatId : canonicalTalkIdentityMid(chatId);
   const kind = chatKindFor(canonicalChatId, openchat);
-  const rows: DatabaseMessage[] = messages.map((message) => ({
-    id: String(message.id),
-    chatId: canonicalChatId,
-    kind,
-    text: typeof message.text === "string" ? message.text : "",
-    filename: typeof message.filename === "string" ? message.filename : undefined,
-    isMine: Boolean(message.isMine),
-    createdTime: Number(message.createdTime ?? Date.now()),
-    contentType: Number(message.contentType ?? 0),
-    senderId: message.senderId,
-    senderName: message.senderName,
-    senderAvatarUrl: message.senderAvatarUrl,
-    isOfficialAccount: Boolean(message.isOfficialAccount),
-    postNotification: message.postNotification,
-    reactions: message.reactions,
-    replyToId: message.replyToId ?? message.replyTo?.id,
-    unsent: Boolean(message.unsent),
-    status: "sent",
-    raw: normalize(message.raw),
-  }));
+  const rows: DatabaseMessage[] = messages.map((message) => {
+    const raw = message.raw && typeof message.raw === "object" && !Array.isArray(message.raw)
+      ? message.raw as Record<string, unknown>
+      : null;
+    const metadata = raw?.contentMetadata && typeof raw.contentMetadata === "object"
+      ? raw.contentMetadata as Record<string, unknown>
+      : null;
+    // A recalled message keeps its envelope in history pages. Storing it as a
+    // normal row produced an empty "ข้อความใหม่" bubble instead of the recall
+    // marker the live DESTROY_MESSAGE event already produces.
+    const recalled = String(metadata?.UNSENT ?? "").toLowerCase() === "true";
+    return {
+      id: String(message.id),
+      chatId: canonicalChatId,
+      kind,
+      text: recalled ? "ยกเลิกข้อความแล้ว" : typeof message.text === "string" ? message.text : "",
+      filename: recalled ? undefined : typeof message.filename === "string" ? message.filename : undefined,
+      isMine: Boolean(message.isMine),
+      createdTime: Number(message.createdTime ?? Date.now()),
+      contentType: recalled ? 0 : Number(message.contentType ?? 0),
+      senderId: message.senderId,
+      senderName: message.senderName,
+      senderAvatarUrl: message.senderAvatarUrl,
+      isOfficialAccount: Boolean(message.isOfficialAccount),
+      postNotification: recalled ? undefined : message.postNotification,
+      reactions: recalled ? undefined : message.reactions,
+      replyToId: recalled ? undefined : message.replyToId ?? message.replyTo?.id,
+      unsent: recalled || Boolean(message.unsent),
+      status: "sent",
+      raw: recalled ? undefined : normalize(message.raw),
+    };
+  });
   if (rows.length) {
     database.upsertMessages(ACCOUNT_ID, rows);
     prunePersistentCache();
@@ -4346,7 +4416,7 @@ async function handleTalkOperation(next: LineClient, operation: any): Promise<vo
     // A single message with a missing/rotated E2EE key must not terminate the
     // event consumer. Keep the envelope for later recovery, but surface an
     // explicit placeholder instead of silently turning it into an empty chat.
-    const fallbackText = "ข้อความเข้ารหัส — ไม่สามารถถอดรหัสได้";
+    const fallbackText = E2EE_UNDECRYPTABLE_TEXT;
     raw = { ...encrypted, text: fallbackText, lineyE2eeDecodeError: true };
     emit({ type: "event.message.decode_error", source: "talk", error: errorInfo(error).message });
     const eventKind = type === "EDIT_MESSAGE" || type === "NOTIFIED_EDIT_MESSAGE" ? "edit" : "message";
@@ -4933,9 +5003,25 @@ async function finishAuthentication(next: LineClient, restored: boolean) {
   // Validate the session against LINE before declaring it ready.  Full sync is
   // deliberately *not* part of this critical path: waiting for hundreds of
   // rooms here held the entire desktop login screen in "starting" state.
-  const profile: any = await next.getMyProfile();
+  // A transient read failure must not discard a freshly issued token.
+  const profile: any = await retryTransient(() => next.getMyProfile(), {
+    attempts: 3,
+    baseDelayMs: 500,
+    shouldRetry: isTransientAuthFailure,
+    onRetry: (error, attempt) => authDiagnostics.record("auth.profile.retry", {
+      attempt,
+      ...authErrorSummary(error),
+    }),
+  });
   const account = await activateAccount(profile);
   database.consolidateTalkIdentityAliases(ACCOUNT_ID);
+  // One-time repair per account: older builds stored recalled history messages
+  // as empty bubbles because only the live DESTROY_MESSAGE event marked them.
+  if (!database.getSyncState(ACCOUNT_ID, "history-recall-v1")) {
+    const repaired = database.markRecalledHistoryMessages(ACCOUNT_ID);
+    database.setSyncState(ACCOUNT_ID, { key: "history-recall-v1", generation: 0, status: "ready" });
+    if (repaired) authDiagnostics.record("history.recall.repair", { repaired });
+  }
   client = next;
   currentProfile = presentOwnProfile(normalize(profile));
   database.upsertAccount(ACCOUNT_ID, {
@@ -4961,6 +5047,9 @@ async function finishAuthentication(next: LineClient, restored: boolean) {
     storage: credentialStorage,
     accountChanged: account.changed && !account.migrated,
   });
+  // Retry messages that older builds stored without a decrypted text. The
+  // keychain fingerprint guard keeps repeat logins from replaying failures.
+  void recoverE2EEAfterLogin(next).catch((error) => emit({ type: "event.e2ee.recovery_error", error: errorInfo(error).message }));
   // The first successful account-wide pass is durable. Subsequent launches
   // refresh changed/new rooms in the background without replaying all history.
   const fullCompleted = database.getSyncState(ACCOUNT_ID, "full-complete")?.status === "ready";
@@ -5057,10 +5146,77 @@ async function recoverPendingE2EE(next: LineClient): Promise<void> {
       else recovered++;
     } catch {
       failed++;
+      markUndecryptableMessage(stored);
     }
   }
   if (client === next) {
+    authDiagnostics.record("auth.e2ee.recovery", { recovered, failed, checked: pending.length });
     emit({ type: "event.e2ee.recovery", recovered, failed, checked: pending.length });
+  }
+}
+
+const E2EE_RECOVERY_STATE_KEY = "e2ee-recovery";
+const E2EE_UNDECRYPTABLE_TEXT = "ข้อความเข้ารหัส — ไม่สามารถถอดรหัสได้";
+let e2eeRecoveryRunning = false;
+
+/**
+ * A message whose key generation is gone cannot become readable by retrying.
+ * Give it an explicit state instead of leaving the generic "ข้อความใหม่"
+ * placeholder, which looks like an unread message.
+ */
+function markUndecryptableMessage(stored: DatabaseMessage): void {
+  const raw = stored.raw && typeof stored.raw === "object" && !Array.isArray(stored.raw)
+    ? stored.raw as Record<string, unknown>
+    : {};
+  try {
+    database.upsertMessage(ACCOUNT_ID, {
+      ...stored,
+      text: E2EE_UNDECRYPTABLE_TEXT,
+      raw: { ...raw, text: E2EE_UNDECRYPTABLE_TEXT, lineyE2eeDecodeError: true },
+    });
+  } catch {
+    return;
+  }
+  emit({
+    type: "event.message.updated",
+    source: "talk",
+    chatId: stored.chatId,
+    messageId: stored.id,
+    message: { id: stored.id, chatId: stored.chatId, text: E2EE_UNDECRYPTABLE_TEXT },
+  });
+}
+
+function e2eeKeychainFingerprint(): string {
+  const entries = Object.entries(store.getAll())
+    .filter(([key]) => /^e2eeKeys:\d+$/.test(key))
+    .map(([key, value]) => `${key}:${String(parseE2EEKeyData(value)?.pubKey ?? "")}`)
+    .sort();
+  return createHash("sha256").update(entries.join("|")).digest("hex");
+}
+
+/**
+ * Retry stored undecryptable messages after a login, but only when the E2EE
+ * keychain actually changed. Replaying the same failed attempts on every
+ * startup would issue pointless public-key RPCs forever.
+ */
+async function recoverE2EEAfterLogin(next: LineClient): Promise<void> {
+  if (e2eeRecoveryRunning) return;
+  if (!database.listPendingE2EEMessages(ACCOUNT_ID, 1).length) return;
+  const fingerprint = e2eeKeychainFingerprint();
+  if (database.getSyncState(ACCOUNT_ID, E2EE_RECOVERY_STATE_KEY)?.cursor === fingerprint) return;
+  e2eeRecoveryRunning = true;
+  try {
+    await recoverPendingE2EE(next);
+    if (client === next) {
+      database.setSyncState(ACCOUNT_ID, {
+        key: E2EE_RECOVERY_STATE_KEY,
+        cursor: fingerprint,
+        generation: 0,
+        status: "ready",
+      });
+    }
+  } finally {
+    e2eeRecoveryRunning = false;
   }
 }
 
@@ -5078,6 +5234,10 @@ async function importE2EEKeychainViaQr(id: string) {
 
   const generation = authGeneration;
   let temporary: ReturnType<typeof createTemporaryQrStorage> | null = null;
+  let next: LineClient | null = null;
+  let accountMatches = false;
+  let sessionInstalled = false;
+  authDiagnostics.record("auth.e2ee.import.start", {});
   try {
     const originalData: Record<string, unknown> = { ...store.getAll() };
     const refreshToken = await store.get("refreshToken");
@@ -5086,7 +5246,7 @@ async function importE2EEKeychainViaQr(id: string) {
     }
     temporary = createTemporaryQrStorage(originalData);
     const identity = clientIdentity();
-    const next = await loginWithBrandedQR(
+    next = await loginWithBrandedQR(
       {
         onReceiveQRUrl(url) {
           emit({ type: "auth.qr", url });
@@ -5105,11 +5265,17 @@ async function importE2EEKeychainViaQr(id: string) {
       throw new Error("เซสชัน LINE เปลี่ยนระหว่างนำเข้าคีย์ กรุณาลองใหม่");
     }
 
-    const profile: any = await next.getMyProfile();
-    const importedMid = String(profile?.mid ?? "").trim();
-    if (!importedMid || importedMid !== targetMid) {
+    // loginWithBrandedQR already fetched the profile (with retries) while
+    // installing the new token. Reuse it instead of a second network round-trip
+    // in the exact window where LINE has already revoked the previous token.
+    const importedMid = String(LineJsAdapter.profileMid(next) ?? "").trim();
+    if (!importedMid) {
+      throw new Error("LINE ไม่ได้ส่งข้อมูลบัญชีกลับมา กรุณาลองใหม่");
+    }
+    if (importedMid !== targetMid) {
       throw new Error("QR ที่สแกนต้องเป็นบัญชี LINE เดียวกับที่เปิดอยู่บน Desktop");
     }
+    accountMatches = true;
 
     const snapshot = temporary.snapshot();
     const aliasKey = `e2eeKeys:${targetMid}`;
@@ -5165,14 +5331,34 @@ async function importE2EEKeychainViaQr(id: string) {
 
     bindClientStorage(next, store);
     await finishAuthentication(next, false);
-    void recoverPendingE2EE(next).catch((error) => emit({ type: "event.e2ee.recovery_error", error: errorInfo(error).message }));
+    sessionInstalled = true;
+    authDiagnostics.record("auth.e2ee.import.ok", { generations: keyGenerationCount });
+    void recoverE2EEAfterLogin(next).catch((error) => emit({ type: "event.e2ee.recovery_error", error: errorInfo(error).message }));
     emit({
       id,
       ok: true,
       result: { authenticated: true, keychainImported: true, generations: keyGenerationCount },
     });
   } catch (error) {
-    replyError(id, error);
+    // A completed QR login has already replaced this device's token on LINE's
+    // side. If a later step failed, keep the new session rather than leaving
+    // the engine on the token LINE just logged out.
+    if (next && accountMatches && !sessionInstalled) {
+      try {
+        bindClientStorage(next, store);
+        await finishAuthentication(next, false);
+        sessionInstalled = true;
+      } catch {
+        // Report the original keychain failure, which is the useful one.
+      }
+    }
+    authDiagnostics.record("auth.e2ee.import.failed", {
+      ...authErrorSummary(error),
+      sessionInstalled,
+    });
+    replyError(id, sessionInstalled
+      ? new Error("เชื่อมต่อเซสชัน LINE ใหม่แล้ว แต่ยังนำเข้าคีย์ E2EE ไม่สำเร็จ กรุณาลองอีกครั้ง")
+      : error);
   } finally {
     if (temporary) await temporary.clear().catch(() => undefined);
     releaseLoginSlot("keychain", generation);

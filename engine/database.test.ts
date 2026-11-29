@@ -406,4 +406,48 @@ describe("E2EE pending recovery index", () => {
     expect(database.listPendingE2EEMessages("default")).toEqual([]);
     database.close();
   });
+
+  test("includes legacy undecrypted history rows that never carried the flag", () => {
+    const root = mkdtempSync(join(tmpdir(), "liney-e2ee-legacy-test-"));
+    const database = new LineyDatabase(join(root, "liney.sqlite"));
+    const base = {
+      chatId: "u-peer", kind: "dm" as const, isMine: false,
+      createdTime: 1_700_000_000_000, contentType: 0,
+    };
+    database.upsertMessage("default", { ...base, id: "legacy", text: "ข้อความใหม่", raw: {
+      id: "legacy", contentType: "NONE", chunks: ["Y2h1bms="], contentMetadata: { e2eeVersion: "2" },
+    } });
+    database.upsertMessage("default", { ...base, id: "decrypted", text: "hello", raw: {
+      id: "decrypted", contentType: "NONE", chunks: ["Y2h1bms="], contentMetadata: { e2eeVersion: "2" },
+    } });
+    database.upsertMessage("default", { ...base, id: "recalled", text: "ข้อความใหม่", raw: {
+      id: "recalled", contentType: "NONE", chunks: ["Y2h1bms="], contentMetadata: { e2eeVersion: "2", UNSENT: "true" },
+    } });
+
+    expect(database.listPendingE2EEMessages("default").map((message) => message.id)).toEqual(["legacy"]);
+    database.close();
+  });
+
+  test("marks recalled history messages as unsent instead of empty bubbles", () => {
+    const root = mkdtempSync(join(tmpdir(), "liney-recall-repair-test-"));
+    const database = new LineyDatabase(join(root, "liney.sqlite"));
+    const base = {
+      chatId: "u-peer", kind: "dm" as const, isMine: false,
+      createdTime: 1_700_000_000_000, contentType: 0,
+    };
+    database.upsertMessage("default", { ...base, id: "recalled", text: "ข้อความใหม่", raw: {
+      id: "recalled", contentType: "NONE", contentMetadata: { UNSENT: "true" },
+    } });
+    database.upsertMessage("default", { ...base, id: "normal", text: "hello", raw: {
+      id: "normal", contentType: 0, contentMetadata: { UNSENT: "false" },
+    } });
+
+    expect(database.markRecalledHistoryMessages("default")).toBe(1);
+    expect(database.getMessage("default", "u-peer", "recalled")).toMatchObject({
+      text: "ยกเลิกข้อความแล้ว",
+      unsent: true,
+    });
+    expect(database.getMessage("default", "u-peer", "normal")).toMatchObject({ text: "hello", unsent: false });
+    database.close();
+  });
 });
