@@ -111,6 +111,23 @@ function publishUpdateState(patch) {
   updateState = { ...updateState, ...patch, channel: updateChannel, version: app.getVersion() };
   broadcast("liney:desktop:event", { name: "liney:updater:event", payload: updateState });
 }
+function notifiedUpdateVersion() {
+  try {
+    const value = JSON.parse(readFileSync(path.join(app.getPath("userData"), "update-notified.json"), "utf8"));
+    return typeof value?.version === "string" ? value.version : "";
+  } catch {
+    return "";
+  }
+}
+
+async function rememberNotifiedUpdate(version) {
+  try {
+    await writeFile(path.join(app.getPath("userData"), "update-notified.json"), JSON.stringify({ version }), { mode: 0o600 });
+  } catch {
+    // A failed marker only means the user may see the notice again.
+  }
+}
+
 function configureUpdater() {
   if (!updaterConfig.configured) return false;
   autoUpdater.autoDownload = false;
@@ -130,10 +147,24 @@ function configureUpdater() {
   autoUpdater.on("update-available", info => {
     const releaseNotes = typeof info.releaseNotes === "string" ? info.releaseNotes : Array.isArray(info.releaseNotes) ? info.releaseNotes.map(note => note.note || "").join("\n") : "";
     publishUpdateState({ status: "available", availableVersion: info.version, releaseNotes, percent: 0 });
-    if (Notification.isSupported()) {
-      const toast = new Notification({ title: "Liney update available", body: `Version ${info.version} is ready to review. Open Settings → About to update.` });
-      toast.on("click", () => { const win = windows.get("main"); if (win && !win.isDestroyed()) { if (win.isMinimized()) win.restore(); win.show(); win.focus(); } });
+    // One notice per version: a dismissed update must not pop up on every
+    // launch, while a newer release still gets its own notice.
+    if (Notification.isSupported() && notifiedUpdateVersion() !== String(info.version)) {
+      const toast = new Notification({
+        title: "Liney update available",
+        body: `Version ${info.version} is ready. Click to open the update panel.`,
+      });
+      toast.on("click", () => {
+        const win = windows.get("main");
+        if (win && !win.isDestroyed()) {
+          if (win.isMinimized()) win.restore();
+          win.show();
+          win.focus();
+          win.webContents.send("liney:desktop:event", { name: "liney:open-updater", payload: {} });
+        }
+      });
       toast.show();
+      void rememberNotifiedUpdate(String(info.version));
     }
   });
   autoUpdater.on("update-not-available", () => publishUpdateState({ status: "current", availableVersion: null, releaseNotes: "", percent: 0, error: null }));

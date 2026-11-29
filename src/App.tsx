@@ -814,6 +814,15 @@ function MainApp() {
   const [notesRoom, setNotesRoom] = useState<{ id: string; title: string } | null>(null);
   const [managedChat, setManagedChat] = useState<Chat | null>(null);
   const [settingsInitialTab, setSettingsInitialTab] = useState("ทั่วไป");
+  // A click on the native "update available" notification opens the update panel.
+  useEffect(() => {
+    if (!lineyEngine.isNative || !window.lineyDesktop) return;
+    return window.lineyDesktop.onEvent((event) => {
+      if (event.name !== "liney:open-updater") return;
+      setSettingsInitialTab("เกี่ยวกับ");
+      setSettingsOpen(true);
+    });
+  }, []);
   const [messageRefreshNonce, setMessageRefreshNonce] = useState(0);
   const [callOpen, setCallOpen] = useState(false);
   const [callState, setCallState] = useState<CallState>("idle");
