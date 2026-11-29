@@ -161,7 +161,7 @@ export function LineAlbumsModal({
                         request={{ method: "album.photo.preview", params: { chatId: selected.chatId, albumId: selected.albumId, oid: photo.oid } }}
                         className="liney-albums-photo-thumb" alt={t("Thumbnail for photo {{id}}", { id: photo.id })}
                       />}
-                  <small>{video ? t("Video (no preview available)") : previewLoading === photo.id ? t("Loading…") : t("Photo {{id}}", { id: photo.id })}</small>
+                  <small>{video ? t("Video (no preview available)") : previewLoading === photo.id ? t("Loading…") : null}</small>
                 </button>
               );
             })}

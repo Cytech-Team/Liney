@@ -49,8 +49,16 @@ export function AlbumThumbnail({
   }, [loader, cacheKey, method, chatId, albumId, oid]);
 
   return (
-    <span ref={anchor} className={className}>
-      {image ? <img src={image} alt={alt} decoding="async" /> : <ImageIcon aria-hidden="true" size={21} />}
+    <span
+      ref={anchor}
+      className={className}
+      data-thumb-state={image === undefined ? "loading" : image ? "ready" : "error"}
+    >
+      {image
+        ? <img src={image} alt={alt} decoding="async" />
+        : image === null
+          ? <ImageIcon aria-hidden="true" size={21} />
+          : <span className="album-thumb-skeleton" aria-hidden="true" />}
     </span>
   );
 }

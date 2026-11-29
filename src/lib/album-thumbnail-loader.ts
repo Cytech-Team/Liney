@@ -54,20 +54,28 @@ export class AlbumThumbnailLoader {
     const task = new Promise<string | null>((resolve) => {
       this.queue.push(() => {
         this.active += 1;
-        void lineyEngine.request<PreviewResult>(request.method, request.params, 40_000)
-          .then((result) => resizeAlbumImage(result?.dataUrl))
-          .catch(() => null)
-          .then((thumbnail) => {
-            this.cache.delete(key);
-            this.cache.set(key, thumbnail);
-            if (this.cache.size > MAX_CACHE_ENTRIES) this.cache.delete(this.cache.keys().next().value!);
-            resolve(thumbnail);
-          })
-          .finally(() => {
-            this.pending.delete(key);
-            this.active -= 1;
-            this.pump();
-          });
+        void (async () => {
+          let thumbnail: string | null = null;
+          // LINE's media edge fails sporadically under a full album's load;
+          // one retry fills those tiles without hammering the endpoint.
+          for (let attempt = 1; attempt <= 2; attempt += 1) {
+            try {
+              const result = await lineyEngine.request<PreviewResult>(request.method, request.params, 40_000);
+              thumbnail = await resizeAlbumImage(result?.dataUrl);
+              break;
+            } catch {
+              if (attempt < 2) await new Promise((delay) => setTimeout(delay, 400));
+            }
+          }
+          this.cache.delete(key);
+          this.cache.set(key, thumbnail);
+          if (this.cache.size > MAX_CACHE_ENTRIES) this.cache.delete(this.cache.keys().next().value!);
+          resolve(thumbnail);
+        })().finally(() => {
+          this.pending.delete(key);
+          this.active -= 1;
+          this.pump();
+        });
       });
       this.pump();
     });
@@ -76,6 +84,6 @@ export class AlbumThumbnailLoader {
   }
 
   private pump() {
-    while (this.active < 2 && this.queue.length) this.queue.shift()?.();
+    while (this.active < 3 && this.queue.length) this.queue.shift()?.();
   }
 }
