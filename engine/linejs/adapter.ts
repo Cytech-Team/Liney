@@ -1512,31 +1512,53 @@ export type TalkForwardOptions = {
 export async function sendTalkForward(client: LineClient, options: TalkForwardOptions): Promise<unknown> {
   const talk = (client as any).base.talk;
   const contentMetadata: Record<string, string> = { ...(options.contentMetadata ?? {}) };
-  const message: Record<string, unknown> = {
-    to: options.to,
-    contentType: options.contentType,
-    contentMetadata,
-    relatedMessageId: options.relatedMessageId,
-    messageRelationType: "FORWARD",
-    relatedMessageServiceCode: options.relatedMessageServiceCode,
-    ...(options.text !== undefined ? { text: options.text } : {}),
+  const buildMessage = async (): Promise<Record<string, unknown>> => {
+    const message: Record<string, unknown> = {
+      to: options.to,
+      contentType: options.contentType,
+      contentMetadata,
+      relatedMessageId: options.relatedMessageId,
+      messageRelationType: "FORWARD",
+      relatedMessageServiceCode: options.relatedMessageServiceCode,
+      // Letter Sealing covers the body: LINEJS's own E2EE path drops the
+      // plaintext field, and so must a forward.
+      ...(options.text !== undefined && !options.e2ee ? { text: options.text } : {}),
+    };
+    if (options.e2ee) {
+      message.chunks = await (client as any).base.e2ee.encryptE2EEMessage(options.to, options.text ?? " ", options.contentType);
+      Object.assign(contentMetadata, {
+        e2eeVersion: "2",
+        contentType: String(options.contentType || 0),
+        e2eeMark: "2",
+      });
+    }
+    return message;
   };
-  if (options.e2ee) {
-    message.chunks = await (client as any).base.e2ee.encryptE2EEMessage(options.to, options.text ?? " ", options.contentType);
-    Object.assign(contentMetadata, {
-      e2eeVersion: "2",
-      contentType: String(options.contentType || 0),
-      e2eeMark: "2",
-    });
-  }
-  return request(
+  const send = async () => request(
     client,
-    LINEStruct.sendMessage_args({ seq: await getReqseq(client), message } as any),
+    LINEStruct.sendMessage_args({ seq: await getReqseq(client), message: await buildMessage() } as any),
     "sendMessage",
     talk.protocolType,
     true,
     talk.requestPath,
   );
+  try {
+    return await send();
+  } catch (error) {
+    if (!options.e2ee || !isTalkSenderKeyError(error)) throw error;
+    await updateE2EESenderKey(client);
+    try {
+      return await send();
+    } catch (retryError) {
+      if (isTalkSenderKeyError(retryError)) {
+        throw new Error(
+          "LINE still rejects the verified E2EE sender key. Reconnect this LINE account to refresh its encrypted session.",
+          { cause: retryError },
+        );
+      }
+      throw retryError;
+    }
+  }
 }
 
 export async function sendSquareForward(

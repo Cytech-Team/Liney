@@ -130,3 +130,33 @@ test("drafts mark forwards and drop the relation for copy targets", () => {
   expect(copy?.relationType).toBeUndefined();
   expect(copy?.relatedMessageId).toBeUndefined();
 });
+
+test("an explicit copy mode strips the relation for a talk target", () => {
+  const draft = forwardOutboxDraft(textSource, { chatId: "u2", kind: "dm" }, "fwd-copy", 3000, "copy");
+  expect(draft?.relationType).toBeUndefined();
+  expect(draft?.relatedMessageId).toBeUndefined();
+  expect(draft?.contentMetadata).toEqual({});
+});
+
+test("the draft persists the SOURCE service code, not the target's", () => {
+  const draft = forwardOutboxDraft(textSource, { chatId: "c1", kind: "openchat" }, "fwd-svc", 4000);
+  expect(draft?.relationServiceCode).toBe("TALK");
+  const squareSource: ForwardSource = { ...textSource, kind: "openchat" };
+  expect(forwardOutboxDraft(squareSource, { chatId: "u2", kind: "dm" }, "fwd-svc2", 4000)?.relationServiceCode).toBe("SQUARE");
+});
+
+test("text payload keeps leading and trailing whitespace", () => {
+  expect(forwardPayload({ ...textSource, raw: { text: "  hi\n" } })?.text).toBe("  hi\n");
+});
+
+test("an emoji without a raw text does not leak a product string", () => {
+  const emoji: ForwardSource = {
+    ...textSource,
+    raw: { contentMetadata: { REPLACE: '{"sticon":{"resources":[]}}' } },
+  };
+  expect(forwardPayload(emoji)?.text).toBe("");
+});
+
+test("an e2eeVersion marker without chunks still resolves through E2EE", () => {
+  expect(forwardMediaSource({ contentMetadata: { e2eeVersion: "2", OID: "x" } })).toEqual({ useE2EE: true, usePreview: false });
+});

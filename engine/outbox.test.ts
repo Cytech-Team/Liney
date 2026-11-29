@@ -118,3 +118,13 @@ describe("forward relation", () => {
     expect(outboxToMessage({ ...record, relationType: "reply", relatedMessageId: "srv-1" }).replyToId).toBe("srv-1");
   });
 });
+
+describe("forward echo without a reply target", () => {
+  test("a forward echo reconciles even though forward candidates carry no related id", () => {
+    const forward = { ...record, relatedMessageId: "srv-1", relationType: "forward" as const };
+    expect(echoMatches(forward, {
+      chatId: forward.chatId, kind: forward.kind, contentType: 0, text: forward.text,
+      relationType: "forward", createdTime: forward.createdAt,
+    })).toBe(true);
+  });
+});

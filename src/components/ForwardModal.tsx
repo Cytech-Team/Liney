@@ -44,6 +44,7 @@ export function ForwardModal({
   );
   const visible = filterForwardCandidates(candidates, query);
   const sentCount = results?.filter((item) => item.ok).length ?? 0;
+  const copyCount = results?.filter((item) => item.ok && item.forwardedAs === "copy").length ?? 0;
   const failures = results?.filter((item) => !item.ok) ?? [];
 
   useEffect(() => {
@@ -67,7 +68,7 @@ export function ForwardModal({
           chatId,
           kind: candidates.find((item) => item.id === chatId)?.kind ?? "dm",
         })),
-      }, 120_000);
+      }, 60_000 + 60_000 * selected.length);
       setResults(response.results ?? []);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : String(reason));
@@ -101,6 +102,7 @@ export function ForwardModal({
               {failures.length ? <TriangleAlert size={16} /> : <Check size={16} />}
               <span>{t("ส่งแล้ว {{count}} แชต", { count: sentCount })}</span>
             </div>
+            {copyCount ? <div className="forward-result-note">{t("ส่งต่อแบบสำเนา {{count}} แชต", { count: copyCount })}</div> : null}
             {failures.map((item) => (
               <div className="forward-result-failure" key={item.chatId}>
                 <strong>{nameOf(item.chatId)}</strong>

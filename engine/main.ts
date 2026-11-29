@@ -3618,9 +3618,11 @@ function decorateStoredMessages(messages: DatabaseMessage[]): any[] {
     const editState = LineJsAdapter.talkMessageEditState(message.raw);
     const durationMs = Number(message.contentType ?? 0) === 2 ? mediaDurationMs(message.raw) : undefined;
     const chatEvent = Number(message.contentType ?? 0) === 18 ? chatEventPreview(message.raw) : undefined;
-    return stickerUrl || flex || rich || call || readCount > 0 || editState.edited || durationMs || chatEvent
+    const forwarded = LineJsAdapter.isForwardedMessage(message.raw) || undefined;
+    return stickerUrl || flex || rich || call || readCount > 0 || editState.edited || durationMs || chatEvent || forwarded
       ? {
         ...message,
+        ...(forwarded ? { forwarded } : {}),
         ...(readCount > 0 ? { readCount } : {}),
         ...(editState.edited ? { edited: true, updatedTime: editState.updatedTime } : {}),
         ...(stickerUrl ? { stickerUrl } : {}),
@@ -5638,7 +5640,7 @@ function mentionContentMetadata(value: unknown): Record<string, string> | undefi
 async function sendRemoteMessage(record: OutboxRecord): Promise<unknown> {
   if (!client || (!record.text && record.contentType === 0)) throw new Error("not authenticated");
   const forwardRelation = record.relationType === "forward" && record.relatedMessageId
-    ? { relatedMessageId: record.relatedMessageId, relatedMessageServiceCode: sourceServiceCode(record.kind) }
+    ? { relatedMessageId: record.relatedMessageId, relatedMessageServiceCode: record.relationServiceCode ?? "TALK" }
     : undefined;
   // Stickers and flex carry their payload in contentMetadata, so an empty
   // E2EE body would be rejected.
@@ -5715,7 +5717,7 @@ async function sendRemoteMedia(record: OutboxRecord, jobId: string, signal: Abor
   // silently downgrade the attachment to a plaintext OBS object.
   mediaWorker.assertActive(signal);
   const forwardRelation = record.relationType === "forward" && record.relatedMessageId
-    ? { relatedMessageId: record.relatedMessageId, relatedMessageServiceCode: sourceServiceCode(record.kind) }
+    ? { relatedMessageId: record.relatedMessageId, relatedMessageServiceCode: record.relationServiceCode ?? "TALK" }
     : undefined;
   const sent = await LineJsAdapter.sendTalkMediaE2EE(client, {
     to: record.chatId,
@@ -5735,7 +5737,7 @@ async function sendRemoteMedia(record: OutboxRecord, jobId: string, signal: Abor
 async function forwardMediaBytes(source: ForwardSource): Promise<{ bytes: Buffer; filename?: string; mime: string; durationMs?: number }> {
   if (!client) throw new Error("not authenticated");
   const expired = () => new Error("ไฟล์นี้หมดอายุแล้ว · LINE เก็บไฟล์ไว้ประมาณ 7 วัน");
-  let blob: Blob;
+  let blob: (Blob & { name?: string }) | undefined;
   try {
     blob = forwardMediaSource(source.raw).useE2EE
       ? await LineJsAdapter.downloadMediaByE2EE(client, source.raw)
@@ -5743,8 +5745,13 @@ async function forwardMediaBytes(source: ForwardSource): Promise<{ bytes: Buffer
         messageId: sourceServerMessageId(source),
         isSquare: source.kind === "openchat",
       });
-  } catch {
-    throw expired();
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    // Only a missing object is an expiry; key and decryption failures must
+    // reach the user as themselves.
+    if (/key|e2ee|decrypt|ถอดรหัส/i.test(message)) throw error;
+    if (/40[34]|not found|expired|no object|unavailable|empty/i.test(message)) throw expired();
+    throw error;
   }
   if (!blob || !blob.size) throw expired();
   const contentType = Number(source.contentType);
@@ -5757,7 +5764,7 @@ async function forwardMediaBytes(source: ForwardSource): Promise<{ bytes: Buffer
         : { name: `${source.messageId}.bin`, mime: "application/octet-stream" };
   return {
     bytes: Buffer.from(await blob.arrayBuffer()),
-    filename: mediaFilename(source.raw) || fallback.name,
+    filename: blob.name || mediaFilename(source.raw) || fallback.name,
     mime: blob.type || fallback.mime,
     durationMs: contentType === 2 ? mediaDurationMs(source.raw) : undefined,
   };
@@ -7439,10 +7446,12 @@ async function handle(request: any) {
       const results: Array<{ chatId: string; ok: boolean; forwardedAs?: "relation" | "copy"; error?: string }> = [];
       for (const { target, mode } of planForwardTargets(source, targets)) {
         if (!target.chatId) { results.push({ chatId: "", ok: false, error: "chatId is required" }); continue; }
+        // Reusing one localId keeps the fallback from leaving a second bubble
+        // or a retryable failed row in the destination chat.
+        const localId = crypto.randomUUID();
+        const createdAt = Date.now();
         const sendOnce = async (sendMode: "relation" | "copy") => {
-          const localId = crypto.randomUUID();
-          const createdAt = Date.now();
-          const draft = forwardOutboxDraft(source, target, localId, createdAt);
+          const draft = forwardOutboxDraft(source, target, localId, createdAt, sendMode);
           if (!draft) throw new Error("ข้อความประเภทนี้ส่งต่อไม่ได้");
           const record: OutboxRecord = {
             ...draft,
@@ -7479,7 +7488,9 @@ async function handle(request: any) {
           await sendOnce(mode);
           results.push({ chatId: target.chatId, ok: true, forwardedAs: mode });
         } catch (error) {
-          if (mode === "relation" && !isRetryableError(error) && !isUncertainSendError(error)) {
+          const rejection = errorInfo(error).message;
+          const relationRejected = /relation|relatedmessage|forward/i.test(rejection);
+          if (mode === "relation" && relationRejected && !isRetryableError(error) && !isUncertainSendError(error)) {
             try {
               await sendOnce("copy");
               results.push({ chatId: target.chatId, ok: true, forwardedAs: "copy" });

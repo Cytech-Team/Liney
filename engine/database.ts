@@ -37,6 +37,7 @@ export type OfficialAccountRow = {
 };
 
 export type DatabaseMessage = {
+  serverId?: string;
   id: string;
   chatId: string;
   kind: ChatKind;
@@ -86,6 +87,7 @@ export type OutboxRecord = {
   lastError?: string;
   relatedMessageId?: string;
   relationType?: "reply" | "forward";
+  relationServiceCode?: "TALK" | "SQUARE";
 };
 
 export type SyncState = {
@@ -346,6 +348,9 @@ export class LineyDatabase {
     }
     if (!outboxColumns.some((column) => column.name === "relation_type")) {
       this.db.exec("ALTER TABLE outbox ADD COLUMN relation_type TEXT");
+    }
+    if (!outboxColumns.some((column) => column.name === "relation_service_code")) {
+      this.db.exec("ALTER TABLE outbox ADD COLUMN relation_service_code TEXT");
     }
     for (const file of [path, `${path}-wal`, `${path}-shm`]) {
       if (existsSync(file)) {
@@ -1191,6 +1196,7 @@ export class LineyDatabase {
     const storedStatus = String(row.status ?? "sent");
     return {
       id: String(row.id),
+      serverId: row.server_id ? String(row.server_id) : undefined,
       chatId: String(row.chat_id),
       kind: String(row.kind) as ChatKind,
       text: row.text === null ? undefined : String(row.text ?? ""),
@@ -1428,8 +1434,8 @@ export class LineyDatabase {
       INSERT INTO outbox(
         account_id, local_id, chat_id, kind, content_type, text, file_path,
         filename, mime, duration_ms, content_metadata_json, fingerprint, status, attempts, created_at, updated_at,
-        next_attempt_at, server_id, last_error, related_message_id, relation_type
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        next_attempt_at, server_id, last_error, related_message_id, relation_type, relation_service_code
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(account_id, local_id) DO UPDATE SET
         chat_id=excluded.chat_id, kind=excluded.kind, content_type=excluded.content_type,
         text=excluded.text, file_path=excluded.file_path, filename=excluded.filename,
@@ -1437,14 +1443,14 @@ export class LineyDatabase {
         attempts=excluded.attempts, updated_at=excluded.updated_at,
         next_attempt_at=excluded.next_attempt_at, server_id=excluded.server_id,
         last_error=excluded.last_error, related_message_id=excluded.related_message_id,
-        relation_type=excluded.relation_type
+        relation_type=excluded.relation_type, relation_service_code=excluded.relation_service_code
     `).run(
       accountId, record.localId, record.chatId, record.kind, record.contentType,
       record.text ?? null, record.filePath ?? null, record.filename ?? null,
       record.mime ?? null, record.durationMs ?? null, asJson(record.contentMetadata), record.fingerprint, record.status, record.attempts,
       record.createdAt, record.updatedAt, record.nextAttemptAt ?? null,
       record.serverId ?? null, record.lastError ?? null, record.relatedMessageId ?? null,
-      record.relationType ?? null,
+      record.relationType ?? null, record.relationServiceCode ?? null,
     );
   }
 
@@ -1473,6 +1479,7 @@ export class LineyDatabase {
       lastError: row.last_error ? String(row.last_error) : undefined,
       relatedMessageId: row.related_message_id ? String(row.related_message_id) : undefined,
       relationType: row.relation_type === "forward" || row.relation_type === "reply" ? row.relation_type : undefined,
+      relationServiceCode: row.relation_service_code === "TALK" || row.relation_service_code === "SQUARE" ? row.relation_service_code : undefined,
     }));
   }
 
@@ -1496,6 +1503,7 @@ export class LineyDatabase {
       lastError: row.last_error ? String(row.last_error) : undefined,
       relatedMessageId: row.related_message_id ? String(row.related_message_id) : undefined,
       relationType: row.relation_type === "forward" || row.relation_type === "reply" ? row.relation_type : undefined,
+      relationServiceCode: row.relation_service_code === "TALK" || row.relation_service_code === "SQUARE" ? row.relation_service_code : undefined,
     };
   }
 

@@ -989,3 +989,38 @@ describe("forward sends", () => {
     expect(JSON.stringify(message)).toContain("e2eeMark");
   });
 });
+
+describe("forward E2EE body", () => {
+  test("an E2EE forward never carries plaintext text next to its chunks", async () => {
+    const calls: Array<{ method: string; fields: any }> = [];
+    const record = (method: string) => async (fields: any) => { calls.push({ method, fields }); return { ok: true }; };
+    const client = {
+      base: {
+        getReqseq: async () => 12,
+        request: { request: record("sendMessage") },
+        talk: { protocolType: "TALK", requestPath: "/S4" },
+        e2ee: { encryptE2EEMessage: async () => ["chunk-a"] },
+      },
+    } as any;
+
+    function findValue(fields: any, id: number): any {
+      if (!Array.isArray(fields)) return undefined;
+      for (const entry of fields) {
+        if (!Array.isArray(entry)) continue;
+        if (entry[1] === id) return entry[2];
+        const nested = findValue(entry[2], id);
+        if (nested !== undefined) return nested;
+      }
+      return undefined;
+    }
+
+    await sendTalkForward(client, {
+      to: "u1", text: "secret", contentType: 0, relatedMessageId: "srv-1",
+      relatedMessageServiceCode: "TALK", e2ee: true,
+    });
+    const message = findValue(calls[0].fields, 2);
+    expect(findValue(message, 10)).toBeUndefined();
+    expect(JSON.stringify(message)).not.toContain("secret");
+    expect(JSON.stringify(findValue(message, 20))).toContain("chunk-a");
+  });
+});

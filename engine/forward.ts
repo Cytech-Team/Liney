@@ -119,10 +119,13 @@ export function forwardPayload(source: ForwardSource): ForwardPayload | undefine
   if (contentType === 0) {
     const replace = textValue(metadata.REPLACE);
     if (replace && replace.includes("sticon")) {
-      return { contentType: 0, text: textValue(raw.text) ?? "(liney)", contentMetadata: pick(metadata, EMOJI_METADATA_KEYS) };
+      // LINE emoji bodies are encrypted as their placeholder text; keeping it
+      // empty avoids leaking a product name into a recipient's chat.
+      return { contentType: 0, text: typeof raw.text === "string" ? raw.text : "", contentMetadata: pick(metadata, EMOJI_METADATA_KEYS) };
     }
-    const text = textValue(raw.text);
-    return text ? { contentType: 0, text, contentMetadata: {} } : undefined;
+    // Preserve the user's exact text: indentation and blank lines are content.
+    if (typeof raw.text !== "string" || !raw.text.trim()) return undefined;
+    return { contentType: 0, text: raw.text, contentMetadata: {} };
   }
 
   if (contentType === 7) {
@@ -150,7 +153,11 @@ export function forwardPayload(source: ForwardSource): ForwardPayload | undefine
 export function forwardMediaSource(raw: unknown): ForwardMediaSource {
   const source = rawRecord(raw);
   const chunks = source.chunks;
-  return { useE2EE: Array.isArray(chunks) && chunks.length > 0, usePreview: false };
+  const metadata = metadataRecord(raw);
+  // An e2eeVersion marker without chunks means the object is ciphertext too;
+  // refusing to read it from OBS is safer than forwarding encrypted bytes.
+  const markedE2EE = textValue(metadata.e2eeVersion) === "2";
+  return { useE2EE: (Array.isArray(chunks) && chunks.length > 0) || markedE2EE, usePreview: false };
 }
 
 export function planForwardTargets(
@@ -165,10 +172,11 @@ export function forwardOutboxDraft(
   target: ForwardTarget,
   localId: string,
   createdAt: number,
+  modeOverride?: ForwardMode,
 ): OutboxRecord | undefined {
   const payload = forwardPayload(source);
   if (!payload) return undefined;
-  const mode = forwardModeFor(target.kind, payload.contentType);
+  const mode = modeOverride ?? forwardModeFor(target.kind, payload.contentType);
   const relation = forwardRelation(source, mode);
   return {
     localId,
@@ -177,7 +185,13 @@ export function forwardOutboxDraft(
     contentType: payload.contentType,
     ...(payload.text !== undefined ? { text: payload.text } : {}),
     contentMetadata: payload.contentMetadata,
-    ...(relation ? { relatedMessageId: relation.relatedMessageId, relationType: "forward" as const } : {}),
+    ...(relation
+      ? {
+        relatedMessageId: relation.relatedMessageId,
+        relationType: "forward" as const,
+        relationServiceCode: relation.relatedMessageServiceCode,
+      }
+      : {}),
     fingerprint: messageFingerprint({
       chatId: target.chatId,
       kind: target.kind,

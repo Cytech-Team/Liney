@@ -79,7 +79,7 @@ import { ForwardModal } from "./components/ForwardModal";
 import { ImageViewerOverlay } from "./components/ImageViewerOverlay";
 import { EngineRequestError, lineyEngine } from "./lib/engine";
 import { type AppLanguage, getLocaleTag, LanguageProvider, translateDisplayText, translateText, useAppTranslation } from "./lib/i18n";
-import { callMessagePreview, liveMessagePreview, notificationSenderName, officialLineMessageUrl } from "./lib/message-presentation";
+import { callMessagePreview, isForwardableMessage, liveMessagePreview, notificationSenderName, officialLineMessageUrl } from "./lib/message-presentation";
 import { notificationAvatarUrl, prepareNotificationArtwork } from "./lib/notification-avatar";
 import { chooseCallOutput } from "./lib/call-output";
 import { isLikelyBotChat } from "./lib/chat-bot";
@@ -1702,6 +1702,7 @@ function MainApp() {
              stickerUrl: raw.stickerUrl,
              flex: raw.flex,
              raw: raw.raw,
+             forwarded: raw.forwarded,
              rich: raw.rich,
              call: raw.call,
              filename: raw.filename,
@@ -2468,6 +2469,7 @@ function MainApp() {
           stickerUrl: item.stickerUrl,
           flex: item.flex,
           raw: item.raw,
+          forwarded: item.forwarded,
            rich: item.rich,
            postNotification: item.postNotification,
            call: item.call,
@@ -6174,7 +6176,7 @@ function Conversation({
             <>
               <button type="button" onClick={() => setReactionMenuId(activeMenuMessage.id)}><Smile size={15} />{t("รีแอคชั่น")}</button>
               <button type="button" onClick={() => { setMessageMenuId(null); onReply(activeMenuMessage); }}><Reply size={15} />{t("ตอบกลับ")}</button>
-              {activeMenuMessage.status === "sent" && !activeMenuMessage.unsent ? (
+              {isForwardableMessage(activeMenuMessage) ? (
                 <button type="button" onClick={() => { setMessageMenuId(null); onForward(activeMenuMessage); }}><Forward size={15} />{t("ส่งต่อ")}</button>
               ) : null}
               <button type="button" onClick={() => { setMessageMenuId(null); void onDeleteForMe(activeMenuMessage); }}><Trash size={15} />{t("ลบเฉพาะคุณ")}</button>

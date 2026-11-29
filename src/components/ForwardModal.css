@@ -119,3 +119,5 @@
 }
 
 .forward-result-failure span { opacity: .7; font-size: 12px; }
+
+.forward-result-note { font-size: 12px; opacity: .65; padding: 0 10px; }
