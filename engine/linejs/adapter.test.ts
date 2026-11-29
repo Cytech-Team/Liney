@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { createPrivateKey, createPublicKey } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { BaseClient } from "@evex/linejs/base";
-import { LineJsAdapter, createPollingSession, fetchMessageAsset, getChatMetadataBatch, getTalkMessageReadRanges, getTargetProfiles, LINEJS_VERSION, updateOwnProfile, markTalkMessageRead, normalizeTalkMessageReadRanges, parseE2EEKeyData, replyTargetMessageId, sendTalkMessage, sendTalkMediaE2EE, talkMessageEditState } from "./adapter";
+import { LineJsAdapter, createPollingSession, fetchMessageAsset, getChatMetadataBatch, getTalkMessageReadRanges, getTargetProfiles, LINEJS_VERSION, updateOwnProfile, markTalkMessageRead, normalizeTalkMessageReadRanges, parseE2EEKeyData, replyTargetMessageId, sendSquareForward, sendTalkForward, sendTalkMessage, sendTalkMediaE2EE, talkMessageEditState } from "./adapter";
 
 function publicKeyFromX25519PrivateKey(privateKey: Buffer): Buffer {
   const pkcs8Prefix = Buffer.from("302e020100300506032b656e04220420", "hex");
@@ -875,5 +875,66 @@ describe("forwarded message detection", () => {
     expect(LineJsAdapter.isForwardedMessage({ contentMetadata: { message_relation_type_code: "forward" } })).toBe(true);
     expect(LineJsAdapter.isForwardedMessage({ relatedMessageId: "1" })).toBe(false);
     expect(LineJsAdapter.isForwardedMessage(undefined)).toBe(false);
+  });
+});
+
+describe("forward sends", () => {
+  function captureClient(calls: Array<{ method: string; fields: any }>) {
+    const record = (method: string) => async (fields: any) => { calls.push({ method, fields }); return { ok: true }; };
+    return {
+      base: {
+        getReqseq: async () => 12,
+        request: { request: record("sendMessage") },
+        talk: { protocolType: "TALK", requestPath: "/S4" },
+        square: { protocolType: "SQUARE", requestPath: "/SQ1" },
+        e2ee: { encryptE2EEMessage: async () => ["chunk-a"] },
+      },
+    } as any;
+  }
+
+  /** LINEJS thrift arguments are nested [type, fieldId, value] triples. */
+  function findValue(fields: any, id: number): any {
+    if (!Array.isArray(fields)) return undefined;
+    for (const entry of fields) {
+      if (!Array.isArray(entry)) continue;
+      if (entry[1] === id) return entry[2];
+      const nested = findValue(entry[2], id);
+      if (nested !== undefined) return nested;
+    }
+    return undefined;
+  }
+
+  test("talk forward sends FORWARD with the source service", async () => {
+    const calls: Array<{ method: string; fields: any }> = [];
+    await sendTalkForward(captureClient(calls), {
+      to: "u1", text: "hi", contentType: 0, relatedMessageId: "srv-1",
+      relatedMessageServiceCode: "TALK", e2ee: false,
+    });
+    expect(calls[0].method).toBe("sendMessage");
+    const message = findValue(calls[0].fields, 2);
+    expect(findValue(message, 22)).toBe(0);
+    expect(findValue(message, 21)).toBe("srv-1");
+    expect(findValue(message, 24)).toBe(1);
+  });
+
+  test("square forward uses the square request path and keeps the source service", async () => {
+    const calls: Array<{ method: string; fields: any }> = [];
+    await sendSquareForward(captureClient(calls), {
+      squareChatMid: "c1", text: "hi", contentType: 0, relatedMessageId: "srv-1", relatedMessageServiceCode: "TALK",
+    });
+    expect(calls[0].method).toBe("sendMessage");
+    expect(findValue(calls[0].fields, 22)).toBe(0);
+    expect(findValue(calls[0].fields, 24)).toBe(1);
+  });
+
+  test("an E2EE forward carries chunks and E2EE metadata", async () => {
+    const calls: Array<{ method: string; fields: any }> = [];
+    await sendTalkForward(captureClient(calls), {
+      to: "u1", text: "hi", contentType: 0, relatedMessageId: "srv-1", relatedMessageServiceCode: "TALK", e2ee: true,
+    });
+    const message = findValue(calls[0].fields, 2);
+    // The writer tags each chunk with its binary type marker.
+    expect(JSON.stringify(findValue(message, 20))).toContain("chunk-a");
+    expect(JSON.stringify(message)).toContain("e2eeMark");
   });
 });
