@@ -63,3 +63,6 @@ website/dist/
 # Flatpak build output
 /.flatpak-builder/
 /packaging/flatpak/Liney-Electron-Preview.deb
+
+# Graft repo-index cache (tooling, not source)
+/graft/
