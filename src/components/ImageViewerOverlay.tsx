@@ -9,12 +9,15 @@ export function ImageViewerOverlay({ src, onClose }: { src: string; onClose: () 
   const { t } = useAppTranslation();
   const [error, setError] = useState("");
   const [zoom, setZoom] = useState(1);
+  const [offset, setOffset] = useState({ x: 0, y: 0 });
+  const [panning, setPanning] = useState(false);
   const [tool, setTool] = useState<ImageEditorTool>("view");
   const [ready, setReady] = useState(false);
   const [undoCount, setUndoCount] = useState(0);
   const sourceRef = useRef<HTMLImageElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const drawingRef = useRef(false);
+  const panRef = useRef<{ pointerId: number; startX: number; startY: number; originX: number; originY: number } | null>(null);
   const lastPointRef = useRef<{ x: number; y: number } | null>(null);
   const undoRef = useRef<ImageData[]>([]);
 
@@ -85,7 +88,20 @@ export function ImageViewerOverlay({ src, onClose }: { src: string; onClose: () 
   }
 
   function onPointerDown(event: ReactPointerEvent<HTMLCanvasElement>) {
-    if (!ready || tool === "view") return;
+    if (!ready) return;
+    if (tool === "view") {
+      // Drag anywhere in view mode to pan the zoomed image.
+      panRef.current = {
+        pointerId: event.pointerId,
+        startX: event.clientX,
+        startY: event.clientY,
+        originX: offset.x,
+        originY: offset.y,
+      };
+      setPanning(true);
+      event.currentTarget.setPointerCapture(event.pointerId);
+      return;
+    }
     const point = pointFor(event);
     if (tool === "text") {
       const text = window.prompt(t("Enter text"));
@@ -113,15 +129,37 @@ export function ImageViewerOverlay({ src, onClose }: { src: string; onClose: () 
   }
 
   function onPointerMove(event: ReactPointerEvent<HTMLCanvasElement>) {
+    const pan = panRef.current;
+    if (pan && pan.pointerId === event.pointerId) {
+      const canvas = canvasRef.current;
+      const maxX = canvas ? (canvas.clientWidth * zoom) / 2 : 0;
+      const maxY = canvas ? (canvas.clientHeight * zoom) / 2 : 0;
+      setOffset({
+        x: Math.max(-maxX, Math.min(maxX, pan.originX + (event.clientX - pan.startX))),
+        y: Math.max(-maxY, Math.min(maxY, pan.originY + (event.clientY - pan.startY))),
+      });
+      return;
+    }
     if (!drawingRef.current || !lastPointRef.current) return;
     const point = pointFor(event);
     draw(lastPointRef.current, point);
     lastPointRef.current = point;
   }
 
-  function stopDrawing() {
+  function stopDrawing(event?: ReactPointerEvent<HTMLCanvasElement>) {
     drawingRef.current = false;
     lastPointRef.current = null;
+    if (!panRef.current) return;
+    panRef.current = null;
+    setPanning(false);
+    if (event && event.currentTarget.hasPointerCapture?.(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    }
+  }
+
+  function resetView() {
+    setZoom(1);
+    setOffset({ x: 0, y: 0 });
   }
 
   function undo() {
@@ -156,10 +194,45 @@ export function ImageViewerOverlay({ src, onClose }: { src: string; onClose: () 
       if (event.key === "Escape") onClose();
       if (event.key === "+" || event.key === "=") setZoom((value) => Math.min(3, Number((value + 0.2).toFixed(1))));
       if (event.key === "-") setZoom((value) => Math.max(0.4, Number((value - 0.2).toFixed(1))));
+      if (event.key === "0") {
+        setZoom(1);
+        setOffset({ x: 0, y: 0 });
+      }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [onClose]);
+
+  // A new image always starts centered at actual size.
+  useEffect(() => {
+    setZoom(1);
+    setOffset({ x: 0, y: 0 });
+  }, [src]);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const onWheel = (event: WheelEvent) => {
+      event.preventDefault();
+      const step = event.deltaY < 0 ? 0.2 : -0.2;
+      setZoom((value) => Math.min(3, Math.max(0.4, Number((value + step).toFixed(1)))));
+    };
+    canvas.addEventListener("wheel", onWheel, { passive: false });
+    return () => canvas.removeEventListener("wheel", onWheel);
+  }, []);
+
+  // Keep the zoomed image reachable after zooming out.
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    setOffset((current) => {
+      const maxX = (canvas.clientWidth * zoom) / 2;
+      const maxY = (canvas.clientHeight * zoom) / 2;
+      const x = Math.max(-maxX, Math.min(maxX, current.x));
+      const y = Math.max(-maxY, Math.min(maxY, current.y));
+      return x === current.x && y === current.y ? current : { x, y };
+    });
+  }, [zoom]);
 
   return (
     <motion.div className="image-viewer-overlay" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
@@ -176,14 +249,14 @@ export function ImageViewerOverlay({ src, onClose }: { src: string; onClose: () 
           <button type="button" title={t("Clear edits")} disabled={!ready} onClick={clearEdits}><Trash size={17} /></button>
           <button type="button" title={t("Save edited image")} disabled={!ready} onClick={saveImage}>{t("Save")}</button>
           <button type="button" title={t("Zoom out")} onClick={() => setZoom((value) => Math.max(0.4, Number((value - 0.2).toFixed(1))))}><Minus size={17} /></button>
-          <button type="button" title={t("Actual size")} onClick={() => setZoom(1)}>{Math.round(zoom * 100)}%</button>
+          <button type="button" title={t("Actual size")} onClick={resetView}>{Math.round(zoom * 100)}%</button>
           <button type="button" title={t("Zoom in")} onClick={() => setZoom((value) => Math.min(3, Number((value + 0.2).toFixed(1))))}><Plus size={17} /></button>
           <button type="button" title={t("Close")} onClick={onClose}><X size={17} /></button>
         </div>
       </header>
       <section className="image-viewer-canvas">
         <img ref={sourceRef} className="image-viewer-source" src={src} alt="" onLoad={initialiseCanvas} onError={() => setError(t("Unable to load this image file"))} />
-        <canvas ref={canvasRef} className={`image-editor-canvas ${tool === "draw" || tool === "blur" ? "editing" : ""}`} style={{ transform: `scale(${zoom})` }} onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={stopDrawing} onPointerCancel={stopDrawing} />
+        <canvas ref={canvasRef} className={`image-editor-canvas ${tool === "draw" || tool === "blur" ? "editing" : ""} ${panning ? "panning" : ""}`} style={{ transform: `translate(${offset.x}px, ${offset.y}px) scale(${zoom})` }} onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={stopDrawing} onPointerCancel={stopDrawing} onDoubleClick={() => { if (tool === "view") resetView(); }} />
         {!ready && !error ? <span>{t("Opening image…")}</span> : null}
         {error ? <span className="image-viewer-error">{error}</span> : null}
       </section>

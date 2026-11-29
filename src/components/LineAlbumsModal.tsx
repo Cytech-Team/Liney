@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { AlbumThumbnail } from "./AlbumThumbnail";
 import { AlbumThumbnailLoader } from "../lib/album-thumbnail-loader";
+import { ImageViewerOverlay } from "./ImageViewerOverlay";
 import { Image as ImageIcon, LoaderCircle, X, ArrowLeft } from "lucide-react";
 import { lineyEngine } from "../lib/engine";
 import { useAppTranslation } from "../lib/i18n";
@@ -171,15 +172,10 @@ export function LineAlbumsModal({
             {moreLoading ? t("Loading…") : t("Load more")}
           </button>
         ) : null}
-        {preview ? (
-          <div className="liney-albums-preview" role="dialog" aria-modal="true" aria-label={t("View image")} onMouseDown={(event) => {
-            if (event.target === event.currentTarget) setPreview(undefined);
-          }}>
-            <button type="button" className="icon-button" onClick={() => setPreview(undefined)} aria-label={t("Close image")}><X size={20}/></button>
-            <img src={preview.dataUrl} alt={t("Image {{id}}", { id: preview.photo.id })} />
-          </div>
-        ) : null}
       </section>
+      {preview ? (
+        <ImageViewerOverlay src={preview.dataUrl} onClose={() => setPreview(undefined)} />
+      ) : null}
     </div>
   );
 }

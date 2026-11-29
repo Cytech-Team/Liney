@@ -811,8 +811,9 @@ button { border: 0; background: none; cursor: pointer; }
 .image-viewer-toolbar button:disabled { cursor: not-allowed; opacity: .4; }
 .image-viewer-canvas { min-width: 0; min-height: 0; display: grid; place-items: center; overflow: auto; padding: 28px; background: radial-gradient(circle at center, color-mix(in srgb, var(--panel-3) 70%, transparent), transparent 65%), var(--bg); }
 .image-viewer-source { display: none; }
-.image-editor-canvas { display: block; max-width: 100%; max-height: 100%; object-fit: contain; transform-origin: center; transition: transform .12s ease; cursor: default; touch-action: none; }
+.image-editor-canvas { display: block; max-width: 100%; max-height: 100%; object-fit: contain; transform-origin: center; transition: transform .12s ease; cursor: grab; touch-action: none; }
 .image-editor-canvas.editing { cursor: crosshair; }
+.image-editor-canvas.panning { cursor: grabbing; transition: none; }
 .image-viewer-canvas span { color: var(--muted); font-size: 13px; }
 .image-viewer-error { position: absolute; bottom: 24px; max-width: calc(100% - 48px); padding: 9px 12px; border-radius: 9px; color: #fff; background: rgba(127, 29, 29, .9); }
 .message-sticker {
