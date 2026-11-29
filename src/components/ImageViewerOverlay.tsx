@@ -1,6 +1,6 @@
 import { motion } from "motion/react";
 import { useAppTranslation } from "../lib/i18n";
-import { Minus, Plus, Trash, Undo2, X } from "lucide-react";
+import { Download, Droplets, Hand, Image as ImageIcon, Minus, Pencil, Plus, Trash, Type, Undo2, X } from "lucide-react";
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 
 type ImageEditorTool = "view" | "draw" | "blur" | "text";
@@ -14,6 +14,7 @@ export function ImageViewerOverlay({ src, onClose }: { src: string; onClose: () 
   const [tool, setTool] = useState<ImageEditorTool>("view");
   const [ready, setReady] = useState(false);
   const [undoCount, setUndoCount] = useState(0);
+  const [textDraft, setTextDraft] = useState<{ x: number; y: number; left: number; top: number; value: string } | null>(null);
   const sourceRef = useRef<HTMLImageElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const drawingRef = useRef(false);
@@ -87,6 +88,29 @@ export function ImageViewerOverlay({ src, onClose }: { src: string; onClose: () 
     }
   }
 
+  function drawText(point: { x: number; y: number }, text: string) {
+    const canvas = canvasRef.current;
+    const ctx = context();
+    if (!canvas || !ctx) return;
+    snapshot();
+    ctx.save();
+    ctx.fillStyle = "#ffffff";
+    ctx.strokeStyle = "rgba(0,0,0,.75)";
+    ctx.lineWidth = Math.max(3, canvas.width / 380);
+    ctx.font = `700 ${Math.max(22, Math.round(canvas.width / 24))}px sans-serif`;
+    ctx.textBaseline = "top";
+    ctx.strokeText(text, point.x, point.y);
+    ctx.fillText(text, point.x, point.y);
+    ctx.restore();
+  }
+
+  function commitTextDraft() {
+    if (!textDraft) return;
+    const value = textDraft.value.trim();
+    if (value) drawText({ x: textDraft.x, y: textDraft.y }, value);
+    setTextDraft(null);
+  }
+
   function onPointerDown(event: ReactPointerEvent<HTMLCanvasElement>) {
     if (!ready) return;
     if (tool === "view") {
@@ -104,21 +128,15 @@ export function ImageViewerOverlay({ src, onClose }: { src: string; onClose: () 
     }
     const point = pointFor(event);
     if (tool === "text") {
-      const text = window.prompt(t("Enter text"));
-      if (!text?.trim()) return;
-      const canvas = canvasRef.current;
-      const ctx = context();
-      if (!canvas || !ctx) return;
-      snapshot();
-      ctx.save();
-      ctx.fillStyle = "#ffffff";
-      ctx.strokeStyle = "rgba(0,0,0,.75)";
-      ctx.lineWidth = Math.max(3, canvas.width / 380);
-      ctx.font = `700 ${Math.max(22, Math.round(canvas.width / 24))}px sans-serif`;
-      ctx.textBaseline = "top";
-      ctx.strokeText(text.trim(), point.x, point.y);
-      ctx.fillText(text.trim(), point.x, point.y);
-      ctx.restore();
+      const stage = event.currentTarget.closest(".image-viewer-canvas");
+      const bounds = stage?.getBoundingClientRect();
+      setTextDraft({
+        x: point.x,
+        y: point.y,
+        left: bounds ? event.clientX - bounds.left : 0,
+        top: bounds ? event.clientY - bounds.top : 0,
+        value: "",
+      });
       return;
     }
     snapshot();
@@ -191,22 +209,45 @@ export function ImageViewerOverlay({ src, onClose }: { src: string; onClose: () 
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
+      if (event.key === "Escape") {
+        if (textDraft) setTextDraft(null);
+        else onClose();
+        return;
+      }
+      const target = event.target as HTMLElement | null;
+      if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA")) return;
       if (event.key === "+" || event.key === "=") setZoom((value) => Math.min(3, Number((value + 0.2).toFixed(1))));
       if (event.key === "-") setZoom((value) => Math.max(0.4, Number((value - 0.2).toFixed(1))));
       if (event.key === "0") {
         setZoom(1);
         setOffset({ x: 0, y: 0 });
       }
+      const key = event.key.toLowerCase();
+      if (!event.metaKey && !event.ctrlKey && !event.altKey) {
+        if (key === "v") setTool("view");
+        else if (key === "d") setTool("draw");
+        else if (key === "b") setTool("blur");
+        else if (key === "t") setTool("text");
+      }
+      if ((event.metaKey || event.ctrlKey) && key === "z") {
+        event.preventDefault();
+        undo();
+      }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [onClose]);
+  }, [onClose, textDraft]);
 
   // A new image always starts centered at actual size.
   useEffect(() => {
     setZoom(1);
     setOffset({ x: 0, y: 0 });
+  }, [src]);
+
+  // Cached and data URLs can finish loading before React attaches onLoad.
+  useEffect(() => {
+    const image = sourceRef.current;
+    if (image?.complete && image.naturalWidth > 0) initialiseCanvas();
   }, [src]);
 
   useEffect(() => {
@@ -237,29 +278,56 @@ export function ImageViewerOverlay({ src, onClose }: { src: string; onClose: () 
   return (
     <motion.div className="image-viewer-overlay" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
       <button className="image-viewer-backdrop" type="button" aria-label={t("Close image viewer")} onClick={onClose} />
-      <main className="image-viewer-window" role="dialog" aria-modal="true" aria-label={t("Image viewer")}>
+      <main className="image-viewer-window" role="dialog" aria-modal="true" aria-label={t("ตัวแก้ไขรูปภาพ")}>
       <header className="image-viewer-toolbar">
-        <strong>{t("Image viewer")}</strong>
-        <div>
-          <button className={tool === "view" ? "active" : ""} type="button" title={t("Pan image")} onClick={() => setTool("view")}>{t("View")}</button>
-          <button className={tool === "draw" ? "active" : ""} type="button" title={t("Draw")} onClick={() => setTool("draw")}>{t("Draw")}</button>
-          <button className={tool === "blur" ? "active" : ""} type="button" title={t("Blur")} onClick={() => setTool("blur")}>{t("Blur")}</button>
-          <button className={tool === "text" ? "active" : ""} type="button" title={t("Add text")} onClick={() => setTool("text")}>{t("Text")}</button>
-          <button type="button" title={t("Undo")} disabled={!undoCount} onClick={undo}><Undo2 size={17} /></button>
-          <button type="button" title={t("Clear edits")} disabled={!ready} onClick={clearEdits}><Trash size={17} /></button>
-          <button type="button" title={t("Save edited image")} disabled={!ready} onClick={saveImage}>{t("Save")}</button>
-          <button type="button" title={t("Zoom out")} onClick={() => setZoom((value) => Math.max(0.4, Number((value - 0.2).toFixed(1))))}><Minus size={17} /></button>
-          <button type="button" title={t("Actual size")} onClick={resetView}>{Math.round(zoom * 100)}%</button>
-          <button type="button" title={t("Zoom in")} onClick={() => setZoom((value) => Math.min(3, Number((value + 0.2).toFixed(1))))}><Plus size={17} /></button>
-          <button type="button" title={t("Close")} onClick={onClose}><X size={17} /></button>
+        <div className="image-viewer-heading">
+          <span className="image-viewer-heading-icon"><ImageIcon size={16} /></span>
+          <div>
+            <strong>{tool === "view" ? t("ดูรูปภาพ") : t("แก้ไขรูป")}</strong>
+            <span>{t("ลากเพื่อเลื่อน · ล้อเมาส์เพื่อซูม")}</span>
+          </div>
+        </div>
+        <div className="image-viewer-tools" role="group" aria-label={t("เครื่องมือแก้ไข")}>
+          <button className={tool === "view" ? "active" : ""} type="button" title={t("เลื่อนและซูม")} aria-pressed={tool === "view"} onClick={() => setTool("view")}><Hand size={16} /><span>{t("เลื่อน")}</span></button>
+          <button className={tool === "draw" ? "active" : ""} type="button" title={t("วาด")} aria-pressed={tool === "draw"} onClick={() => setTool("draw")}><Pencil size={16} /><span>{t("วาด")}</span></button>
+          <button className={tool === "blur" ? "active" : ""} type="button" title={t("เบลอ")} aria-pressed={tool === "blur"} onClick={() => setTool("blur")}><Droplets size={16} /><span>{t("เบลอ")}</span></button>
+          <button className={tool === "text" ? "active" : ""} type="button" title={t("ข้อความบนรูป")} aria-pressed={tool === "text"} onClick={() => setTool("text")}><Type size={16} /><span>{t("ข้อความบนรูป")}</span></button>
+        </div>
+        <div className="image-viewer-actions">
+          <button className="image-viewer-icon" type="button" title={t("ย้อนกลับ")} aria-label={t("ย้อนกลับ")} disabled={!undoCount} onClick={undo}><Undo2 size={17} /></button>
+          <button className="image-viewer-icon" type="button" title={t("ล้างการแก้ไข")} aria-label={t("ล้างการแก้ไข")} disabled={!ready} onClick={clearEdits}><Trash size={17} /></button>
+          <span className="image-viewer-divider" aria-hidden="true" />
+          <button className="image-viewer-save" type="button" title={t("บันทึกเป็น PNG")} disabled={!ready} onClick={saveImage}><Download size={16} /><span>{t("บันทึก")}</span></button>
+          <button className="image-viewer-icon" type="button" title={t("ปิด")} aria-label={t("ปิด")} onClick={onClose}><X size={17} /></button>
         </div>
       </header>
       <section className="image-viewer-canvas">
-        <img ref={sourceRef} className="image-viewer-source" src={src} alt="" onLoad={initialiseCanvas} onError={() => setError(t("Unable to load this image file"))} />
+        <img ref={sourceRef} className="image-viewer-source" src={src} alt="" onLoad={initialiseCanvas} onError={() => setError(t("เปิดรูปนี้ไม่สำเร็จ"))} />
         <canvas ref={canvasRef} className={`image-editor-canvas ${tool === "draw" || tool === "blur" ? "editing" : ""} ${panning ? "panning" : ""}`} style={{ transform: `translate(${offset.x}px, ${offset.y}px) scale(${zoom})` }} onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={stopDrawing} onPointerCancel={stopDrawing} onDoubleClick={() => { if (tool === "view") resetView(); }} />
-        {!ready && !error ? <span>{t("Opening image…")}</span> : null}
+        {!ready && !error ? <span className="image-viewer-status">{t("กำลังเปิดรูป…")}</span> : null}
         {error ? <span className="image-viewer-error">{error}</span> : null}
+        {textDraft ? (
+          <form
+            className="image-text-editor"
+            style={{ left: textDraft.left, top: textDraft.top }}
+            onSubmit={(event) => { event.preventDefault(); commitTextDraft(); }}
+          >
+            <input
+              autoFocus
+              value={textDraft.value}
+              placeholder={t("พิมพ์ข้อความ")}
+              onChange={(event) => setTextDraft((current) => current ? { ...current, value: event.currentTarget.value } : current)}
+              onKeyDown={(event) => { if (event.key === "Escape") { event.stopPropagation(); setTextDraft(null); } }}
+            />
+            <button type="submit" disabled={!textDraft.value.trim()}>{t("ใส่")}</button>
+          </form>
+        ) : null}
       </section>
+      <div className="image-viewer-zoom" role="group" aria-label={t("ซูม")}>
+        <button type="button" title={t("ซูมออก")} aria-label={t("ซูมออก")} disabled={zoom <= 0.4} onClick={() => setZoom((value) => Math.max(0.4, Number((value - 0.2).toFixed(1))))}><Minus size={16} /></button>
+        <button className="image-viewer-zoom-value" type="button" title={t("ขนาดจริง")} onClick={resetView}>{Math.round(zoom * 100)}%</button>
+        <button type="button" title={t("ซูมเข้า")} aria-label={t("ซูมเข้า")} disabled={zoom >= 3} onClick={() => setZoom((value) => Math.min(3, Number((value + 0.2).toFixed(1))))}><Plus size={16} /></button>
+      </div>
       </main>
     </motion.div>
   );
