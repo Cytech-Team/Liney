@@ -1,7 +1,7 @@
 {
   "name": "liney",
   "private": true,
-  "version": "1.2.6",
+  "version": "1.2.7",
   "license": "LicenseRef-TLL-1.0",
   "type": "module",
   "scripts": {
