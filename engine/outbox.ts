@@ -20,6 +20,7 @@ export type EchoCandidate = {
   createdTime?: number;
   id?: string;
   relatedMessageId?: string;
+  relationType?: "reply" | "forward";
 };
 
 function canonicalText(text: string | undefined): string {
@@ -63,6 +64,7 @@ export function echoMatches(record: OutboxRecord, candidate: EchoCandidate): boo
   if (Math.abs(time - record.createdAt) > 45_000) return false;
   if (record.filename && candidate.filename && record.filename !== candidate.filename) return false;
   if (record.relatedMessageId && candidate.relatedMessageId !== record.relatedMessageId) return false;
+  if (candidate.relationType !== undefined && candidate.relationType !== (record.relationType ?? "reply")) return false;
   if (record.contentType !== 0 && !record.text) return true;
   return canonicalText(record.text) === canonicalText(candidate.text);
 }
@@ -86,7 +88,7 @@ export function outboxToMessage(record: OutboxRecord): {
     isMine: true,
     createdTime: record.createdAt,
     contentType: record.contentType,
-    ...(record.relatedMessageId ? { replyToId: record.relatedMessageId } : {}),
+    ...(record.relatedMessageId && record.relationType !== "forward" ? { replyToId: record.relatedMessageId } : {}),
     status: record.status,
   };
 }

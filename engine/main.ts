@@ -5709,7 +5709,7 @@ async function sendOutbox(record: OutboxRecord): Promise<unknown> {
         isMine: true,
         createdTime: record.createdAt,
         contentType: record.contentType,
-        replyToId: record.relatedMessageId,
+        replyToId: record.relationType === "forward" ? undefined : record.relatedMessageId,
         status: "sent",
       }, serverId);
     } catch {
@@ -5772,7 +5772,7 @@ async function sendMediaOutbox(record: OutboxRecord): Promise<unknown> {
         isMine: true,
         createdTime: record.createdAt,
         contentType: record.contentType,
-        replyToId: record.relatedMessageId,
+        replyToId: record.relationType === "forward" ? undefined : record.relatedMessageId,
         status: "sent",
       }, serverId);
     } catch {
@@ -5837,7 +5837,7 @@ async function reconcileUnknownOutbox(record: OutboxRecord): Promise<string | un
     isMine: true,
     createdTime: record.createdAt,
     contentType: record.contentType,
-    replyToId: record.relatedMessageId,
+    replyToId: record.relationType === "forward" ? undefined : record.relatedMessageId,
     status: "sent",
   }, String(match.id));
   database.deleteOutbox(ACCOUNT_ID, record.localId);

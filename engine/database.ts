@@ -85,6 +85,7 @@ export type OutboxRecord = {
   serverId?: string;
   lastError?: string;
   relatedMessageId?: string;
+  relationType?: "reply" | "forward";
 };
 
 export type SyncState = {
@@ -342,6 +343,9 @@ export class LineyDatabase {
     }
     if (!outboxColumns.some((column) => column.name === "related_message_id")) {
       this.db.exec("ALTER TABLE outbox ADD COLUMN related_message_id TEXT");
+    }
+    if (!outboxColumns.some((column) => column.name === "relation_type")) {
+      this.db.exec("ALTER TABLE outbox ADD COLUMN relation_type TEXT");
     }
     for (const file of [path, `${path}-wal`, `${path}-shm`]) {
       if (existsSync(file)) {
@@ -1424,21 +1428,23 @@ export class LineyDatabase {
       INSERT INTO outbox(
         account_id, local_id, chat_id, kind, content_type, text, file_path,
         filename, mime, duration_ms, content_metadata_json, fingerprint, status, attempts, created_at, updated_at,
-        next_attempt_at, server_id, last_error, related_message_id
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        next_attempt_at, server_id, last_error, related_message_id, relation_type
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(account_id, local_id) DO UPDATE SET
         chat_id=excluded.chat_id, kind=excluded.kind, content_type=excluded.content_type,
         text=excluded.text, file_path=excluded.file_path, filename=excluded.filename,
         mime=excluded.mime, duration_ms=excluded.duration_ms, content_metadata_json=excluded.content_metadata_json, fingerprint=excluded.fingerprint, status=excluded.status,
         attempts=excluded.attempts, updated_at=excluded.updated_at,
         next_attempt_at=excluded.next_attempt_at, server_id=excluded.server_id,
-        last_error=excluded.last_error, related_message_id=excluded.related_message_id
+        last_error=excluded.last_error, related_message_id=excluded.related_message_id,
+        relation_type=excluded.relation_type
     `).run(
       accountId, record.localId, record.chatId, record.kind, record.contentType,
       record.text ?? null, record.filePath ?? null, record.filename ?? null,
       record.mime ?? null, record.durationMs ?? null, asJson(record.contentMetadata), record.fingerprint, record.status, record.attempts,
       record.createdAt, record.updatedAt, record.nextAttemptAt ?? null,
       record.serverId ?? null, record.lastError ?? null, record.relatedMessageId ?? null,
+      record.relationType ?? null,
     );
   }
 
@@ -1466,6 +1472,7 @@ export class LineyDatabase {
       serverId: row.server_id ? String(row.server_id) : undefined,
       lastError: row.last_error ? String(row.last_error) : undefined,
       relatedMessageId: row.related_message_id ? String(row.related_message_id) : undefined,
+      relationType: row.relation_type === "forward" || row.relation_type === "reply" ? row.relation_type : undefined,
     }));
   }
 
@@ -1488,6 +1495,7 @@ export class LineyDatabase {
       serverId: row.server_id ? String(row.server_id) : undefined,
       lastError: row.last_error ? String(row.last_error) : undefined,
       relatedMessageId: row.related_message_id ? String(row.related_message_id) : undefined,
+      relationType: row.relation_type === "forward" || row.relation_type === "reply" ? row.relation_type : undefined,
     };
   }
 
