@@ -16,6 +16,7 @@ import {
   ChevronDown,
   CheckCheck,
   Copy,
+  Download,
   Ellipsis,
 
 
@@ -30,6 +31,7 @@ import {
   Mail,
   MessageCircle,
   Mic,
+  Minus,
   Moon,
   Monitor,
   Paperclip,
@@ -58,7 +60,7 @@ import {
   Volume2,
   X,
 } from "lucide-react";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import "./App.css";
 import "./liney-desktop-refresh.css";
@@ -3994,6 +3996,14 @@ function DetachedImageViewer() {
   const t = useCallback((source: string) => translateText(viewerLanguage, source), [viewerLanguage]);
   const [index, setIndex] = useState(0);
   const [imageState, setImageState] = useState<"loading" | "ready" | "error">("loading");
+  const [zoom, setZoom] = useState(1);
+  const [offset, setOffset] = useState({ x: 0, y: 0 });
+  const [panning, setPanning] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [editing, setEditing] = useState<string | null>(null);
+  const stageRef = useRef<HTMLElement>(null);
+  const imageRef = useRef<HTMLImageElement>(null);
+  const panRef = useRef<{ pointerId: number; startX: number; startY: number; originX: number; originY: number } | null>(null);
 
   useEffect(() => {
     let unlisten: (() => void) | undefined;
@@ -4020,15 +4030,110 @@ function DetachedImageViewer() {
     });
   }, [gallery]);
 
+  const resetView = useCallback(() => {
+    setZoom(1);
+    setOffset({ x: 0, y: 0 });
+  }, []);
+
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
+      if (editing) return;
       if (event.key === "ArrowLeft") move(-1);
       else if (event.key === "ArrowRight") move(1);
       else if (event.key === "Escape") void getCurrentWindow().close();
+      else if (event.key === "+" || event.key === "=") setZoom((value) => Math.min(4, Number((value + 0.2).toFixed(1))));
+      else if (event.key === "-") setZoom((value) => Math.max(0.5, Number((value - 0.2).toFixed(1))));
+      else if (event.key === "0") resetView();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [move]);
+  }, [editing, move, resetView]);
+
+  // A new image always starts at actual size.
+  useEffect(() => {
+    resetView();
+    setImageState("loading");
+  }, [index, resetView]);
+
+  useEffect(() => {
+    const stage = stageRef.current;
+    if (!stage) return;
+    const onWheel = (event: WheelEvent) => {
+      event.preventDefault();
+      const step = event.deltaY < 0 ? 0.2 : -0.2;
+      setZoom((value) => Math.min(4, Math.max(0.5, Number((value + step).toFixed(1)))));
+    };
+    stage.addEventListener("wheel", onWheel, { passive: false });
+    return () => stage.removeEventListener("wheel", onWheel);
+  }, []);
+
+  // Keep the zoomed image reachable inside the stage.
+  useEffect(() => {
+    const image = imageRef.current;
+    if (!image) return;
+    setOffset((current) => {
+      const maxX = (image.clientWidth * (zoom - 1)) / 2;
+      const maxY = (image.clientHeight * (zoom - 1)) / 2;
+      const x = Math.max(-maxX, Math.min(maxX, current.x));
+      const y = Math.max(-maxY, Math.min(maxY, current.y));
+      return x === current.x && y === current.y ? current : { x, y };
+    });
+  }, [zoom]);
+
+  function onPointerDown(event: ReactPointerEvent<HTMLImageElement>) {
+    if (zoom <= 1) return;
+    panRef.current = {
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startY: event.clientY,
+      originX: offset.x,
+      originY: offset.y,
+    };
+    setPanning(true);
+    event.currentTarget.setPointerCapture(event.pointerId);
+  }
+
+  function onPointerMove(event: ReactPointerEvent<HTMLImageElement>) {
+    const pan = panRef.current;
+    const image = imageRef.current;
+    if (!pan || !image || pan.pointerId !== event.pointerId) return;
+    const maxX = (image.clientWidth * (zoom - 1)) / 2;
+    const maxY = (image.clientHeight * (zoom - 1)) / 2;
+    setOffset({
+      x: Math.max(-maxX, Math.min(maxX, pan.originX + (event.clientX - pan.startX))),
+      y: Math.max(-maxY, Math.min(maxY, pan.originY + (event.clientY - pan.startY))),
+    });
+  }
+
+  function stopPanning(event?: ReactPointerEvent<HTMLImageElement>) {
+    if (!panRef.current) return;
+    panRef.current = null;
+    setPanning(false);
+    if (event && event.currentTarget.hasPointerCapture?.(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    }
+  }
+
+  async function saveCurrent() {
+    const current = gallery?.items[index];
+    if (!current || saving) return;
+    setSaving(true);
+    try {
+      const blob = await (await fetch(current.src)).blob();
+      const type = blob.type || "image/jpeg";
+      const extension = type.includes("png") ? "png" : type.includes("webp") ? "webp" : type.includes("gif") ? "gif" : "jpg";
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      anchor.download = `liney-${Date.now()}.${extension}`;
+      anchor.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1_000);
+    } catch {
+      window.alert(t("บันทึกรูปไม่สำเร็จ"));
+    } finally {
+      setSaving(false);
+    }
+  }
 
   if (!gallery?.items.length) {
     return <main className="detached-image-viewer loading"><LoaderCircle className="spin" size={24} /><span>{t("กำลังเปิดรูปภาพ…")}</span></main>;
@@ -4039,19 +4144,33 @@ function DetachedImageViewer() {
   return (
     <main className="detached-image-viewer">
       <header className="detached-image-header">
-        <div><strong>{gallery.title}</strong><span>{index + 1} / {gallery.items.length}{item.time ? ` · ${item.time}` : ""}</span></div>
-        <button className="icon-button" type="button" title={t("ปิด")} onClick={() => void getCurrentWindow().close()}><X size={19} /></button>
+        <div className="detached-image-title"><strong>{gallery.title}</strong><span>{index + 1} / {gallery.items.length}{item.time ? ` · ${item.time}` : ""}</span></div>
+        <div className="detached-image-actions">
+          <button type="button" title={t("ซูมออก")} onClick={() => setZoom((value) => Math.max(0.5, Number((value - 0.2).toFixed(1))))}><Minus size={17} /></button>
+          <button type="button" className="detached-image-zoom" title={t("ขนาดจริง")} onClick={resetView}>{Math.round(zoom * 100)}%</button>
+          <button type="button" title={t("ซูมเข้า")} onClick={() => setZoom((value) => Math.min(4, Number((value + 0.2).toFixed(1))))}><Plus size={17} /></button>
+          <button type="button" title={t("บันทึกรูป")} disabled={saving || imageState !== "ready"} onClick={() => void saveCurrent()}><Download size={17} /></button>
+          <button type="button" title={t("แก้ไขรูป")} disabled={imageState !== "ready"} onClick={() => setEditing(item.src)}><Pencil size={16} /></button>
+          <button className="icon-button" type="button" title={t("ปิด")} onClick={() => void getCurrentWindow().close()}><X size={19} /></button>
+        </div>
       </header>
-      <section className="detached-image-stage">
+      <section ref={stageRef} className={`detached-image-stage${panning ? " panning" : ""}`}>
         <button className="gallery-nav previous" type="button" aria-label={t("รูปก่อนหน้า")} disabled={!hasPrevious} onClick={() => move(-1)}><ArrowLeft size={24} /></button>
         <img
+          ref={imageRef}
           key={item.id}
-          className="detached-image-main"
+          className={`detached-image-main${zoom > 1 ? " zoomed" : ""}${panning ? " panning" : ""}`}
+          style={{ transform: `translate(${offset.x}px, ${offset.y}px) scale(${zoom})` }}
           src={item.src}
           alt={t("รูปภาพ")}
           draggable={false}
           onLoad={() => setImageState("ready")}
           onError={() => setImageState("error")}
+          onPointerDown={onPointerDown}
+          onPointerMove={onPointerMove}
+          onPointerUp={stopPanning}
+          onPointerCancel={stopPanning}
+          onDoubleClick={() => { if (zoom > 1) resetView(); }}
         />
         {imageState === "loading" ? <span className="detached-image-status">{t("กำลังโหลดรูปภาพ…")}</span> : null}
         {imageState === "error" ? <span className="detached-image-status error">{t("โหลดรูปภาพหลักไม่สำเร็จ")}</span> : null}
@@ -4062,6 +4181,7 @@ function DetachedImageViewer() {
           <button key={thumb.id} className={thumbIndex === index ? "active" : ""} type="button" onClick={() => { setImageState("loading"); setIndex(thumbIndex); }}><img src={thumb.src} alt="" loading="lazy" /></button>
         ))}
       </footer>
+      {editing ? <ImageViewerOverlay src={editing} onClose={() => setEditing(null)} /> : null}
     </main>
   );
 }
