@@ -6634,7 +6634,12 @@ function describeAuthError(raw: string, language: AppLanguage = "th"): { title: 
   if (/ECONN|NETWORK|FETCH FAILED|ENOTFOUND|OFFLINE/.test(value)) return { title: tr("เชื่อมต่อ LINE ไม่ได้"), message: tr("ตรวจสอบอินเทอร์เน็ตแล้วลองอีกครั้ง") };
   if (/VERIF|PIN_REQUIRED|TWO_FACTOR|CHALLENGE/.test(value)) return { title: tr("ต้องยืนยันตัวตนเพิ่มเติม"), message: tr("ตรวจสอบคำขอยืนยันการเข้าสู่ระบบบนมือถือ") };
   if (/SESSION|TOKEN_EXPIRED|UNAUTHORIZED/.test(value)) return { title: tr("เซสชันหมดอายุ"), message: tr("กรุณาเข้าสู่ระบบใหม่อีกครั้ง") };
-  if (/REQUEST INTERNAL FAILED|\{.*\}|STACK|AT .*\(/i.test(raw)) return { title: tr("ดำเนินการไม่สำเร็จ"), message: tr("Liney พบข้อผิดพลาดระหว่างเชื่อมต่อ กรุณาลองใหม่อีกครั้ง") };
+  if (/REQUEST INTERNAL FAILED|\{.*\}|STACK|AT .*\(/i.test(raw)) {
+    // Keep the raw payload hidden (it may hold private data) but surface LINE's
+    // short error code/name so the failure can still be diagnosed.
+    const detail = /["']?(?:code|reason|name)["']?\s*[:=]\s*["']?([A-Za-z0-9_.-]{2,48})/i.exec(raw)?.[1];
+    return { title: tr("ดำเนินการไม่สำเร็จ"), message: tr("Liney พบข้อผิดพลาดระหว่างเชื่อมต่อ กรุณาลองใหม่อีกครั้ง"), code: detail };
+  }
   return { title: tr("เกิดข้อผิดพลาด"), message: translateDisplayText(language, raw) };
 }
 
