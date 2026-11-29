@@ -31,6 +31,7 @@ Historical releases: https://github.com/evex-dev/linejs/releases?page=2
 | Talk / OpenChat, read/unread, reactions, undo send, stickers, emoji | Implemented/partial by operation | Check account/device capability; server behavior varies |
 | Offline SQLite, outbox, media caching, reconnection and sync | Liney implementation | Test separately from upstream |
 | Chat video playback | **New: click-to-load E2EE/OBS download, private `liney-media://` cache with Range; OA Rich video MP4 plays directly** | Incoming video + duration; outgoing media still capped at 25 MB; live playback needs device validation |
+| Message forward | **New: `message.forward` RPC with LINE relation markers (`messageRelationType: FORWARD`) and an automatic copy fallback; multi-select destination picker** | Text, sticker, LINE emoji, flex and E2EE media; OpenChat attachments forward as copy because the OBS upload cannot carry a relation; sends the full object, never the cached preview |
 | Letter Sealing (text/media), key import / recovery | Implemented with guards | Verify on test accounts; do not silently regenerate mismatched keys |
 | Album/Moa listing, photo lists, on-demand still image preview | **New: read-only client UI and RPC** | Synthetic tests pass; live service unverified |
 | VOOM / Timeline feed | Native modal + read RPC | Parses LINEJS `result` payload; live compatibility unverified |
