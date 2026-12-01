@@ -18,6 +18,10 @@ function fakeClient() {
         },
       },
       square: {
+        getSquareChat: async (value: unknown) => {
+          calls.push({ method: "getSquareChat", args: value });
+          return { squareChatMember: { revision: 7 } };
+        },
         leaveSquareChat: async (value: unknown) => {
           calls.push({ method: "leaveSquareChat", args: value });
         },
@@ -73,14 +77,43 @@ describe("LINE group and friend commands", () => {
       { method: "deleteSelfFromChat", args: { request: { chatMid: roomId, reqSeq: 42 } } },
     ]);
   });
-  test("leaving an OpenChat sends the member revision", async () => {
+  test("leaving an OpenChat reads the live member revision", async () => {
     const { client, calls } = fakeClient();
     const squareChatMid = `m${"d".repeat(32)}`;
     await leaveSquareChat(client, squareChatMid);
-    expect(calls).toEqual([{
-      method: "leaveSquareChat",
-      args: { request: { squareChatMid, sayGoodbye: false, squareChatMemberRevision: 0 } },
-    }]);
+    expect(calls).toEqual([
+      { method: "getSquareChat", args: { squareChatMid } },
+      {
+        method: "leaveSquareChat",
+        args: { request: { squareChatMid, sayGoodbye: false, squareChatMemberRevision: 7 } },
+      },
+    ]);
+  });
+  test("re-reads the member revision once when LINE reports a revision mismatch", async () => {
+    const { client, calls } = fakeClient();
+    const squareChatMid = `m${"d".repeat(32)}`;
+    let revision = 7;
+    let leaveCalls = 0;
+    client.base.square.getSquareChat = async (value: unknown) => {
+      calls.push({ method: "getSquareChat", args: value });
+      return { squareChatMember: { revision } };
+    };
+    client.base.square.leaveSquareChat = async (value: unknown) => {
+      calls.push({ method: "leaveSquareChat", args: value });
+      leaveCalls += 1;
+      if (leaveCalls === 1) {
+        throw new Error('leaveSquareChat(/S01) -> {"errorCode":"REVISION_MISMATCH"}');
+      }
+      revision = 9;
+    };
+    await expect(leaveSquareChat(client, squareChatMid)).resolves.toEqual({ left: true });
+    expect(leaveCalls).toBe(2);
+    expect(calls.filter((entry) => entry.method === "getSquareChat")).toHaveLength(2);
+  });
+  test("rejects an OpenChat member record without a revision", async () => {
+    const { client } = fakeClient();
+    client.base.square.getSquareChat = async () => ({ squareChatMember: {} });
+    await expect(leaveSquareChat(client, `m${"d".repeat(32)}`)).rejects.toThrow("revision");
   });
   test("friend rename, favorite and mute call LINEJS service", async () => {
     const { client, calls } = fakeClient();

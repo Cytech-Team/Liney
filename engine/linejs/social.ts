@@ -61,15 +61,45 @@ export async function leaveGroup(client: Client, roomId: string) {
   });
   return { left: true };
 }
+function squareMemberRevision(value: unknown): number | bigint {
+  if (typeof value === "bigint" && value >= 0n) return value;
+  if (typeof value === "number" && Number.isSafeInteger(value) && value >= 0) return value;
+  if (typeof value === "string" && /^\d+$/.test(value)) {
+    const parsed = Number(value);
+    if (Number.isSafeInteger(parsed)) return parsed;
+    if (value.length <= 20) return BigInt(value);
+  }
+  throw new Error("LINE did not return this OpenChat membership revision");
+}
+
+function isSquareRevisionMismatch(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error ?? "");
+  return /REVISION_MISMATCH/i.test(message);
+}
+
 export async function leaveSquareChat(client: Client, roomId: string) {
   const square = (client as any).base?.square;
-  if (typeof square?.leaveSquareChat !== "function") {
+  if (typeof square?.leaveSquareChat !== "function" || typeof square?.getSquareChat !== "function") {
     throw new Error("LINEJS OpenChat service is unavailable");
   }
-  await square.leaveSquareChat({
-    request: { squareChatMid: requireSquareChatMid(roomId), sayGoodbye: false, squareChatMemberRevision: 0 },
-  });
-  return { left: true };
+  const squareChatMid = requireSquareChatMid(roomId);
+  // LINE guards this mutation with the member's current revision. A stale or
+  // guessed revision (previous builds sent 0) is rejected with
+  // REVISION_MISMATCH, so read the membership first. The revision can still
+  // move between the read and the write; re-read it once and retry.
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const status = await square.getSquareChat({ squareChatMid });
+    const revision = squareMemberRevision(status?.squareChatMember?.revision);
+    try {
+      await square.leaveSquareChat({
+        request: { squareChatMid, sayGoodbye: false, squareChatMemberRevision: revision },
+      });
+      return { left: true };
+    } catch (error) {
+      if (attempt > 0 || !isSquareRevisionMismatch(error)) throw error;
+    }
+  }
+  throw new Error("LINE did not accept the OpenChat membership revision");
 }
 export async function renameFriend(client: Client, friendId: string, name: string | null) {
   if (name !== null && (typeof name !== "string" || name.length > 100)) throw new TypeError("Invalid friend display name");
