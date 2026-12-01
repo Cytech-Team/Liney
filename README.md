@@ -391,7 +391,16 @@ Tags matching the application version (for example `v0.1.4`) run the same releas
 gate in GitHub Actions on x86_64 and aarch64 and attach the verified artifacts to
 the GitHub Release automatically.
 
-## Star History
+## Development & Update Cycle
+
+Liney follows a continuous, production-based development workflow. Updates may be released frequently while fixes and improvements are being worked through.
+
+- **Bug fixing:** Reported issues are investigated and changes are implemented.
+- **Production testing:** Changes may be tested directly in the production environment rather than in a separate staging environment.
+- **Frequent updates:** When updates appear close together, this generally means the fix-test-deploy cycle is ongoing: changes are made, tested in production, adjusted if needed, and deployed again.
+- **Iterative fixes:** An issue may need several update cycles before it is fully resolved.
+
+**An update does not guarantee that a reported bug has been completely fixed.** Testing in production also does not guarantee that every bug or regression will be detected. Likewise, **Stable does not mean bug-free**.
 
 <!-- CYTECH_STAR_HISTORY:START -->
 
