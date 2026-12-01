@@ -7299,14 +7299,23 @@ async function handle(request: any) {
       if (!messageId || !chatId) throw new Error("messageId and chatId are required");
       const stored = database.getMessage(ACCOUNT_ID, chatId, messageId);
       if (!stored) throw new Error("ไม่พบข้อความนี้ในเครื่อง");
-      const file = await LineJsAdapter.downloadMessageData(client, {
-        messageId,
-        isSquare: kind === "openchat",
-      });
+      // Incoming E2EE files have no plaintext filename and must be fetched
+      // through the E2EE object path; the ordinary message-data endpoint
+      // cannot decrypt them.
+      const e2ee = kind !== "openchat" && LineJsAdapter.isE2EEFileMessage(stored.raw);
+      const downloaded = e2ee
+        ? await LineJsAdapter.downloadMediaByE2EE(client, stored.raw)
+        : await LineJsAdapter.downloadMessageData(client, {
+          messageId,
+          isSquare: kind === "openchat",
+        });
+      if (!downloaded) throw new Error("LINE ไม่ส่งไฟล์กลับมา (อาจหมดอายุแล้ว)");
+      const file = downloaded as Blob & { name?: string };
       const bytes = Buffer.from(await file.arrayBuffer());
       if (!bytes.length) throw new Error("LINE ไม่ส่งไฟล์กลับมา (อาจหมดอายุแล้ว)");
       const fallbackName = `${messageId}.bin`;
-      const safeName = String(file.name || stored.filename || fallbackName)
+      const downloadedName = typeof file.name === "string" ? file.name.trim() : "";
+      const safeName = String(downloadedName || stored.filename || fallbackName)
         .replace(/[\\/\0]/g, "_")
         .replace(/^\.+/, "_")
         .slice(0, 120) || fallbackName;
@@ -7314,6 +7323,18 @@ async function handle(request: any) {
       ensurePrivateDirectory(cacheDir);
       const target = join(cacheDir, safeName.startsWith(`${messageId}-`) ? safeName : `${messageId}-${safeName}`);
       await writeFileAsync(target, bytes, { mode: 0o600 });
+      if (downloadedName && !stored.filename) {
+        // The decrypted payload carried the real name; surface it on the
+        // existing bubble instead of keeping the generic attachment label.
+        database.upsertMessage(ACCOUNT_ID, { ...stored, filename: downloadedName });
+        emit({
+          type: "event.message.updated",
+          source: kind,
+          chatId,
+          messageId,
+          message: { id: messageId, chatId, filename: downloadedName },
+        });
+      }
       emit({ id, ok: true, result: { path: target, name: safeName, size: bytes.length, type: file.type || "" } });
       return;
     }

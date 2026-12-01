@@ -110,6 +110,7 @@ export const LineJsAdapter = {
   getMessageDataUrl,
   downloadMediaByE2EE,
   downloadMessageData,
+  isE2EEFileMessage,
   getContactsV2,
   getContacts,
   getAllContactIds,
@@ -360,6 +361,25 @@ export function getMessageDataUrl(client: LineClient, messageId: string, isPrevi
 
 export function downloadMediaByE2EE(client: LineClient, raw: unknown): Promise<Blob> {
   return (client as any).base.obs.downloadMediaByE2EE(raw);
+}
+
+/**
+ * File messages are encrypted to the recipient/group in the same way as
+ * images. LINE sends the envelope with no plaintext FILE_NAME, so the name
+ * only exists after decrypting the data payload; the bubble must not depend
+ * on it and the download must use the E2EE path.
+ */
+export function isE2EEFileMessage(message: unknown): boolean {
+  const raw = message && typeof message === "object" && !Array.isArray(message)
+    ? message as Record<string, unknown>
+    : null;
+  if (!raw) return false;
+  const contentType = String(raw.contentType ?? "").trim().toUpperCase();
+  if (contentType !== "14" && contentType !== "FILE") return false;
+  const metadata = raw.contentMetadata && typeof raw.contentMetadata === "object"
+    ? raw.contentMetadata as Record<string, unknown>
+    : null;
+  return Boolean(metadata?.e2eeVersion) && Array.isArray(raw.chunks) && raw.chunks.length > 0;
 }
 
 export function downloadMessageData(client: LineClient, params: Record<string, unknown>): Promise<Blob> {

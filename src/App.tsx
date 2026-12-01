@@ -255,7 +255,15 @@ const BASIC_EMOJI = [
   "💘", "💝", "💟", "✨", "⭐", "🌟", "💫", "💥", "💦", "💨", "🔥", "🎉", "🎊", "👑", "💯",
 ];
 type SyncProgressState = { visible: boolean; phase: "metadata" | "friends" | "chats" | "history" | "complete" | "error"; done: number; total: number; failed: number; error?: string; summary?: { friends?: number; talkChats?: number; openChats?: number; histories?: number; failedHistories?: number; elapsedMs?: number } };
-type ImageGalleryPayload = { title: string; index: number; loop: boolean; items: Array<{ id: string; src: string; time?: string }> };
+type ImageGalleryPayload = {
+  title: string;
+  index: number;
+  loop: boolean;
+  token?: string;
+  chatId?: string;
+  kind?: "talk" | "openchat";
+  items: Array<{ id: string; src: string; time?: string; full?: boolean }>;
+};
 
 function messageIdAtOrBefore(messageId: string, boundary: string): boolean {
   if (/^\d+$/.test(messageId) && /^\d+$/.test(boundary)) return BigInt(messageId) <= BigInt(boundary);
@@ -3752,13 +3760,18 @@ function MainApp() {
       .map((item) => ({ id: item.id, src: item.image!, time: item.time }));
     const currentIndex = Math.max(0, loadedImages.findIndex((item) => item.id === message.id));
     const windowStart = Math.max(0, Math.min(currentIndex - 12, Math.max(0, loadedImages.length - 30)));
-    const items = loadedImages.length
+    const chatId = activeChat.id;
+    const kind = activeChat.kind === "openchat" ? "openchat" : "talk";
+    const items = (loadedImages.length
       ? loadedImages.slice(windowStart, windowStart + 30)
-      : [{ id: message.id, src: dataUrl }];
+      : [{ id: message.id, src: dataUrl }]).map((item) => ({ ...item, full: false }));
     const payload: ImageGalleryPayload = {
       title: translateDisplayText(settingsRef.current.language, activeChat.name || "รูปภาพ"),
       index: Math.max(0, items.findIndex((item) => item.id === message.id)),
       loop: settingsRef.current.loopImageGallery,
+      token: crypto.randomUUID(),
+      chatId,
+      kind,
       items,
     };
 
@@ -3793,8 +3806,6 @@ function MainApp() {
 
     // Inline bubbles carry the small preview object. Replace it with the full
     // OBS image once the viewer is open so zooming and saving stay sharp.
-    const chatId = activeChat.id;
-    const kind = activeChat.kind === "openchat" ? "openchat" : "talk";
     void lineyEngine.request<MediaPreviewResult>(
       "media.preview",
       { messageId: message.id, chatId, kind, full: true },
@@ -3811,12 +3822,8 @@ function MainApp() {
       setImageViewerSrc((current) => (current === dataUrl ? src : current));
       const gallery = imageGalleryPayloadRef.current;
       if (!gallery) return;
-      const updatedItems = gallery.items.map((item) => item.id === message.id ? { ...item, src } : item);
-      const updated: ImageGalleryPayload = {
-        ...gallery,
-        items: updatedItems,
-        index: Math.max(0, updatedItems.findIndex((item) => item.id === message.id)),
-      };
+      const updatedItems = gallery.items.map((item) => item.id === message.id ? { ...item, src, full: true } : item);
+      const updated: ImageGalleryPayload = { ...gallery, items: updatedItems };
       imageGalleryPayloadRef.current = updated;
       void emitTo("image-viewer", "liney://image-gallery", updated).catch(() => undefined);
     }).catch(() => undefined);
@@ -4044,21 +4051,61 @@ function DetachedImageViewer() {
   const stageRef = useRef<HTMLElement>(null);
   const imageRef = useRef<HTMLImageElement>(null);
   const panRef = useRef<{ pointerId: number; startX: number; startY: number; originX: number; originY: number } | null>(null);
+  const fullRequestsRef = useRef<Set<string>>(new Set());
+  const galleryTokenRef = useRef("");
 
   useEffect(() => {
     let unlisten: (() => void) | undefined;
     void listen<ImageGalleryPayload>("liney://image-gallery", (event) => {
       const payload = event.payload;
       if (!payload?.items?.length) return;
+      // A new open carries a fresh token; updates to the same gallery keep the
+      // slide the person is already looking at.
+      const token = payload.token ?? "";
+      if (!token || token !== galleryTokenRef.current) {
+        galleryTokenRef.current = token;
+        fullRequestsRef.current.clear();
+        setIndex(Math.min(Math.max(0, payload.index ?? 0), payload.items.length - 1));
+        document.title = `Liney · ${payload.title || t("รูปภาพ")}`;
+      }
       setGallery(payload);
-      setIndex(Math.min(Math.max(0, payload.index ?? 0), payload.items.length - 1));
-      document.title = `Liney · ${payload.title || t("รูปภาพ")}`;
     }).then((fn) => {
       unlisten = fn;
       void emitTo("main", "liney://image-viewer-ready");
     });
     return () => unlisten?.();
   }, [t]);
+
+  // The strip carries the inline previews. Switching slides must still show the
+  // full OBS image, so load it on demand for the current slide.
+  useEffect(() => {
+    const current = gallery?.items[index];
+    if (!current || current.full || !gallery?.chatId) return;
+    const key = `${gallery.chatId}:${current.id}`;
+    if (fullRequestsRef.current.has(key)) return;
+    fullRequestsRef.current.add(key);
+    void lineyEngine.request<MediaPreviewResult>(
+      "media.preview",
+      { messageId: current.id, chatId: gallery.chatId, kind: gallery.kind ?? "talk", full: true },
+      90_000,
+    ).then((full) => {
+      const src = full?.dataUrl;
+      if (!src || src === current.src) {
+        fullRequestsRef.current.delete(key);
+        return;
+      }
+      setImageState("loading");
+      setGallery((state) => {
+        if (!state) return state;
+        const items = state.items.map((item) =>
+          item.id === current.id && !item.full ? { ...item, src, full: true } : item
+        );
+        return { ...state, items };
+      });
+    }).catch(() => {
+      fullRequestsRef.current.delete(key);
+    });
+  }, [gallery, index]);
 
   const move = useCallback((delta: number) => {
     if (!gallery?.items.length) return;
@@ -6034,7 +6081,7 @@ function Conversation({
                            ><MessageTextWithLinks text={mentions.length ? message.text! : td(message.text!)} mentions={mentions} onMentionClick={(mid, name) => onOpenProfile(mid, name)} /></div>
                          ) : null}
                           {showMessageText && message.status !== "sending" ? <LinkPreviewFor text={message.text!} /> : null}
-                          {message.contentType === 14 && message.filename && !message.rich ? (
+                          {message.contentType === 14 && !message.rich ? (
                             <button
                               type="button"
                               className={`bubble bubble-file ${fileState?.error ? "has-error" : ""}`}
@@ -6043,7 +6090,7 @@ function Conversation({
                               title={fileState?.error ?? t("เปิดไฟล์ด้วยแอปเริ่มต้น")}
                             >
                               <Paperclip size={16} />
-                              <span className="bubble-file-name">{message.filename}</span>
+                              <span className="bubble-file-name">{message.filename || t("ไฟล์แนบ")}</span>
                               <span className="bubble-file-state">
                                 {fileState?.error
                                   ? fileState.error

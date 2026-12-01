@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { createPrivateKey, createPublicKey } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { BaseClient } from "@evex/linejs/base";
-import { LineJsAdapter, createPollingSession, fetchMessageAsset, getChatMetadataBatch, getTalkMessageReadRanges, getTargetProfiles, LINEJS_VERSION, lineyQrLoginInit, lineyTransportOptions, missingE2EEReceiverKeyId, updateOwnProfile, markTalkMessageRead, normalizeTalkMessageReadRanges, parseE2EEKeyData, replyTargetMessageId, sendSquareForward, sendTalkForward, sendTalkMessage, sendTalkMediaE2EE, talkMessageEditState } from "./adapter";
+import { LineJsAdapter, createPollingSession, fetchMessageAsset, getChatMetadataBatch, getTalkMessageReadRanges, getTargetProfiles, isE2EEFileMessage, LINEJS_VERSION, lineyQrLoginInit, lineyTransportOptions, missingE2EEReceiverKeyId, updateOwnProfile, markTalkMessageRead, normalizeTalkMessageReadRanges, parseE2EEKeyData, replyTargetMessageId, sendSquareForward, sendTalkForward, sendTalkMessage, sendTalkMediaE2EE, talkMessageEditState } from "./adapter";
 
 function publicKeyFromX25519PrivateKey(privateKey: Buffer): Buffer {
   const pkcs8Prefix = Buffer.from("302e020100300506032b656e04220420", "hex");
@@ -73,6 +73,17 @@ describe("LineJsAdapter sender metadata", () => {
     expect(requestedUrl).toBe("https://cdn.example.test/card.png");
     expect(asset).toBeInstanceOf(Blob);
     await expect(fetchMessageAsset({ base: { fetch: async () => new Response("no", { status: 403 }) } } as any, "https://cdn.example.test/card.png")).rejects.toThrow("403");
+  });
+});
+
+describe("LineJsAdapter E2EE file detection", () => {
+  test("recognizes encrypted file envelopes that carry no plaintext name", () => {
+    expect(isE2EEFileMessage({ contentType: 14, contentMetadata: { e2eeVersion: "2" }, chunks: [1] })).toBe(true);
+    expect(isE2EEFileMessage({ contentType: "FILE", contentMetadata: { e2eeVersion: "2" }, chunks: [1] })).toBe(true);
+    expect(isE2EEFileMessage({ contentType: 14, contentMetadata: {}, chunks: [1] })).toBe(false);
+    expect(isE2EEFileMessage({ contentType: 1, contentMetadata: { e2eeVersion: "2" }, chunks: [1] })).toBe(false);
+    expect(isE2EEFileMessage({ contentType: 14, contentMetadata: { e2eeVersion: "2" }, chunks: [] })).toBe(false);
+    expect(isE2EEFileMessage(null)).toBe(false);
   });
 });
 
