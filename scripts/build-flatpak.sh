@@ -3,16 +3,36 @@ set -eu
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 cd "$ROOT"
 VERSION=$(node -p 'require("./package.json").version')
-DEB="release-electron/Liney-Electron-Preview-${VERSION}-amd64.deb"
+CHANNEL="${1:-${LINEY_RELEASE_CHANNEL:-preview}}"
 FLATPAK_DIR="packaging/flatpak"
-MANIFEST="$FLATPAK_DIR/com.cyoriasmp.liney.yml"
 REPO="release-electron/flatpak-repo"
 BUILD_DIR=".flatpak-builder"
-OUTPUT="release-electron/Liney-Electron-Preview-${VERSION}-x86_64.flatpak"
-SOURCE="$FLATPAK_DIR/Liney-Electron-Preview.deb"
+
+case "$CHANNEL" in
+  stable)
+    DEB="release-electron/Liney-${VERSION}-amd64.deb"
+    MANIFEST="$FLATPAK_DIR/com.cyoriasmp.liney.stable.yml"
+    BRANCH="stable"
+    SOURCE_NAME="Liney.deb"
+    OUTPUT="release-electron/Liney-${VERSION}-x86_64.flatpak"
+    ;;
+  preview)
+    DEB="release-electron/Liney-Electron-Preview-${VERSION}-amd64.deb"
+    MANIFEST="$FLATPAK_DIR/com.cyoriasmp.liney.yml"
+    BRANCH="preview"
+    SOURCE_NAME="Liney-Electron-Preview.deb"
+    OUTPUT="release-electron/Liney-Electron-Preview-${VERSION}-x86_64.flatpak"
+    ;;
+  *)
+    echo "Unknown channel: $CHANNEL (expected stable or preview)" >&2
+    exit 1
+    ;;
+esac
+
+SOURCE="$FLATPAK_DIR/$SOURCE_NAME"
 if [ ! -s "$DEB" ]; then
   echo "Missing Electron DEB: $DEB" >&2
-  echo "Run npm run build:deb first." >&2
+  echo "Run node scripts/electron-build.mjs $CHANNEL first." >&2
   exit 1
 fi
 for tool in flatpak flatpak-builder; do
@@ -20,7 +40,8 @@ for tool in flatpak flatpak-builder; do
 done
 cleanup() { rm -f "$SOURCE"; }
 trap cleanup EXIT HUP INT TERM
+rm -rf "$BUILD_DIR"
 cp "$DEB" "$SOURCE"
-flatpak-builder --verbose --disable-rofiles-fuse --default-branch=preview --force-clean --repo="$REPO" "$BUILD_DIR" "$MANIFEST"
-flatpak build-bundle "$REPO" "$OUTPUT" com.cyoriasmp.liney preview
+flatpak-builder --verbose --disable-rofiles-fuse --default-branch="$BRANCH" --force-clean --repo="$REPO" "$BUILD_DIR" "$MANIFEST"
+flatpak build-bundle "$REPO" "$OUTPUT" com.cyoriasmp.liney "$BRANCH"
 echo "Built $OUTPUT"

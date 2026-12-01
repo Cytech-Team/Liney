@@ -142,9 +142,6 @@ jobs:
   flatpak:
     name: Build Electron Flatpak
     needs: [verify, release-linux]
-    # Flathub needs its own stable app id and branch; a stable tag must not ship
-    # a preview-branded Flatpak.
-    if: needs.verify.outputs.channel != 'stable'
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     steps:
@@ -166,22 +163,34 @@ jobs:
           flatpak remote-add --user --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo
           flatpak install --user --noninteractive --assumeyes flathub org.gnome.Platform//50 org.gnome.Sdk//50
       - name: Build Electron Flatpak (without FUSE)
-        run: npm run build:flatpak
+        env:
+          CHANNEL: ${{ needs.verify.outputs.channel }}
+        run: npm run build:flatpak -- "$CHANNEL"
       - name: Verify Flatpak bundle
         shell: bash
+        env:
+          CHANNEL: ${{ needs.verify.outputs.channel }}
         run: |
           set -euo pipefail
           VERSION=$(node -p 'require("./package.json").version')
-          BUNDLE="release-electron/Liney-Electron-Preview-${VERSION}-x86_64.flatpak"
+          if [ "$CHANNEL" = "stable" ]; then
+            BUNDLE="release-electron/Liney-${VERSION}-x86_64.flatpak"
+            BRANCH="stable"
+            COMMAND="liney-electron"
+          else
+            BUNDLE="release-electron/Liney-Electron-Preview-${VERSION}-x86_64.flatpak"
+            BRANCH="preview"
+            COMMAND="liney-electron-preview"
+          fi
           test -s "$BUNDLE"
           ls -lh "$BUNDLE"
           flatpak build-bundle --help >/dev/null
           flatpak install --user --noninteractive --assumeyes --bundle "$BUNDLE"
-          flatpak info --show-ref com.cyoriasmp.liney | grep -Fx "app/com.cyoriasmp.liney/x86_64/preview"
+          flatpak info --show-ref com.cyoriasmp.liney | grep -Fx "app/com.cyoriasmp.liney/x86_64/${BRANCH}"
           METADATA="$(flatpak info --show-metadata com.cyoriasmp.liney)"
           grep -Fx 'name=com.cyoriasmp.liney' <<<"$METADATA"
           grep -Fx 'runtime=org.gnome.Platform/x86_64/50' <<<"$METADATA"
-          grep -Fx 'command=liney-electron-preview' <<<"$METADATA"
+          grep -Fx "command=${COMMAND}" <<<"$METADATA"
           LOG="$(mktemp)"
           set +e
           timeout -k 2s 60s xvfb-run -a --server-args='-screen 0 1280x800x24' \
@@ -229,7 +238,6 @@ jobs:
           name: liney-electron-packages-${{ github.sha }}
           path: release-electron
       - name: Download Flatpak bundle
-        if: needs.verify.outputs.channel != 'stable'
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: liney-electron-flatpak-${{ github.sha }}
@@ -243,9 +251,7 @@ jobs:
           mkdir -p release-assets
           cp release-electron/*.AppImage release-electron/*.deb release-electron/*.rpm release-electron/*.yml release-assets/
           cp release-electron/*.blockmap release-assets/ 2>/dev/null || echo "No blockmap (differential update disabled)"
-          if [ "$CHANNEL" != "stable" ]; then
-            cp release-electron/*.flatpak release-assets/
-          fi
+          cp release-electron/*.flatpak release-assets/
           ls -lh release-assets
       - name: Publish GitHub Release assets
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
