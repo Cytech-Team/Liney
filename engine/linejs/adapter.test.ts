@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { createPrivateKey, createPublicKey } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { BaseClient } from "@evex/linejs/base";
-import { LineJsAdapter, createPollingSession, fetchMessageAsset, getChatMetadataBatch, getTalkMessageReadRanges, getTargetProfiles, LINEJS_VERSION, updateOwnProfile, markTalkMessageRead, normalizeTalkMessageReadRanges, parseE2EEKeyData, replyTargetMessageId, sendSquareForward, sendTalkForward, sendTalkMessage, sendTalkMediaE2EE, talkMessageEditState } from "./adapter";
+import { LineJsAdapter, createPollingSession, fetchMessageAsset, getChatMetadataBatch, getTalkMessageReadRanges, getTargetProfiles, LINEJS_VERSION, missingE2EEReceiverKeyId, updateOwnProfile, markTalkMessageRead, normalizeTalkMessageReadRanges, parseE2EEKeyData, replyTargetMessageId, sendSquareForward, sendTalkForward, sendTalkMessage, sendTalkMediaE2EE, talkMessageEditState } from "./adapter";
 
 function publicKeyFromX25519PrivateKey(privateKey: Buffer): Buffer {
   const pkcs8Prefix = Buffer.from("302e020100300506032b656e04220420", "hex");
@@ -73,6 +73,52 @@ describe("LineJsAdapter sender metadata", () => {
     expect(requestedUrl).toBe("https://cdn.example.test/card.png");
     expect(asset).toBeInstanceOf(Blob);
     await expect(fetchMessageAsset({ base: { fetch: async () => new Response("no", { status: 403 }) } } as any, "https://cdn.example.test/card.png")).rejects.toThrow("403");
+  });
+});
+
+describe("LineJsAdapter E2EE receiver key lookup", () => {
+  const selfMid = `u${"a".repeat(32)}`;
+  const peerMid = `u${"b".repeat(32)}`;
+
+  function e2eeMessage(receiverKeyId: number, overrides: Record<string, unknown> = {}) {
+    const keyChunk = Buffer.alloc(4);
+    keyChunk.writeUInt32BE(receiverKeyId);
+    return {
+      from: peerMid,
+      to: selfMid,
+      toType: "USER",
+      contentType: "NONE",
+      chunks: [Buffer.alloc(16), Buffer.alloc(48), Buffer.alloc(12), Buffer.alloc(4), keyChunk],
+      ...overrides,
+    };
+  }
+
+  function clientWithKeys(...keyIds: number[]) {
+    return {
+      base: {
+        profile: { mid: selfMid },
+        e2ee: {
+          getE2EESelfKeyDataByKeyId: async (keyId: number) =>
+            keyIds.includes(Number(keyId)) ? { keyId, privKey: "private", pubKey: "public" } : undefined,
+        },
+      },
+    } as any;
+  }
+
+  test("reports a receiver key that this device's keychain does not contain", async () => {
+    await expect(missingE2EEReceiverKeyId(clientWithKeys(6134447), e2eeMessage(6136058))).resolves.toBe(6136058);
+  });
+
+  test("accepts an envelope encrypted to a stored key generation", async () => {
+    await expect(missingE2EEReceiverKeyId(clientWithKeys(6136058), e2eeMessage(6136058))).resolves.toBeUndefined();
+  });
+
+  test("ignores outgoing, group and legacy envelopes", async () => {
+    const client = clientWithKeys();
+    await expect(missingE2EEReceiverKeyId(client, e2eeMessage(6136058, { from: selfMid }))).resolves.toBeUndefined();
+    await expect(missingE2EEReceiverKeyId(client, e2eeMessage(6136058, { toType: "GROUP" }))).resolves.toBeUndefined();
+    await expect(missingE2EEReceiverKeyId(client, e2eeMessage(6136058, { chunks: [Buffer.alloc(16), Buffer.alloc(48)] }))).resolves.toBeUndefined();
+    await expect(missingE2EEReceiverKeyId(client, {})).resolves.toBeUndefined();
   });
 });
 

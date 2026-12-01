@@ -3149,10 +3149,16 @@ async function fetchTalkMessagesNormalized(
         // these after the keychain changes. Without the flag an old history
         // page stayed as an empty "ข้อความใหม่" bubble forever.
         const fallbackText = E2EE_UNDECRYPTABLE_TEXT;
-        emit({ type: "event.message.decode_error", source: "talk-history", error: errorInfo(error).message });
+        const missingKeyId = await LineJsAdapter.missingE2EEReceiverKeyId(client!, raw).catch(() => undefined);
+        emit({ type: "event.message.decode_error", source: "talk-history", error: errorInfo(error).message, keyMissing: missingKeyId !== undefined });
         return {
           id: String(raw?.id ?? ""),
-          raw: { ...raw, text: fallbackText, lineyE2eeDecodeError: true },
+          raw: {
+            ...raw,
+            text: fallbackText,
+            lineyE2eeDecodeError: true,
+            ...(missingKeyId !== undefined ? { lineyE2eeKeyMissing: true } : {}),
+          },
           text: fallbackText,
           createdTime: Number(raw?.createdTime ?? 0),
           contentType: contentTypeCode(raw?.contentType),
@@ -3619,7 +3625,9 @@ function decorateStoredMessages(messages: DatabaseMessage[]): any[] {
     const durationMs = Number(message.contentType ?? 0) === 2 ? mediaDurationMs(message.raw) : undefined;
     const chatEvent = Number(message.contentType ?? 0) === 18 ? chatEventPreview(message.raw) : undefined;
     const forwarded = LineJsAdapter.isForwardedMessage(message.raw) || undefined;
-    return stickerUrl || flex || rich || call || readCount > 0 || editState.edited || durationMs || chatEvent || forwarded
+    const storedRaw = message.raw && typeof message.raw === "object" ? message.raw as Record<string, unknown> : undefined;
+    const e2eeDecodeError = storedRaw?.lineyE2eeDecodeError === true;
+    const decorated = stickerUrl || flex || rich || call || readCount > 0 || editState.edited || durationMs || chatEvent || forwarded
       ? {
         ...message,
         ...(forwarded ? { forwarded } : {}),
@@ -3633,6 +3641,11 @@ function decorateStoredMessages(messages: DatabaseMessage[]): any[] {
         ...(chatEvent ? { text: chatEvent } : {}),
       }
       : message;
+    // Do not ship the whole raw envelope (binary chunks) just to tell the UI
+    // that this row still needs its E2EE keys imported.
+    return e2eeDecodeError
+      ? { ...decorated, e2eeDecodeError: true, e2eeKeyMissing: storedRaw?.lineyE2eeKeyMissing === true }
+      : decorated;
   });
   return decorateReplyReferences(decorated);
 }
@@ -4217,6 +4230,8 @@ async function handleTalkMessage(next: LineClient, message: any, rawOverride?: a
     rich,
     call: contentType === 6 ? parseCallHistory(raw) : undefined,
     postNotification,
+    e2eeDecodeError: (raw as any)?.lineyE2eeDecodeError === true,
+    e2eeKeyMissing: (raw as any)?.lineyE2eeKeyMissing === true,
     raw,
   };
   let localId: string | undefined;
@@ -4450,8 +4465,24 @@ async function handleTalkOperation(next: LineClient, operation: any): Promise<vo
     // event consumer. Keep the envelope for later recovery, but surface an
     // explicit placeholder instead of silently turning it into an empty chat.
     const fallbackText = E2EE_UNDECRYPTABLE_TEXT;
-    raw = { ...encrypted, text: fallbackText, lineyE2eeDecodeError: true };
-    emit({ type: "event.message.decode_error", source: "talk", error: errorInfo(error).message });
+    const missingKeyId = await LineJsAdapter.missingE2EEReceiverKeyId(next, encrypted).catch(() => undefined);
+    raw = {
+      ...encrypted,
+      text: fallbackText,
+      lineyE2eeDecodeError: true,
+      // Distinguish "this device has no key for this envelope" from other
+      // decode failures so the UI can offer the keychain import action.
+      ...(missingKeyId !== undefined ? { lineyE2eeKeyMissing: true } : {}),
+    };
+    if (missingKeyId !== undefined) {
+      authDiagnostics.record("e2ee.receiver_key_missing", { keyId: missingKeyId, source: "talk" });
+    }
+    emit({
+      type: "event.message.decode_error",
+      source: "talk",
+      error: errorInfo(error).message,
+      keyMissing: missingKeyId !== undefined,
+    });
     const eventKind = type === "EDIT_MESSAGE" || type === "NOTIFIED_EDIT_MESSAGE" ? "edit" : "message";
     await handleTalkMessage(next, { raw, text: fallbackText }, raw, eventKind);
     return;

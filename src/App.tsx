@@ -46,6 +46,7 @@ import {
   Search,
   Send,
   Settings,
+  ShieldAlert,
   ShieldCheck,
   Smile,
   Sparkles,
@@ -139,6 +140,8 @@ type LiveMessageResult = {
   status?: Message["status"];
   systemNotificationTracked?: boolean;
   trackedUnread?: number;
+  e2eeDecodeError?: boolean;
+  e2eeKeyMissing?: boolean;
 };
 type LiveMessageReadState = {
   messageId: string;
@@ -198,6 +201,8 @@ function mapLiveMessageResult(item: LiveMessageResult, kind: Chat["kind"], autoM
     unsent: item.unsent,
     status: item.status ?? "sent",
     sendError: item.sendError ? formatSendError(item.sendError) : undefined,
+    e2eeDecodeError: item.e2eeDecodeError === true,
+    e2eeKeyMissing: item.e2eeKeyMissing === true,
   };
 }
 type ReplyTarget = NonNullable<Message["replyTo"]>;
@@ -1486,6 +1491,8 @@ function MainApp() {
               reactions: raw.reactions ?? item.reactions,
               replyTo: raw.replyTo ?? item.replyTo,
               replyToId: raw.replyToId ?? item.replyToId,
+              e2eeDecodeError: raw.e2eeDecodeError !== undefined ? raw.e2eeDecodeError === true : item.e2eeDecodeError,
+              e2eeKeyMissing: raw.e2eeKeyMissing !== undefined ? raw.e2eeKeyMissing === true : item.e2eeKeyMissing,
             } : item),
           }));
         }
@@ -1721,6 +1728,8 @@ function MainApp() {
             edited: raw.edited,
             updatedTime: raw.updatedTime,
             status: raw.status ?? "sent",
+            e2eeDecodeError: raw.e2eeDecodeError === true,
+            e2eeKeyMissing: raw.e2eeKeyMissing === true,
           };
           setMessageMap((current) => {
             const existing = current[chatId] ?? [];
@@ -2947,6 +2956,7 @@ function MainApp() {
 
   function beginKeyImport() {
     keyImportDialogOpenRef.current = true;
+    setAuthOpen(true);
     setKeyImportMode(true);
     setKeyImportResult(null);
     setQrUrl("");
@@ -3937,6 +3947,7 @@ function MainApp() {
         onAlbums={() => { setAlbumTarget(null); setAlbumsOpen(true); }}
         onOpenAlbum={(album) => { setAlbumTarget(album); setAlbumsOpen(true); }}
         onLeaveGroup={() => void leaveGroupChat(activeChat)}
+        onImportE2EEKeys={beginKeyImport}
         onOpenProfile={(mid, fallbackName, fallbackAvatarUrl) => setProfileTarget({ mid, fallbackName, fallbackAvatarUrl })}
         onTagMember={(name, mid) => {
           const byName = taggedMentionMidsRef.current.get(activeChat.id) ?? new Map<string, string>();
@@ -4899,6 +4910,7 @@ function Conversation({
   onAlbums,
   onOpenAlbum,
   onLeaveGroup,
+  onImportE2EEKeys,
   onOpenProfile,
   onTagMember,
   notesAvailable,
@@ -4953,6 +4965,7 @@ function Conversation({
   onAlbums: () => void;
   onOpenAlbum: (album: { chatId: string; albumId: string; title: string }) => void;
   onLeaveGroup: () => void;
+  onImportE2EEKeys: () => void;
   onOpenProfile: (mid: string, fallbackName?: string, fallbackAvatarUrl?: string) => void;
   onTagMember?: (name: string, mid: string) => void;
   notesAvailable: boolean;
@@ -5103,6 +5116,8 @@ function Conversation({
     && messages?.length === 0
     && sidebarHasRecentActivity;
   const historyUnavailable = historyState === "unavailable" || missingRecentHistory;
+  const e2eeDecodeErrors = messages?.some((message) => message.e2eeDecodeError) ?? false;
+  const e2eeKeyMissing = e2eeDecodeErrors && (messages?.some((message) => message.e2eeKeyMissing) ?? false);
   const unresolvedGroupArchive = isUnresolvedGroupArchive(chat);
   const neverChatted = historyState === "new" && !lineSystemAccount && !sidebarHasRecentActivity;
   const canLoadOlderHistory = !lineSystemAccount && !empty;
@@ -5867,6 +5882,20 @@ function Conversation({
           )
         ) : (
           <>
+            {e2eeDecodeErrors ? (
+              <div className="e2ee-key-banner" role="alert">
+                <ShieldAlert size={16} />
+                <div className="e2ee-key-copy">
+                  <strong>{t("มีข้อความในแชตนี้ที่ถอดรหัสไม่ได้")}</strong>
+                  <span>{e2eeKeyMissing
+                    ? t("เครื่องนี้ยังไม่มีคีย์ที่ LINE ใช้เข้ารหัสข้อความนี้ รับคีย์ E2EE จากมือถือเพื่ออ่านข้อความ")
+                    : t("ลองรับคีย์ E2EE จากมือถืออีกครั้งเพื่ออ่านข้อความ")}</span>
+                </div>
+                <button type="button" className="e2ee-key-action" onClick={onImportE2EEKeys}>
+                  <QrCode size={14} /> {t("รับคีย์จากมือถือ")}
+                </button>
+              </div>
+            ) : null}
             {historyUnavailable && !lineSystemAccount ? (
               <div className="official-history-banner" role="status">
                 <ShieldCheck size={15} />

@@ -111,6 +111,7 @@ export const LineJsAdapter = {
   getRecentMessages,
   profileMid,
   decryptE2EEMessage,
+  missingE2EEReceiverKeyId,
   updateOwnProfile,
   createPollingSession,
   push,
@@ -840,6 +841,44 @@ export function updateOwnProfile(client: LineClient, values: Record<string, unkn
 
 export function decryptE2EEMessage(client: LineClient, encrypted: unknown) {
   return (client as any).base.e2ee.decryptE2EEMessage(encrypted);
+}
+
+/**
+ * Name the actual cause when a direct message cannot be decrypted.
+ * LINEJS falls back to the active self key when the envelope's receiver key
+ * ID is absent, so the GCM failure looks like a corrupt message. In practice
+ * the keychain is stale because another device registered a newer key after
+ * this one; no local private key can open the message until those keys are
+ * imported.
+ */
+export async function missingE2EEReceiverKeyId(client: LineClient, message: unknown): Promise<number | undefined> {
+  const raw = message && typeof message === "object" && !Array.isArray(message)
+    ? message as Record<string, unknown>
+    : null;
+  if (!raw) return undefined;
+  const base = (client as any).base;
+  const selfMid = String(base?.profile?.mid ?? "").trim();
+  const from = String(raw.from ?? "").trim();
+  const to = String(raw.to ?? "").trim();
+  if (!selfMid || !from || from === selfMid || to !== selfMid) return undefined;
+  const toType = String(raw.toType ?? "").trim().toUpperCase();
+  // Only 1:1 USER envelopes carry this device's self key. Group and room
+  // envelopes use a shared group key and are resolved elsewhere.
+  if (toType !== "USER" && toType !== "0") return undefined;
+  const chunks = Array.isArray(raw.chunks) ? raw.chunks : [];
+  if (chunks.length < 5) return undefined;
+  const keyChunk = chunks[4];
+  const bytes = Buffer.isBuffer(keyChunk)
+    ? keyChunk
+    : keyChunk instanceof Uint8Array
+      ? Buffer.from(keyChunk)
+      : undefined;
+  if (!bytes || bytes.length !== 4) return undefined;
+  const keyId = bytes.readUInt32BE(0);
+  const e2ee = base?.e2ee;
+  if (typeof e2ee?.getE2EESelfKeyDataByKeyId !== "function") return undefined;
+  const stored = await e2ee.getE2EESelfKeyDataByKeyId(keyId);
+  return stored && typeof stored === "object" ? undefined : keyId;
 }
 
 export type LineyPollingOptions = {

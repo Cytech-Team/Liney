@@ -1722,6 +1722,45 @@ button.message-mention:focus-visible { outline: 2px solid color-mix(in srgb, #16
 .official-history-banner svg { flex: 0 0 auto; color: var(--green-strong); }
 .official-history-banner strong { color: var(--text); }
 
+.e2ee-key-banner {
+  width: min(620px, calc(100% - 20px));
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 auto 12px;
+  padding: 10px 12px;
+  border: 1px solid color-mix(in srgb, #d6a23a 34%, var(--border));
+  border-radius: 12px;
+  color: var(--muted);
+  background: color-mix(in srgb, #d6a23a 12%, var(--panel));
+  font-size: 10px;
+  line-height: 1.45;
+}
+.e2ee-key-banner > svg { flex: 0 0 auto; color: #d6a23a; }
+.e2ee-key-copy { display: grid; gap: 1px; min-width: 0; flex: 1 1 auto; }
+.e2ee-key-copy strong { color: var(--text); font-size: 11px; }
+.e2ee-key-copy span { overflow-wrap: anywhere; }
+.e2ee-key-action {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 10px;
+  border: 1px solid color-mix(in srgb, var(--green) 42%, var(--border));
+  border-radius: 8px;
+  color: var(--green-strong);
+  background: var(--panel);
+  font: inherit;
+  font-size: 10px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.e2ee-key-action:hover { background: var(--green-soft); }
+@media (max-width: 720px) {
+  .e2ee-key-banner { align-items: flex-start; flex-wrap: wrap; }
+  .e2ee-key-action { margin-left: 26px; }
+}
+
 .settings-action-button { display:inline-flex; align-items:center; gap:7px; border:1px solid var(--border); border-radius:9px; padding:8px 12px; color:var(--text); background:var(--panel-2); font:inherit; font-size:12px; cursor:pointer; }
 .settings-action-button.primary { color:#fff; background:var(--green); border-color:var(--green); }
 .settings-action-button:disabled { opacity:.55; cursor:not-allowed; }

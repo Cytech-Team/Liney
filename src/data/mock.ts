@@ -123,6 +123,10 @@ export type Message = {
   isOfficialAccount?: boolean;
   postNotification?: PostNotification;
   call?: CallHistoryData;
+  /** The stored ciphertext could not be decrypted (usually a missing E2EE key). */
+  e2eeDecodeError?: boolean;
+  /** This device has no key for the envelope's receiver key ID. */
+  e2eeKeyMissing?: boolean;
 };
 
 export const chats: Chat[] = [
