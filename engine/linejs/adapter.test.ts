@@ -1,8 +1,8 @@
-import { describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
 import { createPrivateKey, createPublicKey } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { BaseClient } from "@evex/linejs/base";
-import { LineJsAdapter, createPollingSession, fetchMessageAsset, getChatMetadataBatch, getTalkMessageReadRanges, getTargetProfiles, LINEJS_VERSION, missingE2EEReceiverKeyId, updateOwnProfile, markTalkMessageRead, normalizeTalkMessageReadRanges, parseE2EEKeyData, replyTargetMessageId, sendSquareForward, sendTalkForward, sendTalkMessage, sendTalkMediaE2EE, talkMessageEditState } from "./adapter";
+import { LineJsAdapter, createPollingSession, fetchMessageAsset, getChatMetadataBatch, getTalkMessageReadRanges, getTargetProfiles, LINEJS_VERSION, lineyQrLoginInit, lineyTransportOptions, missingE2EEReceiverKeyId, updateOwnProfile, markTalkMessageRead, normalizeTalkMessageReadRanges, parseE2EEKeyData, replyTargetMessageId, sendSquareForward, sendTalkForward, sendTalkMessage, sendTalkMediaE2EE, talkMessageEditState } from "./adapter";
 
 function publicKeyFromX25519PrivateKey(privateKey: Buffer): Buffer {
   const pkcs8Prefix = Buffer.from("302e020100300506032b656e04220420", "hex");
@@ -73,6 +73,29 @@ describe("LineJsAdapter sender metadata", () => {
     expect(requestedUrl).toBe("https://cdn.example.test/card.png");
     expect(asset).toBeInstanceOf(Blob);
     await expect(fetchMessageAsset({ base: { fetch: async () => new Response("no", { status: 403 }) } } as any, "https://cdn.example.test/card.png")).rejects.toThrow("403");
+  });
+});
+
+describe("LineJsAdapter transport options", () => {
+  const previous = process.env.LINEY_ENABLE_LEGY_ENCRYPTION;
+  afterEach(() => {
+    if (previous === undefined) delete process.env.LINEY_ENABLE_LEGY_ENCRYPTION;
+    else process.env.LINEY_ENABLE_LEGY_ENCRYPTION = previous;
+  });
+
+  test("keeps authenticated traffic off the LEGY gateway by default", () => {
+    delete process.env.LINEY_ENABLE_LEGY_ENCRYPTION;
+    expect(lineyTransportOptions()).toEqual({ legy: { encrypted: false } });
+    expect(lineyQrLoginInit("DESKTOPWIN", {} as any)).toMatchObject({
+      device: "DESKTOPWIN",
+      legy: { encrypted: false },
+    });
+  });
+
+  test("honors the explicit LEGY opt-in", () => {
+    process.env.LINEY_ENABLE_LEGY_ENCRYPTION = "1";
+    expect(lineyTransportOptions()).toEqual({});
+    expect(lineyQrLoginInit("DESKTOPWIN", {} as any)).not.toHaveProperty("legy");
   });
 });
 

@@ -224,17 +224,6 @@ function clientIdentity() {
   };
 }
 
-/**
- * LINE's LEGY encrypted gateway (`/enc`) has returned empty 404s since
- * 2026-11-18. The plain `/S4` path still accepts the same V3 tokens, so plain
- * transport is the default until LINE restores the gateway. Set
- * `LINEY_ENABLE_LEGY_ENCRYPTION=1` to opt back in early.
- */
-function legyInit(): { legy?: { encrypted: false } } {
-  return process.env.LINEY_ENABLE_LEGY_ENCRYPTION === "1"
-    ? {}
-    : { legy: { encrypted: false } };
-}
 const liveMessageOverlayKeys = new Set<string>();
 // Rooms the user left during this session. The server can keep returning them
 // for a moment, so keep them filtered until the next login.
@@ -5157,11 +5146,7 @@ async function startQrLogin(id: string) {
           acknowledgeStarted();
         },
       },
-      {
-        device: identity.device,
-        storage: store,
-        ...legyInit(),
-      },
+      LineJsAdapter.qrLoginInit(identity.device, store),
       identity,
     );
     void login.then(async (next) => {
@@ -5319,10 +5304,7 @@ async function importE2EEKeychainViaQr(id: string) {
           emit({ type: "auth.pin", pin });
         },
       },
-      {
-        device: identity.device,
-        storage: temporary.storage,
-      },
+      LineJsAdapter.qrLoginInit(identity.device, temporary.storage),
       identity,
     );
     if (generation !== authGeneration || client !== activeClient) {
@@ -5465,7 +5447,7 @@ async function startPasswordLogin(id: string, rawEmail: unknown, rawPassword: un
       {
         device: clientIdentity().device,
         storage: store,
-        ...legyInit(),
+        ...LineJsAdapter.transportOptions(),
       },
     );
     if (generation !== authGeneration) return;
@@ -5491,7 +5473,7 @@ async function restoreToken(id: string, token: unknown) {
     const next = await loginWithAuthToken(token as any, {
       device: clientIdentity().device,
       storage: store,
-      ...legyInit(),
+      ...LineJsAdapter.transportOptions(),
     });
     if (generation !== authGeneration) return;
     await finishAuthentication(next, true);
@@ -5555,7 +5537,7 @@ async function autoRestore() {
     const next = await loginWithAuthToken(credential as any, {
       device: clientIdentity().device,
       storage: store,
-      ...legyInit(),
+      ...LineJsAdapter.transportOptions(),
     });
     if (generation !== authGeneration) return;
     await finishAuthentication(next, true);

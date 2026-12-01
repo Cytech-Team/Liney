@@ -38,6 +38,24 @@ export {
 export const LINEJS_VERSION = "3.6.5";
 export type LineClient = Client;
 
+/**
+ * LINE's LEGY encrypted gateway (/enc) returns empty 404s (see
+ * evex-dev/linejs#280). The plain transport still accepts the same V3 tokens.
+ * Every client that will send authenticated requests must opt out; a client
+ * created without this option only fails later, on its first /S4 call.
+ */
+export function lineyTransportOptions(): { legy?: { encrypted: false } } {
+  return process.env.LINEY_ENABLE_LEGY_ENCRYPTION === "1" ? {} : { legy: { encrypted: false } };
+}
+
+/** One shared login init so no QR/password/token path can omit the transport. */
+export function lineyQrLoginInit(
+  device: Parameters<typeof loginWithQR>[1]["device"],
+  storage: unknown,
+) {
+  return { device, storage, ...lineyTransportOptions() };
+}
+
 export const LineJsAdapter = {
   listLineAlbums,
   listLineAlbumPhotos,
@@ -60,6 +78,8 @@ export const LineJsAdapter = {
   uploadProfileAvatar,
   loginWithQR,
   loginWithBrandedQR,
+  transportOptions: lineyTransportOptions,
+  qrLoginInit: lineyQrLoginInit,
   loginWithPassword,
   loginWithAuthToken,
   createTalkMessage,
