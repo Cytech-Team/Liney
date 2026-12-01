@@ -19,6 +19,7 @@ method is an end-user LINE Desktop feature.
 | 3.4.1 | Listener resilience and reaction request sequence fixes | Upstream dependency and Liney supervised push logic |
 | 3.4.2 | E2EE video DURATION metadata | LINEJS dependency; Liney media path accepts duration metadata |
 | 3.5.0 | Opt-in incoming 1:1 audio, group EAS2 audio fixes, push rejection handling | Audio call path experimental; group audio not yet user-validated |
+| 3.6.x | QR v3 ForSecure login, E2EE group-key clamping, parser/transport fixes | Pinned **3.6.13**. Keychain import stays on the plain transport because LINE's LEGY `/enc` gateway returns empty 404s; parser errors now name the failed method |
 
 Release sources: https://github.com/evex-dev/linejs/releases
 Historical releases: https://github.com/evex-dev/linejs/releases?page=2
@@ -32,7 +33,8 @@ Historical releases: https://github.com/evex-dev/linejs/releases?page=2
 | Offline SQLite, outbox, media caching, reconnection and sync | Liney implementation | Test separately from upstream |
 | Chat video playback | **New: click-to-load E2EE/OBS download, private `liney-media://` cache with Range; OA Rich video MP4 plays directly** | Incoming video + duration; outgoing media still capped at 25 MB; live playback needs device validation |
 | Message forward | **New: `message.forward` RPC with LINE relation markers (`messageRelationType: FORWARD`) and an automatic copy fallback; multi-select destination picker** | Text, sticker, LINE emoji, flex and E2EE media; relation service code follows the source chat; OpenChat attachments forward as copy because the OBS upload cannot carry a relation; sends the full object, never the cached preview. Cross-service relations and the wire acceptance of a forwarded flex are not yet validated on a live account |
-| Letter Sealing (text/media), key import / recovery | Implemented with guards | Verify on test accounts; do not silently regenerate mismatched keys |
+| Letter Sealing (text/media), key import / recovery | Implemented with guards | Missing receiver keys are flagged in the chat with a keychain-import action; verify on test accounts and never silently regenerate mismatched keys |
+| Incoming E2EE files (PDF, archives, documents) | **New: attachment bubble renders before decryption, downloads through the E2EE object path and persists the decrypted name** | Requires a current group/self key; live cross-platform file transfer unverified |
 | Album/Moa listing, photo lists, on-demand still image preview | **New: read-only client UI and RPC** | Synthetic tests pass; live service unverified |
 | VOOM / Timeline feed | Native modal + read RPC | Parses LINEJS `result` payload; live compatibility unverified |
 | LINE Notes | Native room modal + list/get/create/update/delete/like/comment RPC | Group-scoped text and JPEG-attachment create implemented; live permission behavior needs separate validation |
