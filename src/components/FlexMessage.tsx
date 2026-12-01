@@ -77,6 +77,10 @@ const imageSizes: Record<string, number | string> = {
   full: "100%",
 };
 
+// LINE pads the header, body and footer blocks by 20px unless the block
+// overrides it. Hero art is full-bleed.
+const defaultBlockPadding = "20px";
+
 const bubbleSizes: Record<string, number> = {
   nano: 56,
   micro: 92,
@@ -109,6 +113,14 @@ function safeDimension(value: unknown, allowSpacing = true): string | number | u
   if (allowSpacing && text in spacing) return `${spacing[text]}px`;
   if (/^\d+(?:\.\d+)?(?:px|%|em|rem)?$/.test(text)) return text;
   return undefined;
+}
+
+/** Offsets are the one dimension LINE lets go negative (a hero crop, a nudge up). */
+function safeOffset(value: unknown): string | number | undefined {
+  if (typeof value === "number" && Number.isFinite(value)) return Math.max(-1200, Math.min(value, 1200));
+  const text = asString(value).trim().toLowerCase();
+  if (!text) return undefined;
+  return /^-?\d+(?:\.\d+)?(?:px|%|em|rem)?$/.test(text) ? text : undefined;
 }
 
 function semanticDimension(value: unknown, values: Record<string, number>): string | number | undefined {
@@ -292,28 +304,27 @@ function nodeStyle(node: FlexNode, context: FlexContext): CSSProperties {
 
   const margin = safeDimension(node.margin);
   if (margin !== undefined) style.margin = margin;
+  // paddingAll sets the base and the per-side properties override it, as in CSS.
   const paddingAll = safeDimension(node.paddingAll);
   if (paddingAll !== undefined) style.padding = paddingAll;
-  else {
-    const paddingVertical = safeDimension(node.paddingVertical);
-    const paddingHorizontal = safeDimension(node.paddingHorizontal);
-    const paddingTop = safeDimension(node.paddingTop);
-    const paddingBottom = safeDimension(node.paddingBottom);
-    const paddingStart = safeDimension(node.paddingStart);
-    const paddingEnd = safeDimension(node.paddingEnd);
-    if (paddingVertical !== undefined) {
-      style.paddingTop = paddingVertical;
-      style.paddingBottom = paddingVertical;
-    }
-    if (paddingHorizontal !== undefined) {
-      style.paddingLeft = paddingHorizontal;
-      style.paddingRight = paddingHorizontal;
-    }
-    if (paddingTop !== undefined) style.paddingTop = paddingTop;
-    if (paddingBottom !== undefined) style.paddingBottom = paddingBottom;
-    if (paddingStart !== undefined) style.paddingInlineStart = paddingStart;
-    if (paddingEnd !== undefined) style.paddingInlineEnd = paddingEnd;
+  const paddingVertical = safeDimension(node.paddingVertical);
+  const paddingHorizontal = safeDimension(node.paddingHorizontal);
+  const paddingTop = safeDimension(node.paddingTop);
+  const paddingBottom = safeDimension(node.paddingBottom);
+  const paddingStart = safeDimension(node.paddingStart);
+  const paddingEnd = safeDimension(node.paddingEnd);
+  if (paddingVertical !== undefined) {
+    style.paddingTop = paddingVertical;
+    style.paddingBottom = paddingVertical;
   }
+  if (paddingHorizontal !== undefined) {
+    style.paddingLeft = paddingHorizontal;
+    style.paddingRight = paddingHorizontal;
+  }
+  if (paddingTop !== undefined) style.paddingTop = paddingTop;
+  if (paddingBottom !== undefined) style.paddingBottom = paddingBottom;
+  if (paddingStart !== undefined) style.paddingInlineStart = paddingStart;
+  if (paddingEnd !== undefined) style.paddingInlineEnd = paddingEnd;
 
   const width = safeDimension(node.width, false);
   const maxWidth = safeDimension(node.maxWidth, false);
@@ -341,12 +352,19 @@ function nodeStyle(node: FlexNode, context: FlexContext): CSSProperties {
     ["insetInlineStart", node.offsetStart],
     ["insetInlineEnd", node.offsetEnd],
   ];
-  const hasOffset = offsets.some(([, value]) => safeDimension(value, false) !== undefined);
+  const hasOffset = offsets.some(([, value]) => safeOffset(value) !== undefined);
   if (position === "absolute" || position === "relative") style.position = position;
   else if (hasOffset) style.position = "relative";
+  // A negative offset on an image would move our fixed-size frame out of the
+  // block (the art vanishes); LINE shifts the scaled bitmap inside the frame
+  // instead. Boxes and text take the offset as-is.
+  const type = asString(node.type).toLowerCase();
+  const isImage = type === "image" || type === "icon";
   for (const [property, value] of offsets) {
-    const dimension = safeDimension(value, false);
-    if (dimension !== undefined) style[property] = dimension as never;
+    const dimension = safeOffset(value);
+    if (dimension === undefined) continue;
+    if (isImage && typeof dimension === "string" && dimension.startsWith("-")) continue;
+    style[property] = dimension as never;
   }
 
   const opacity = Number(node.opacity);
@@ -493,8 +511,21 @@ function imageFrameStyle(node: FlexNode, context: FlexContext, icon: boolean): C
     position: component.position ?? "relative",
     overflow: "hidden",
   };
+  // "size" is either a keyword (sm, md, full...) or a raw dimension ("20px").
   const requestedSize = asString(node.size).toLowerCase();
-  if (style.width === undefined && imageSizes[requestedSize] !== undefined) style.width = imageSizes[requestedSize];
+  const sized = imageSizes[requestedSize] ?? safeDimension(node.size, false);
+  if (style.width === undefined && sized !== undefined) style.width = sized;
+
+  // Pinned to all four edges (the usual card background): fill the parent and
+  // let object-fit crop, instead of keeping the source aspect ratio and
+  // spilling past the card.
+  const pinned = asString(node.position).toLowerCase() === "absolute"
+    && ["offsetTop", "offsetBottom", "offsetStart", "offsetEnd"]
+      .every((key) => safeDimension(node[key], false) !== undefined);
+  if (pinned) {
+    style.width = "100%";
+    style.height = "100%";
+  }
   const aspectRatio = safeAspectRatio(node.aspectRatio);
   if (aspectRatio) style.aspectRatio = aspectRatio;
   if (icon) {
@@ -773,9 +804,20 @@ function FlexBubble({ node, styles, context, carousel = false }: { node: FlexNod
       {sections.map((name, index) => {
         const section = asRecord(node[name]);
         if (!section) return null;
+        // A block is a region, not a flex item: its own margin would stack on
+        // top of the block padding and push every card's content off-centre.
+        const { margin: _blockMargin, ...framed } = section;
+        // A footer holding one fixed-width control (most bot CTAs) is centred
+        // instead of hugging the left edge with a wide gap on the right.
+        const children = Array.isArray(framed.contents) ? framed.contents : [];
+        const soleChildWidth = children.length === 1 ? safeDimension(asRecord(children[0])?.width, false) : undefined;
+        const centreSoleFooter = name === "footer" && soleChildWidth !== undefined && soleChildWidth !== "100%";
+        const block = name === "hero"
+          ? framed
+          : { paddingAll: defaultBlockPadding, ...(centreSoleFooter ? { alignItems: "center" } : {}), ...framed };
         return (
           <div className={`flex-region flex-region-${name}`} key={name} style={regionStyle(styles, name, index > 0)}>
-            <FlexNodeView node={section} context={{ ...context, parentLayout: undefined }} />
+            <FlexNodeView node={block} context={{ ...context, parentLayout: undefined }} />
           </div>
         );
       })}
