@@ -358,7 +358,8 @@ const defaultSettings: AppSettings = {
 const MAX_MESSAGE_ROOMS_IN_MEMORY = 8;
 const MAX_ACTIVE_MESSAGES_IN_MEMORY = 120;
 const MAX_BACKGROUND_MESSAGES_IN_MEMORY = 24;
-const MAX_IMAGE_PREVIEWS_PER_REFRESH = 4;
+const MAX_IMAGE_PREVIEWS_PER_REFRESH = 24;
+const IMAGE_PREVIEW_CONCURRENCY = 4;
 
 
 /** Map engine auth failures to the action the user can take next. */
@@ -941,6 +942,7 @@ function MainApp() {
   const liveFriendsLoadGenerationRef = useRef(0);
   const callHistoryLoadGenerationRef = useRef(0);
   const messageLoadGenerationRef = useRef(new Map<string, number>());
+  const imagePreviewInFlightRef = useRef(new Set<string>());
   const activeMessageLoadEpochRef = useRef(0);
   const readMarkedRef = useRef(new Set<string>());
   const sessionReadReadersRef = useRef(new Map<string, Map<string, Set<string>>>());
@@ -2585,33 +2587,31 @@ function MainApp() {
       && (activeChatRef.current !== chatId
         || messageLoadGenerationRef.current.get(chatId) !== requestGeneration);
     let lastError: unknown = null;
-    for (let attempt = 0; attempt < 2; attempt++) {
-      if (stale()) return;
-      try {
-        const preview = await lineyEngine.request<MediaPreviewResult>(
-          "media.preview",
-          { messageId, chatId, kind, refresh: attempt > 0 },
-          45_000,
-        );
-        if (!preview?.dataUrl) throw new Error("empty image preview");
-        setMessageMap((current) => {
-          if (stale()) return current;
-          return {
-            ...current,
-            [chatId]: (current[chatId] ?? []).map((item) =>
-              item.id === messageId ? { ...item, image: preview.dataUrl, text: undefined } : item
-            ),
-          };
-        });
-        return;
-      } catch (error) {
-        lastError = error;
-        if (stale()) return;
-        if (attempt === 0) await new Promise((resolve) => setTimeout(resolve, 650));
-      }
+    if (stale()) return;
+    try {
+      // The engine already walks its own OBS/CDN fallbacks; retrying the whole
+      // RPC here only doubles the time a dead object holds a queue worker.
+      const preview = await lineyEngine.request<MediaPreviewResult>(
+        "media.preview",
+        { messageId, chatId, kind },
+        15_000,
+      );
+      if (!preview?.dataUrl) throw new Error("empty image preview");
+      setMessageMap((current) => {
+        if (stale()) return current;
+        return {
+          ...current,
+          [chatId]: (current[chatId] ?? []).map((item) =>
+            item.id === messageId ? { ...item, image: preview.dataUrl, text: undefined } : item
+          ),
+        };
+      });
+      return;
+    } catch (error) {
+      lastError = error;
     }
 
-    // Keep a usable fallback only after both the preview and retry path fail.
+    // Keep a usable fallback when the preview could not be loaded.
     setMessageMap((current) => {
       if (stale()) return current;
       return {
@@ -2646,13 +2646,33 @@ function MainApp() {
       });
       return;
     }
-    const images = list.filter((item) => Number(item.contentType ?? 0) === 1).slice(-MAX_IMAGE_PREVIEWS_PER_REFRESH);
-    // One preview at a time keeps the UI/network responsive on low-power Linux
-    // machines; the next request is skipped immediately if the room changed.
-    for (const image of images) {
-      if (stale()) return;
-      await hydrateImagePreview(chatId, image.id, kind, requestGeneration);
-    }
+    const hydrated = new Set(
+      (messageMapRef.current[chatId] ?? [])
+        .filter((item) => item.image)
+        .map((item) => item.id),
+    );
+    const images = list
+      .filter((item) => Number(item.contentType ?? 0) === 1 && !hydrated.has(item.id))
+      .slice(-MAX_IMAGE_PREVIEWS_PER_REFRESH)
+      // Newest first: the bottom of the conversation is what is on screen.
+      .reverse();
+    let cursor = 0;
+    const worker = async () => {
+      while (!stale() && cursor < images.length) {
+        const image = images[cursor++];
+        const key = `${chatId}:${image.id}`;
+        if (imagePreviewInFlightRef.current.has(key)) continue;
+        imagePreviewInFlightRef.current.add(key);
+        try {
+          await hydrateImagePreview(chatId, image.id, kind, requestGeneration);
+        } finally {
+          imagePreviewInFlightRef.current.delete(key);
+        }
+      }
+    };
+    // A bounded pool keeps several images in flight without letting one slow
+    // OBS object hold up every later preview.
+    await Promise.all(Array.from({ length: Math.min(IMAGE_PREVIEW_CONCURRENCY, images.length) }, worker));
   }
 
   async function loadOlderTimelineMessages(

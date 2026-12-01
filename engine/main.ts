@@ -150,9 +150,12 @@ let pushHealthy = false;
 let pushConnectedSince = 0;
 let pushFallbackNotBefore = 0;
 const mediaPreviewCache = new Map<string, string>();
+const mediaPreviewFailureUntil = new Map<string, number>();
 const messageMediaSourceCache = new Map<string, { raw: any; isSquare: boolean }>();
 const preSyncedMessages = new Map<string, any[]>();
 const MEDIA_PREVIEW_MEMORY_LIMIT = 48;
+const MEDIA_PREVIEW_FAILURE_TTL_MS = 60_000;
+const MEDIA_PREVIEW_FAILURE_LIMIT = 256;
 const MESSAGE_MEDIA_SOURCE_LIMIT = 420;
 const TALK_MESSAGE_BOX_CACHE_LIMIT = 500;
 const MESSAGE_LIST_RESULT_LIMIT = 100;
@@ -1289,8 +1292,17 @@ async function getImagePreviewDataUrl(messageId: string, isSquare: boolean, chat
   const key = `${isSquare ? "square" : "talk"}:${messageId}${full ? ":full" : ""}`;
   if (forceRefresh) {
     mediaPreviewCache.delete(key);
+    mediaPreviewFailureUntil.delete(key);
     await mediaDiskCache.remove(key);
     database.deleteMedia(ACCOUNT_ID, key);
+  }
+  if (!full) {
+    const failureUntil = mediaPreviewFailureUntil.get(key);
+    if (failureUntil && failureUntil > Date.now()) {
+      // Do not make every chat refresh wait on a known-dead OBS object.
+      throw new Error("media preview is temporarily unavailable");
+    }
+    if (failureUntil) mediaPreviewFailureUntil.delete(key);
   }
   const cached = mediaPreviewCache.get(key);
   if (cached) {
@@ -1316,14 +1328,23 @@ async function getImagePreviewDataUrl(messageId: string, isSquare: boolean, chat
     }
   }
 
-  const fetched = await fetchMessageMediaBlob(messageId, isSquare, chatId, full);
-  const dataUrl = await blobToDataUrl(fetched.blob);
-  if (fetched.cacheable) {
-    const saved = await mediaDiskCache.put(key, fetched.blob);
-    if (saved) database.saveMedia(ACCOUNT_ID, key, saved.path, saved.mime, saved.size);
+  try {
+    const fetched = await fetchMessageMediaBlob(messageId, isSquare, chatId, full);
+    const dataUrl = await blobToDataUrl(fetched.blob);
+    if (fetched.cacheable) {
+      const saved = await mediaDiskCache.put(key, fetched.blob);
+      if (saved) database.saveMedia(ACCOUNT_ID, key, saved.path, saved.mime, saved.size);
+    }
+    rememberMediaPreview(key, dataUrl);
+    mediaPreviewFailureUntil.delete(key);
+    return dataUrl;
+  } catch (error) {
+    if (!full) {
+      mediaPreviewFailureUntil.set(key, Date.now() + MEDIA_PREVIEW_FAILURE_TTL_MS);
+      trimMapOldest(mediaPreviewFailureUntil, MEDIA_PREVIEW_FAILURE_LIMIT);
+    }
+    throw error;
   }
-  rememberMediaPreview(key, dataUrl);
-  return dataUrl;
 }
 
 function contentLabel(contentType: unknown) {
