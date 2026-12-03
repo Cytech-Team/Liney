@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { createPrivateKey, createPublicKey } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { BaseClient } from "@evex/linejs/base";
-import { LineJsAdapter, createPollingSession, fetchMessageAsset, getChatMetadataBatch, getTalkMessageReadRanges, getTargetProfiles, isE2EEFileMessage, LINEJS_VERSION, lineyQrLoginInit, lineyTransportOptions, missingE2EEReceiverKeyId, updateOwnProfile, markTalkMessageRead, normalizeTalkMessageReadRanges, parseE2EEKeyData, replyTargetMessageId, sendSquareForward, sendTalkForward, sendTalkMessage, sendTalkMediaE2EE, talkMessageEditState } from "./adapter";
+import { LineJsAdapter, createPollingSession, fetchMessageAsset, getChatMetadataBatch, getTalkMessageReadRanges, getTargetProfiles, isE2EEFileMessage, isMissingE2EEKeyError, LINEJS_VERSION, lineyQrLoginInit, lineyTransportOptions, missingE2EEReceiverKeyId, updateOwnProfile, markTalkMessageRead, normalizeTalkMessageReadRanges, parseE2EEKeyData, replyTargetMessageId, sendSquareForward, sendTalkForward, sendTalkMessage, sendTalkMediaE2EE, talkMessageEditState } from "./adapter";
 
 function publicKeyFromX25519PrivateKey(privateKey: Buffer): Buffer {
   const pkcs8Prefix = Buffer.from("302e020100300506032b656e04220420", "hex");
@@ -1102,5 +1102,20 @@ describe("forward E2EE body", () => {
     expect(findValue(message, 10)).toBeUndefined();
     expect(JSON.stringify(message)).not.toContain("secret");
     expect(JSON.stringify(findValue(message, 20))).toContain("chunk-a");
+  });
+});
+
+describe("isMissingE2EEKeyError", () => {
+  test("recognises LINEJS's missing group-key TypeError", () => {
+    // V8 (Electron's Worker) wording; Bun words the same failure differently.
+    const error = new TypeError("Cannot read properties of undefined (reading 'privKey')");
+    expect(isMissingE2EEKeyError(error)).toBe(true);
+    expect(isMissingE2EEKeyError(new Error("E2EE Key has not been saved"))).toBe(true);
+  });
+
+  test("ignores unrelated failures", () => {
+    expect(isMissingE2EEKeyError(new TypeError("Cannot read properties of undefined (reading 'foo')"))).toBe(false);
+    expect(isMissingE2EEKeyError(new Error("unable to authenticate data"))).toBe(false);
+    expect(isMissingE2EEKeyError("reading 'privKey'")).toBe(false);
   });
 });
