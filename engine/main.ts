@@ -1,4 +1,4 @@
-import { bindClientStorage, createTemporaryQrStorage, getTargetProfiles, LineJsAdapter, parseE2EEKeyData, type LineClient, type LineyPollingSession, type TalkSyncCursor } from "./linejs/adapter";
+import { bindClientStorage, createTemporaryQrStorage, getTargetProfiles, LineJsAdapter, MISSING_E2EE_KEY_MESSAGE, parseE2EEKeyData, type LineClient, type LineyPollingSession, type TalkSyncCursor } from "./linejs/adapter";
 import { AuthDiagnostics } from "./auth-diagnostics";
 import { attachAuthEvents } from "./auth-events";
 import { authErrorCode, authErrorSummary, isDefinitiveAuthFailure, isTransientAuthFailure, redactLineErrorPayloads } from "./auth-errors";
@@ -3160,14 +3160,17 @@ async function fetchTalkMessagesNormalized(
         // page stayed as an empty "ข้อความใหม่" bubble forever.
         const fallbackText = E2EE_UNDECRYPTABLE_TEXT;
         const missingKeyId = await LineJsAdapter.missingE2EEReceiverKeyId(client!, raw).catch(() => undefined);
-        emit({ type: "event.message.decode_error", source: "talk-history", error: errorInfo(error).message, keyMissing: missingKeyId !== undefined });
+        // Group envelopes name no device key; LINEJS only reveals the gap
+        // while unwrapping the group's shared key.
+        const keyMissing = missingKeyId !== undefined || LineJsAdapter.isMissingE2EEKeyError(error);
+        emit({ type: "event.message.decode_error", source: "talk-history", error: errorInfo(error).message, keyMissing });
         return {
           id: String(raw?.id ?? ""),
           raw: {
             ...raw,
             text: fallbackText,
             lineyE2eeDecodeError: true,
-            ...(missingKeyId !== undefined ? { lineyE2eeKeyMissing: true } : {}),
+            ...(keyMissing ? { lineyE2eeKeyMissing: true } : {}),
           },
           text: fallbackText,
           createdTime: Number(raw?.createdTime ?? 0),
@@ -4476,13 +4479,14 @@ async function handleTalkOperation(next: LineClient, operation: any): Promise<vo
     // explicit placeholder instead of silently turning it into an empty chat.
     const fallbackText = E2EE_UNDECRYPTABLE_TEXT;
     const missingKeyId = await LineJsAdapter.missingE2EEReceiverKeyId(next, encrypted).catch(() => undefined);
+    const keyMissing = missingKeyId !== undefined || LineJsAdapter.isMissingE2EEKeyError(error);
     raw = {
       ...encrypted,
       text: fallbackText,
       lineyE2eeDecodeError: true,
       // Distinguish "this device has no key for this envelope" from other
       // decode failures so the UI can offer the keychain import action.
-      ...(missingKeyId !== undefined ? { lineyE2eeKeyMissing: true } : {}),
+      ...(keyMissing ? { lineyE2eeKeyMissing: true } : {}),
     };
     if (missingKeyId !== undefined) {
       authDiagnostics.record("e2ee.receiver_key_missing", { keyId: missingKeyId, source: "talk" });
@@ -4491,7 +4495,7 @@ async function handleTalkOperation(next: LineClient, operation: any): Promise<vo
       type: "event.message.decode_error",
       source: "talk",
       error: errorInfo(error).message,
-      keyMissing: missingKeyId !== undefined,
+      keyMissing,
     });
     const eventKind = type === "EDIT_MESSAGE" || type === "NOTIFIED_EDIT_MESSAGE" ? "edit" : "message";
     await handleTalkMessage(next, { raw, text: fallbackText }, raw, eventKind);
@@ -7325,7 +7329,13 @@ async function handle(request: any) {
       // cannot decrypt them.
       const e2ee = kind !== "openchat" && LineJsAdapter.isE2EEFileMessage(stored.raw);
       const downloaded = e2ee
-        ? await LineJsAdapter.downloadMediaByE2EE(client, stored.raw)
+        ? await LineJsAdapter.downloadMediaByE2EE(client, stored.raw).catch((error: unknown) => {
+          // Do not leak LINEJS's "reading 'privKey'" TypeError to the bubble.
+          if (LineJsAdapter.isMissingE2EEKeyError(error)) {
+            throw new Error(MISSING_E2EE_KEY_MESSAGE, { cause: error });
+          }
+          throw error;
+        })
         : await LineJsAdapter.downloadMessageData(client, {
           messageId,
           isSquare: kind === "openchat",

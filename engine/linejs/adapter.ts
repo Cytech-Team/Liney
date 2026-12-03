@@ -133,6 +133,7 @@ export const LineJsAdapter = {
   profileMid,
   decryptE2EEMessage,
   missingE2EEReceiverKeyId,
+  isMissingE2EEKeyError,
   updateOwnProfile,
   createPollingSession,
   push,
@@ -920,6 +921,24 @@ export async function missingE2EEReceiverKeyId(client: LineClient, message: unkn
   const stored = await e2ee.getE2EESelfKeyDataByKeyId(keyId);
   return stored && typeof stored === "object" ? undefined : keyId;
 }
+
+/**
+ * LINEJS unwraps a group's shared key with the device key named by the server
+ * (`receiverKeyId`). When another device registered a newer key, this device's
+ * keychain has no such entry and LINEJS fails with a bare
+ * "Cannot read properties of undefined (reading 'privKey')". Recognise that
+ * failure so it is reported as a missing key, not as a corrupt message.
+ */
+export function isMissingE2EEKeyError(error: unknown): boolean {
+  if (!(error instanceof Error)) return false;
+  return error instanceof TypeError
+    ? /reading 'privKey'|reading "privKey"/.test(error.message)
+    : /NoE2EEKey|E2EE Key has not been saved/i.test(`${error.name} ${error.message}`);
+}
+
+/** User-facing explanation for {@link isMissingE2EEKeyError} failures. */
+export const MISSING_E2EE_KEY_MESSAGE =
+  "เครื่องนี้ไม่มีกุญแจเข้ารหัส (E2EE) ของข้อความนี้ — นำเข้า keychain หรือเข้าสู่ระบบด้วย QR ใหม่";
 
 export type LineyPollingOptions = {
   signal?: AbortSignal;
