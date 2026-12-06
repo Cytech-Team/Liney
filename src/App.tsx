@@ -5417,6 +5417,16 @@ function Conversation({
     if (!id) return;
     setPendingReplyJump({ id, attempts: 0, nonce: Date.now() });
   };
+  const notifyReplyJumpMissing = () => {
+    // The quoted message can be gone (unsent) or outside everything LINE
+    // still serves. Silently doing nothing looked like a broken button.
+    setReplyJumpNotice(t("ไม่พบข้อความต้นฉบับ — อาจถูกลบหรืออยู่นอกประวัติที่โหลดไว้"));
+    if (replyJumpNoticeTimerRef.current !== null) window.clearTimeout(replyJumpNoticeTimerRef.current);
+    replyJumpNoticeTimerRef.current = window.setTimeout(() => {
+      setReplyJumpNotice("");
+      replyJumpNoticeTimerRef.current = null;
+    }, 4_000);
+  };
   useEffect(() => {
     if (!pendingReplyJump || !messages?.length || chat.id === "__liney__") return;
     const index = messages.findIndex((item) => item.id === pendingReplyJump.id);
@@ -5444,14 +5454,7 @@ function Conversation({
     }
     if (replyJumpLoadingRef.current) return;
     if (pendingReplyJump.attempts >= 6 || !canLoadOlderHistory) {
-      // The quoted message can be gone (unsent) or outside everything LINE
-      // still serves. Silently doing nothing looked like a broken button.
-      setReplyJumpNotice(t("ไม่พบข้อความต้นฉบับ — อาจถูกลบหรืออยู่นอกประวัติที่โหลดไว้"));
-      if (replyJumpNoticeTimerRef.current !== null) window.clearTimeout(replyJumpNoticeTimerRef.current);
-      replyJumpNoticeTimerRef.current = window.setTimeout(() => {
-        setReplyJumpNotice("");
-        replyJumpNoticeTimerRef.current = null;
-      }, 4_000);
+      notifyReplyJumpMissing();
       setPendingReplyJump(null);
       return;
     }
@@ -5459,12 +5462,20 @@ function Conversation({
     void onLoadOlder(messages[0]!)
       .then((result) => {
         replyJumpLoadingRef.current = false;
-        setPendingReplyJump((current) => current && current.id === pendingReplyJump.id
-          ? (result.added > 0 && result.hasMore ? { ...current, attempts: current.attempts + 1 } : null)
-          : current);
+        if (result.added > 0 && result.hasMore) {
+          setPendingReplyJump((current) => current && current.id === pendingReplyJump.id
+            ? { ...current, attempts: current.attempts + 1 }
+            : current);
+          return;
+        }
+        // Older pages ran out without the target. Without this branch the
+        // jump state was simply cleared and the button looked dead.
+        notifyReplyJumpMissing();
+        setPendingReplyJump(null);
       })
       .catch(() => {
         replyJumpLoadingRef.current = false;
+        notifyReplyJumpMissing();
         setPendingReplyJump(null);
       });
   // eslint-disable-next-line react-hooks/exhaustive-deps
