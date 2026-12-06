@@ -5422,17 +5422,18 @@ function Conversation({
       const targetId = pendingReplyJump.id;
       stopFollowingBottom();
       messageVirtualizer.scrollToIndex(index, { align: "center" });
-      setHighlightedMessageId(null);
-      const frame = requestAnimationFrame(() => {
-        setHighlightedMessageId(targetId);
-        if (replyHighlightTimerRef.current !== null) window.clearTimeout(replyHighlightTimerRef.current);
-        replyHighlightTimerRef.current = window.setTimeout(() => {
-          setHighlightedMessageId((current) => current === targetId ? null : current);
-          replyHighlightTimerRef.current = null;
-        }, 2_600);
-      });
+      // Apply the flash in this commit. Deferring it to requestAnimationFrame
+      // meant the setPendingReplyJump(null) below re-ran this effect and its
+      // cleanup cancelled the frame, so tapping a quote scrolled to the
+      // original but never showed which message it was.
+      setHighlightedMessageId(targetId);
+      if (replyHighlightTimerRef.current !== null) window.clearTimeout(replyHighlightTimerRef.current);
+      replyHighlightTimerRef.current = window.setTimeout(() => {
+        setHighlightedMessageId((current) => current === targetId ? null : current);
+        replyHighlightTimerRef.current = null;
+      }, 2_600);
       setPendingReplyJump(null);
-      return () => cancelAnimationFrame(frame);
+      return;
     }
     if (replyJumpLoadingRef.current) return;
     if (pendingReplyJump.attempts >= 6 || !canLoadOlderHistory) {
