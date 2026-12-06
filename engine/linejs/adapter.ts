@@ -133,6 +133,7 @@ export const LineJsAdapter = {
   profileMid,
   decryptE2EEMessage,
   missingE2EEReceiverKeyId,
+  missingE2EESenderKeyId,
   isMissingE2EEKeyError,
   updateOwnProfile,
   createPollingSession,
@@ -892,34 +893,66 @@ export function decryptE2EEMessage(client: LineClient, encrypted: unknown) {
  * this one; no local private key can open the message until those keys are
  * imported.
  */
-export async function missingE2EEReceiverKeyId(client: LineClient, message: unknown): Promise<number | undefined> {
-  const raw = message && typeof message === "object" && !Array.isArray(message)
-    ? message as Record<string, unknown>
-    : null;
-  if (!raw) return undefined;
-  const base = (client as any).base;
-  const selfMid = String(base?.profile?.mid ?? "").trim();
-  const from = String(raw.from ?? "").trim();
-  const to = String(raw.to ?? "").trim();
-  if (!selfMid || !from || from === selfMid || to !== selfMid) return undefined;
-  const toType = String(raw.toType ?? "").trim().toUpperCase();
-  // Only 1:1 USER envelopes carry this device's self key. Group and room
-  // envelopes use a shared group key and are resolved elsewhere.
-  if (toType !== "USER" && toType !== "0") return undefined;
-  const chunks = Array.isArray(raw.chunks) ? raw.chunks : [];
-  if (chunks.length < 5) return undefined;
-  const keyChunk = chunks[4];
-  const bytes = Buffer.isBuffer(keyChunk)
-    ? keyChunk
-    : keyChunk instanceof Uint8Array
-      ? Buffer.from(keyChunk)
+function e2eeChunkKeyId(chunk: unknown): number | undefined {
+  const bytes = Buffer.isBuffer(chunk)
+    ? chunk
+    : chunk instanceof Uint8Array
+      ? Buffer.from(chunk)
       : undefined;
-  if (!bytes || bytes.length !== 4) return undefined;
-  const keyId = bytes.readUInt32BE(0);
-  const e2ee = base?.e2ee;
+  return bytes && bytes.length === 4 ? bytes.readUInt32BE(0) : undefined;
+}
+
+async function missingSelfKeyId(client: LineClient, keyId: number | undefined): Promise<number | undefined> {
+  if (keyId === undefined) return undefined;
+  const e2ee = (client as any).base?.e2ee;
   if (typeof e2ee?.getE2EESelfKeyDataByKeyId !== "function") return undefined;
   const stored = await e2ee.getE2EESelfKeyDataByKeyId(keyId);
   return stored && typeof stored === "object" ? undefined : keyId;
+}
+
+function directMessageEnvelope(client: LineClient, message: unknown): { raw: Record<string, unknown>; selfMid: string } | null {
+  const raw = message && typeof message === "object" && !Array.isArray(message)
+    ? message as Record<string, unknown>
+    : null;
+  if (!raw) return null;
+  const toType = String(raw.toType ?? "").trim().toUpperCase();
+  // Only 1:1 USER envelopes carry a device key. Group and room envelopes use
+  // a shared group key and are resolved elsewhere.
+  if (toType !== "USER" && toType !== "0") return null;
+  const base = (client as any).base;
+  const selfMid = String(base?.profile?.mid ?? "").trim();
+  return selfMid ? { raw, selfMid } : null;
+}
+
+/** Key ID this device must hold to open an incoming direct message. */
+export async function missingE2EEReceiverKeyId(client: LineClient, message: unknown): Promise<number | undefined> {
+  const envelope = directMessageEnvelope(client, message);
+  if (!envelope) return undefined;
+  const { raw, selfMid } = envelope;
+  const from = String(raw.from ?? "").trim();
+  const to = String(raw.to ?? "").trim();
+  if (!from || from === selfMid || to !== selfMid) return undefined;
+  const chunks = Array.isArray(raw.chunks) ? raw.chunks : [];
+  if (chunks.length < 5) return undefined;
+  return missingSelfKeyId(client, e2eeChunkKeyId(chunks[4]));
+}
+
+/**
+ * Sender key ID of an own message written by another one of this account's
+ * devices (normally the phone). LINEJS silently falls back to this device's
+ * active key when the ID is absent from the keychain, so the GCM failure looks
+ * like a corrupt message. The private key only arrives with a QR keychain
+ * import, and no local retry can recover it.
+ */
+export async function missingE2EESenderKeyId(client: LineClient, message: unknown): Promise<number | undefined> {
+  const envelope = directMessageEnvelope(client, message);
+  if (!envelope) return undefined;
+  const { raw, selfMid } = envelope;
+  const from = String(raw.from ?? "").trim();
+  if (!from || from !== selfMid) return undefined;
+  const chunks = Array.isArray(raw.chunks) ? raw.chunks : [];
+  if (chunks.length < 5) return undefined;
+  return missingSelfKeyId(client, e2eeChunkKeyId(chunks[3]));
 }
 
 /**
@@ -939,6 +972,24 @@ export function isMissingE2EEKeyError(error: unknown): boolean {
 /** User-facing explanation for {@link isMissingE2EEKeyError} failures. */
 export const MISSING_E2EE_KEY_MESSAGE =
   "เครื่องนี้ไม่มีกุญแจเข้ารหัส (E2EE) ของข้อความนี้ — นำเข้า keychain หรือเข้าสู่ระบบด้วย QR ใหม่";
+
+/**
+ * LINE only accepts an E2EE sender key that belongs to the account keychain
+ * shared with the phone. Registering a fresh key pair on the desktop makes the
+ * message readable by its recipient but never by the user's own phone, and it
+ * does not bring the phone's newer private keys here. The QR keychain import is
+ * the only exchange that updates both sides, so a rejected sender key must
+ * require that import instead of silently rotating to a key the phone lacks.
+ */
+export const E2EE_KEYCHAIN_REFRESH_MESSAGE =
+  "ต้องซิงก์คีย์ E2EE กับมือถือก่อนส่ง — กด “รับคีย์ E2EE จากมือถือ” แล้วสแกน QR ด้วย LINE บัญชีเดียวกัน";
+
+/** The active sender key is stale; only a phone-mediated keychain import repairs it. */
+export function e2eeKeychainRefreshRequired(cause?: unknown): Error {
+  const error = new Error(E2EE_KEYCHAIN_REFRESH_MESSAGE, cause === undefined ? undefined : { cause });
+  error.name = "E2EEKeychainRefreshRequired";
+  return error;
+}
 
 export type LineyPollingOptions = {
   signal?: AbortSignal;
@@ -1258,61 +1309,6 @@ export function resetTalkSyncCursor(client: LineClient): void {
   restoreTalkSyncCursor(client, EMPTY_TALK_SYNC_CURSOR);
 }
 
-const e2eeSenderKeyUpdates = new WeakMap<object, Promise<void>>();
-
-async function updateE2EESenderKey(client: LineClient): Promise<void> {
-  const key = client as object;
-  const pending = e2eeSenderKeyUpdates.get(key);
-  if (pending) return pending;
-
-  const update = (async () => {
-    const base = (client as any).base;
-    const e2ee = base.e2ee;
-    const selfMid = base.profile?.mid;
-    if (typeof selfMid !== "string" || !selfMid) {
-      throw new Error("LINE requires an E2EE sender-key update, but the active account profile is unavailable");
-    }
-    if (typeof e2ee?.registerE2EEKeyPair !== "function") {
-      throw new Error("LINE requires an E2EE sender-key update, but key registration is unavailable");
-    }
-    const registered = await e2ee.registerE2EEKeyPair();
-    if (!registered) {
-      throw new Error("LINE requires an E2EE sender-key update, but key registration failed");
-    }
-    const keyData = {
-      keyId: registered.keyId,
-      privKey: Buffer.from(registered.privKey).toString("base64"),
-      pubKey: Buffer.from(registered.pubKey).toString("base64"),
-      e2eeVersion: registered.e2eeVersion,
-    };
-    if (typeof e2ee.saveE2EESelfKeyData !== "function" || typeof e2ee.getE2EESelfKeyData !== "function") {
-      throw new Error("LINE registered an E2EE key, but the active sender-key store is unavailable");
-    }
-    await e2ee.saveE2EESelfKeyData(keyData);
-    const activeKey = await e2ee.getE2EESelfKeyData(selfMid);
-    if (
-      String(activeKey?.keyId ?? "") !== String(registered.keyId)
-      || activeKey?.privKey !== keyData.privKey
-      || activeKey?.pubKey !== keyData.pubKey
-    ) {
-      throw new Error("LINE registered an E2EE key, but the active session still selects a stale sender key");
-    }
-    if (typeof e2ee.verifyStoredKeyAgainstServer === "function") {
-      const verified = await e2ee.verifyStoredKeyAgainstServer(registered.keyId, registered.privKey);
-      if (verified === false) {
-        throw new Error("LINE registered an E2EE sender key that does not match the server's public key");
-      }
-    }
-  })();
-  e2eeSenderKeyUpdates.set(key, update);
-  try {
-    await update;
-  } catch (error) {
-    if (e2eeSenderKeyUpdates.get(key) === update) e2eeSenderKeyUpdates.delete(key);
-    throw error;
-  }
-}
-
 function codeFromTalkErrorMessage(message: string): string {
   const marker = message.indexOf('"code"');
   if (marker < 0) return "";
@@ -1350,30 +1346,17 @@ function isTalkSenderKeyError(error: unknown): boolean {
 export async function sendTalkMessage(
   client: LineClient,
   params: Record<string, unknown>,
-  rebuildAfterSenderKeyUpdate?: () => Promise<Record<string, unknown>>,
 ) {
   const talk = (client as any).base.talk;
   try {
     return await talk.sendMessage(params);
   } catch (error) {
+    // Never register a fresh sender key here. LINE would accept the message,
+    // but the phone's keychain would never learn that private key, so the
+    // user's own phone could not read anything sent from this device. Only the
+    // QR keychain import updates both keychains; make the user run it.
     if (!isTalkSenderKeyError(error) || params.e2ee === false) throw error;
-    await updateE2EESenderKey(client);
-    // The sender-key ID is embedded in E2EE chunks. Media retries must rebuild
-    // those chunks after key rotation, while text lets LINEJS encrypt the text.
-    try {
-      const retryParams = rebuildAfterSenderKeyUpdate
-        ? await rebuildAfterSenderKeyUpdate()
-        : { ...params, e2ee: true };
-      return await talk.sendMessage(retryParams);
-    } catch (retryError) {
-      if (isTalkSenderKeyError(retryError)) {
-        throw new Error(
-          "LINE still rejects the verified E2EE sender key. Reconnect this LINE account to refresh its encrypted session.",
-          { cause: retryError },
-        );
-      }
-      throw retryError;
-    }
+    throw e2eeKeychainRefreshRequired(error);
   }
 }
 export function uploadObjTalk(client: LineClient, ...args: any[]) {
@@ -1579,12 +1562,11 @@ export async function sendTalkMediaE2EE(
       return await send();
     } catch (error) {
       if (!isTalkSenderKeyError(error)) throw error;
-      await updateE2EESenderKey(client);
-      return await send();
+      throw e2eeKeychainRefreshRequired(error);
     }
   }
 
-  return sendTalkMessage(client, await buildEncryptedMessage(), buildEncryptedMessage);
+  return sendTalkMessage(client, await buildEncryptedMessage());
 }
 
 export type ForwardSendRelation = {
@@ -1644,18 +1626,7 @@ export async function sendTalkForward(client: LineClient, options: TalkForwardOp
     return await send();
   } catch (error) {
     if (!options.e2ee || !isTalkSenderKeyError(error)) throw error;
-    await updateE2EESenderKey(client);
-    try {
-      return await send();
-    } catch (retryError) {
-      if (isTalkSenderKeyError(retryError)) {
-        throw new Error(
-          "LINE still rejects the verified E2EE sender key. Reconnect this LINE account to refresh its encrypted session.",
-          { cause: retryError },
-        );
-      }
-      throw retryError;
-    }
+    throw e2eeKeychainRefreshRequired(error);
   }
 }
 

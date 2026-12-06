@@ -3143,11 +3143,15 @@ function MainApp() {
         if (pending.length) recentSentRef.current.set(sentKey, pending);
         else recentSentRef.current.delete(sentKey);
       }
+      const sendError = formatSendError(error instanceof Error ? error.message : String(error));
       setMessageMap((current) => ({
         ...current,
-        [chatId]: (current[chatId] ?? []).map((item) => item.id === id ? { ...item, status: uncertain ? "unknown" : "error" } : item),
+        [chatId]: (current[chatId] ?? []).map((item) => item.id === id
+          ? { ...item, status: uncertain ? "unknown" : "error", sendError }
+          : item),
       }));
-      setAuthError(error instanceof Error ? error.message : String(error));
+      if (error instanceof EngineRequestError && error.code === "E2EE_KEYCHAIN_STALE") beginKeyImport();
+      setAuthError(sendError);
     }
   }
 
@@ -3292,6 +3296,7 @@ function MainApp() {
           ? { ...item, status: uncertain ? "unknown" : "error", sendError }
           : item),
       }));
+      if (error instanceof EngineRequestError && error.code === "E2EE_KEYCHAIN_STALE") beginKeyImport();
       setAuthError(sendError);
     }
   }
@@ -3459,6 +3464,7 @@ function MainApp() {
           ? { ...item, status: uncertain ? "unknown" : "error", sendError }
           : item),
       }));
+      if (error instanceof EngineRequestError && error.code === "E2EE_KEYCHAIN_STALE") beginKeyImport();
       setAuthError(sendError);
     }
   }
@@ -7765,11 +7771,12 @@ function probeMediaDuration(file: File): Promise<number> {
 function formatSendError(value: unknown): string {
   const raw = String(value ?? "").trim();
   const normalized = raw.toLowerCase();
-  if (normalized.includes("still rejects") || normalized.includes("reconnect this line account")) {
-    return "LINE ยังปฏิเสธคีย์เข้ารหัสหลังต่ออายุแล้ว ต้องเชื่อมบัญชี LINE ใหม่ด้วย QR";
-  }
-  if (raw.includes("E2EE_UPDATE_SENDER_KEY") || normalized.includes("invalid sender key")) {
-    return "LINE ปฏิเสธคีย์เข้ารหัสเดิม กดลองใหม่เพื่อให้ Liney ต่ออายุคีย์ก่อนส่ง";
+  if (
+    raw.includes("E2EE_UPDATE_SENDER_KEY")
+    || normalized.includes("invalid sender key")
+    || raw.includes("ต้องซิงก์คีย์ E2EE")
+  ) {
+    return "ต้องซิงก์คีย์ E2EE กับมือถือก่อนส่ง — กด “รับคีย์ E2EE จากมือถือ” แล้วสแกน QR ด้วย LINE บัญชีเดียวกัน";
   }
   return raw.length > 180 ? raw.slice(0, 177) + "…" : raw;
 }

@@ -1,4 +1,4 @@
-import { bindClientStorage, createTemporaryQrStorage, getTargetProfiles, LineJsAdapter, MISSING_E2EE_KEY_MESSAGE, parseE2EEKeyData, type LineClient, type LineyPollingSession, type TalkSyncCursor } from "./linejs/adapter";
+import { bindClientStorage, createTemporaryQrStorage, E2EE_KEYCHAIN_REFRESH_MESSAGE, getTargetProfiles, LineJsAdapter, MISSING_E2EE_KEY_MESSAGE, parseE2EEKeyData, type LineClient, type LineyPollingSession, type TalkSyncCursor } from "./linejs/adapter";
 import { AuthDiagnostics } from "./auth-diagnostics";
 import { attachAuthEvents } from "./auth-events";
 import { authErrorCode, authErrorSummary, isDefinitiveAuthFailure, isTransientAuthFailure, redactLineErrorPayloads } from "./auth-errors";
@@ -599,17 +599,17 @@ function errorInfo(error: unknown): { code: string; message: string; retryable: 
     codeValue === "E2EE_UPDATE_SENDER_KEY"
     || codeValue === "83"
     || message.includes("E2EE_UPDATE_SENDER_KEY")
-    || normalizedMessage.includes("invalid sender key")
-    || normalizedMessage.includes("verified e2ee sender key");
+    || message.includes(E2EE_KEYCHAIN_REFRESH_MESSAGE)
+    || (error instanceof Error && error.name === "E2EEKeychainRefreshRequired")
+    || normalizedMessage.includes("invalid sender key");
   if (isSenderKeyFailure) {
-    const requiresReconnect = normalizedMessage.includes("still rejects")
-      || normalizedMessage.includes("reconnect this line account");
+    // Renaming the key locally only moves the failure to the user's phone:
+    // recipients decrypt with the receiver key, but the phone needs this
+    // device's private key, which only the QR keychain exchange shares.
     return {
-      code: "E2EE_SENDER_KEY_INVALID",
-      message: requiresReconnect
-        ? "LINE ยังปฏิเสธคีย์เข้ารหัสหลังต่ออายุแล้ว ต้องเชื่อมบัญชี LINE ใหม่ด้วย QR ก่อนส่งอีกครั้ง"
-        : "LINE ปฏิเสธคีย์เข้ารหัสเดิม กด “ลองใหม่” เพื่อให้ Liney ต่ออายุคีย์ก่อนส่งอีกครั้ง",
-      retryable: !requiresReconnect,
+      code: "E2EE_KEYCHAIN_STALE",
+      message: E2EE_KEYCHAIN_REFRESH_MESSAGE,
+      retryable: false,
     };
   }
   const code = /not authenticated/i.test(message)
@@ -3159,7 +3159,12 @@ async function fetchTalkMessagesNormalized(
         // these after the keychain changes. Without the flag an old history
         // page stayed as an empty "ข้อความใหม่" bubble forever.
         const fallbackText = E2EE_UNDECRYPTABLE_TEXT;
-        const missingKeyId = await LineJsAdapter.missingE2EEReceiverKeyId(client!, raw).catch(() => undefined);
+        const missingReceiverKeyId = await LineJsAdapter.missingE2EEReceiverKeyId(client!, raw).catch(() => undefined);
+        // Own messages written on another device (the phone) need that
+        // device's private key; this device only gets it from a QR keychain
+        // import. Without this check the failure looked like a corrupt message.
+        const missingKeyId = missingReceiverKeyId
+          ?? await LineJsAdapter.missingE2EESenderKeyId(client!, raw).catch(() => undefined);
         // Group envelopes name no device key; LINEJS only reveals the gap
         // while unwrapping the group's shared key.
         const keyMissing = missingKeyId !== undefined || LineJsAdapter.isMissingE2EEKeyError(error);
@@ -4478,7 +4483,9 @@ async function handleTalkOperation(next: LineClient, operation: any): Promise<vo
     // event consumer. Keep the envelope for later recovery, but surface an
     // explicit placeholder instead of silently turning it into an empty chat.
     const fallbackText = E2EE_UNDECRYPTABLE_TEXT;
-    const missingKeyId = await LineJsAdapter.missingE2EEReceiverKeyId(next, encrypted).catch(() => undefined);
+    const missingReceiverKeyId = await LineJsAdapter.missingE2EEReceiverKeyId(next, encrypted).catch(() => undefined);
+    const missingKeyId = missingReceiverKeyId
+      ?? await LineJsAdapter.missingE2EESenderKeyId(next, encrypted).catch(() => undefined);
     const keyMissing = missingKeyId !== undefined || LineJsAdapter.isMissingE2EEKeyError(error);
     raw = {
       ...encrypted,

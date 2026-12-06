@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { createPrivateKey, createPublicKey } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { BaseClient } from "@evex/linejs/base";
-import { LineJsAdapter, createPollingSession, fetchMessageAsset, getChatMetadataBatch, getTalkMessageReadRanges, getTargetProfiles, isE2EEFileMessage, isMissingE2EEKeyError, LINEJS_VERSION, lineyQrLoginInit, lineyTransportOptions, missingE2EEReceiverKeyId, updateOwnProfile, markTalkMessageRead, normalizeTalkMessageReadRanges, parseE2EEKeyData, replyTargetMessageId, sendSquareForward, sendTalkForward, sendTalkMessage, sendTalkMediaE2EE, talkMessageEditState } from "./adapter";
+import { LineJsAdapter, createPollingSession, E2EE_KEYCHAIN_REFRESH_MESSAGE, fetchMessageAsset, getChatMetadataBatch, getTalkMessageReadRanges, getTargetProfiles, isE2EEFileMessage, isMissingE2EEKeyError, LINEJS_VERSION, lineyQrLoginInit, lineyTransportOptions, missingE2EEReceiverKeyId, missingE2EESenderKeyId, updateOwnProfile, markTalkMessageRead, normalizeTalkMessageReadRanges, parseE2EEKeyData, replyTargetMessageId, sendSquareForward, sendTalkForward, sendTalkMessage, sendTalkMediaE2EE, talkMessageEditState } from "./adapter";
 
 function publicKeyFromX25519PrivateKey(privateKey: Buffer): Buffer {
   const pkcs8Prefix = Buffer.from("302e020100300506032b656e04220420", "hex");
@@ -153,6 +153,23 @@ describe("LineJsAdapter E2EE receiver key lookup", () => {
     await expect(missingE2EEReceiverKeyId(client, e2eeMessage(6136058, { toType: "GROUP" }))).resolves.toBeUndefined();
     await expect(missingE2EEReceiverKeyId(client, e2eeMessage(6136058, { chunks: [Buffer.alloc(16), Buffer.alloc(48)] }))).resolves.toBeUndefined();
     await expect(missingE2EEReceiverKeyId(client, {})).resolves.toBeUndefined();
+  });
+
+  test("names the phone's sender key missing on an own message from another device", async () => {
+    const keyIdBytes = (keyId: number) => {
+      const bytes = Buffer.alloc(4);
+      bytes.writeUInt32BE(keyId);
+      return bytes;
+    };
+    const own = e2eeMessage(5628153, {
+      from: selfMid,
+      to: "u-friend",
+      chunks: [Buffer.alloc(16), Buffer.alloc(48), Buffer.alloc(12), keyIdBytes(6144923), keyIdBytes(5628153)],
+    });
+    await expect(missingE2EESenderKeyId(clientWithKeys(6143971), own)).resolves.toBe(6144923);
+    await expect(missingE2EESenderKeyId(clientWithKeys(6144923), own)).resolves.toBeUndefined();
+    // Incoming messages belong to the receiver-key check, not this one.
+    await expect(missingE2EESenderKeyId(clientWithKeys(), e2eeMessage(6136058))).resolves.toBeUndefined();
   });
 });
 
@@ -723,68 +740,17 @@ describe("LineJsAdapter E2EE Talk media", () => {
 });
 
 describe("LineJsAdapter E2EE text sender-key recovery", () => {
-  test("persists, selects, and verifies the refreshed key before retrying encrypted text", async () => {
-    let activeKey: Record<string, unknown> = { keyId: 4, privKey: "old-private", pubKey: "old-public" };
+  test("never rotates a rejected sender key locally; the phone keychain must be imported", async () => {
     let registerCalls = 0;
-    let verifyCalls = 0;
-    const calls: Array<Record<string, unknown>> = [];
-    const registered = {
-      keyId: 5,
-      privKey: Buffer.alloc(32, 5),
-      pubKey: Buffer.alloc(32, 6),
-      e2eeVersion: 1,
-    };
-    const client = {
-      base: {
-        profile: { mid: "u-self" },
-        e2ee: {
-          registerE2EEKeyPair: async () => { registerCalls += 1; return registered; },
-          saveE2EESelfKeyData: async (value: Record<string, unknown>) => { activeKey = value; },
-          getE2EESelfKeyData: async () => activeKey,
-          verifyStoredKeyAgainstServer: async () => { verifyCalls += 1; return true; },
-        },
-        talk: {
-          sendMessage: async (value: Record<string, unknown>) => {
-            calls.push(value);
-            if (calls.length === 1) {
-              throw Object.assign(new Error("send rejected"), { data: { code: "E2EE_UPDATE_SENDER_KEY" } });
-            }
-            return { id: "server-message-1" };
-          },
-        },
-      },
-    } as any;
-
-    await expect(sendTalkMessage(client, { to: "u-peer", text: "hello" })).resolves.toEqual({ id: "server-message-1" });
-
-    expect(registerCalls).toBe(1);
-    expect(verifyCalls).toBe(1);
-    expect(activeKey).toMatchObject({
-      keyId: 5,
-      privKey: registered.privKey.toString("base64"),
-      pubKey: registered.pubKey.toString("base64"),
-    });
-    expect(calls).toHaveLength(2);
-    expect(calls[1]).toMatchObject({ to: "u-peer", text: "hello", e2ee: true });
-  });
-
-  test("does not retry when LINE reports the registered sender key does not match", async () => {
     let sendCalls = 0;
-    const registered = {
-      keyId: 5,
-      privKey: Buffer.alloc(32, 5),
-      pubKey: Buffer.alloc(32, 6),
-      e2eeVersion: 1,
-    };
-    let activeKey: Record<string, unknown> = {};
     const client = {
       base: {
         profile: { mid: "u-self" },
         e2ee: {
-          registerE2EEKeyPair: async () => registered,
-          saveE2EESelfKeyData: async (value: Record<string, unknown>) => { activeKey = value; },
-          getE2EESelfKeyData: async () => activeKey,
-          verifyStoredKeyAgainstServer: async () => false,
+          registerE2EEKeyPair: async () => {
+            registerCalls += 1;
+            return { keyId: 5, privKey: Buffer.alloc(32, 5), pubKey: Buffer.alloc(32, 6), e2eeVersion: 1 };
+          },
         },
         talk: {
           sendMessage: async () => {
@@ -796,9 +762,27 @@ describe("LineJsAdapter E2EE text sender-key recovery", () => {
     } as any;
 
     await expect(sendTalkMessage(client, { to: "u-peer", text: "hello" }))
-      .rejects.toThrow("does not match the server's public key");
+      .rejects.toThrow(E2EE_KEYCHAIN_REFRESH_MESSAGE);
 
+    // A local key the phone never sees would make the sent message unreadable
+    // on the user's own phone. Nothing may be registered or retried.
+    expect(registerCalls).toBe(0);
     expect(sendCalls).toBe(1);
+  });
+
+  test("leaves non-E2EE metadata failures untouched", async () => {
+    const client = {
+      base: {
+        profile: { mid: "u-self" },
+        talk: {
+          sendMessage: async () => {
+            throw Object.assign(new Error("send rejected"), { data: { code: "E2EE_UPDATE_SENDER_KEY" } });
+          },
+        },
+      },
+    } as any;
+
+    await expect(sendTalkMessage(client, { to: "u-peer", e2ee: false })).rejects.toThrow("send rejected");
   });
 });
 
