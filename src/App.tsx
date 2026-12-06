@@ -5409,8 +5409,10 @@ function Conversation({
   // Clicking a quoted reply jumps to the original message. If it is older than
   // the loaded window, page backwards a bounded number of times to find it.
   const [pendingReplyJump, setPendingReplyJump] = useState<{ id: string; attempts: number; nonce: number } | null>(null);
+  const [replyJumpNotice, setReplyJumpNotice] = useState("");
   const replyJumpLoadingRef = useRef(false);
   const replyHighlightTimerRef = useRef<number | null>(null);
+  const replyJumpNoticeTimerRef = useRef<number | null>(null);
   const requestReplyJump = (id: string | undefined) => {
     if (!id) return;
     setPendingReplyJump({ id, attempts: 0, nonce: Date.now() });
@@ -5421,6 +5423,11 @@ function Conversation({
     if (index >= 0) {
       const targetId = pendingReplyJump.id;
       stopFollowingBottom();
+      setReplyJumpNotice("");
+      if (replyJumpNoticeTimerRef.current !== null) {
+        window.clearTimeout(replyJumpNoticeTimerRef.current);
+        replyJumpNoticeTimerRef.current = null;
+      }
       messageVirtualizer.scrollToIndex(index, { align: "center" });
       // Apply the flash in this commit. Deferring it to requestAnimationFrame
       // meant the setPendingReplyJump(null) below re-ran this effect and its
@@ -5437,6 +5444,14 @@ function Conversation({
     }
     if (replyJumpLoadingRef.current) return;
     if (pendingReplyJump.attempts >= 6 || !canLoadOlderHistory) {
+      // The quoted message can be gone (unsent) or outside everything LINE
+      // still serves. Silently doing nothing looked like a broken button.
+      setReplyJumpNotice(t("ไม่พบข้อความต้นฉบับ — อาจถูกลบหรืออยู่นอกประวัติที่โหลดไว้"));
+      if (replyJumpNoticeTimerRef.current !== null) window.clearTimeout(replyJumpNoticeTimerRef.current);
+      replyJumpNoticeTimerRef.current = window.setTimeout(() => {
+        setReplyJumpNotice("");
+        replyJumpNoticeTimerRef.current = null;
+      }, 4_000);
       setPendingReplyJump(null);
       return;
     }
@@ -6243,6 +6258,7 @@ function Conversation({
           </motion.button>
         ) : null}
       </AnimatePresence>
+      {replyJumpNotice ? <div className="reply-jump-toast" role="status">{replyJumpNotice}</div> : null}
       {activeMenuMessage && typeof document !== "undefined" ? createPortal(
         <div
           ref={messageMenuRef}

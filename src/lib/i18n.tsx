@@ -903,6 +903,7 @@ const ENGLISH_TRANSLATIONS: Record<string, string> = {
   "เปิดแจ้งเตือน": "Unmute",
   "ปิดแจ้งเตือนอยู่": "Muted",
   "ไปยังข้อความต้นฉบับ": "Jump to original message",
+  "ไม่พบข้อความต้นฉบับ — อาจถูกลบหรืออยู่นอกประวัติที่โหลดไว้": "Original message not found — it may have been unsent or is outside the loaded history.",
   "LINE Emoji พื้นฐาน": "Basic LINE Emoji",
   "ใช้ได้ทุกบัญชี": "Available to every account",
   "แทรก emoji": "Insert emoji",
@@ -1808,6 +1809,7 @@ const ZH_TW_TRANSLATIONS: Record<string, string> = {
   "เปิดแจ้งเตือน": "取消靜音",
   "ปิดแจ้งเตือนอยู่": "已靜音",
   "ไปยังข้อความต้นฉบับ": "跳至原始訊息",
+  "ไม่พบข้อความต้นฉบับ — อาจถูกลบหรืออยู่นอกประวัติที่โหลดไว้": "找不到原始訊息 — 可能已被收回，或不在已載入的歷史紀錄中。",
 };
 
 const LanguageContext = createContext<AppLanguage>("th");
