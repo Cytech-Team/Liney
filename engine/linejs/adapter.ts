@@ -1046,7 +1046,10 @@ export async function activateNewestRegisteredSelfKey(client: LineClient): Promi
     .sort((left: any, right: any) => right.keyId - left.keyId);
 
   for (const candidate of candidates) {
-    if (candidate.keyId === currentKeyId) continue;
+    // Only move forward. LINE asks for an update because a newer generation
+    // exists; falling back to an older key cannot satisfy that and would make
+    // the message unreadable for recipients that no longer cache it.
+    if (Number.isFinite(currentKeyId) && candidate.keyId <= currentKeyId) continue;
     const stored = await e2ee.getE2EESelfKeyDataByKeyId(candidate.keyId).catch(() => undefined);
     if (!stored || typeof stored !== "object") continue;
     const privateKey = Buffer.from(String((stored as any).privKey ?? ""), "base64");
