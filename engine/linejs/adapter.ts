@@ -231,6 +231,24 @@ export async function loginWithBrandedQR(
       original(authSessionId, nonce, rawModelName || modelName, rawSystemName || systemName, autoLoginIsRequired);
   }
 
+  // LINE's QR response carries the key the phone chose for this device, but
+  // LINEJS only stores the generations and leaves the existing alias alone.
+  // On a keychain import the alias is the old key, so sends keep using a
+  // generation the server no longer accepts while the correct private key sits
+  // unused in storage. Capture the phone's choice before verifyLoginKey()
+  // clears it; the alias can only be written after ready() fills profile.mid.
+  let phoneSelectedKeyId: string | number | undefined;
+  for (const method of ["requestSQR", "requestSQR2"] as const) {
+    if (typeof (loginProcess as any)?.[method] !== "function") continue;
+    const original = (loginProcess as any)[method].bind(loginProcess);
+    (loginProcess as any)[method] = async (...args: unknown[]) => {
+      const token = await original(...args);
+      const chosen = (base as any).e2ee?.loginKey;
+      if (chosen && chosen.keyId !== undefined && chosen.privKey) phoneSelectedKeyId = chosen.keyId;
+      return token;
+    };
+  }
+
   base.on("qrcall", opts.onReceiveQRUrl);
   base.on("pincall", opts.onPincodeRequest);
   await loginProcess.withQrCode({});
@@ -242,6 +260,13 @@ export async function loginWithBrandedQR(
     baseDelayMs: 400,
     shouldRetry: isTransientAuthFailure,
   });
+  if (phoneSelectedKeyId !== undefined) {
+    const e2ee = (base as any).e2ee;
+    const stored = await e2ee?.getE2EESelfKeyDataByKeyId?.(phoneSelectedKeyId).catch(() => undefined);
+    if (stored && typeof stored === "object" && stored.privKey && stored.pubKey) {
+      await e2ee.saveE2EESelfKeyData?.(stored);
+    }
+  }
   return new LineJsRuntimeClient(base as any) as Client;
 }
 
@@ -991,6 +1016,57 @@ export function e2eeKeychainRefreshRequired(cause?: unknown): Error {
   return error;
 }
 
+/**
+ * LINE accepts only the newest key registered for the account as a sender key.
+ * The keychain can hold that key (the phone shared it during QR login) while
+ * the local alias still points at an older generation, and then every send is
+ * refused with E2EE_UPDATE_SENDER_KEY even though the private key is present.
+ * Switch to the newest registered key that this device can actually verify,
+ * without registering anything: the phone already has every key here, so both
+ * the recipients and the user's phone can still read the message.
+ */
+export async function activateNewestRegisteredSelfKey(client: LineClient): Promise<boolean> {
+  const base = (client as any).base;
+  const e2ee = base?.e2ee;
+  const selfMid = String(base?.profile?.mid ?? "").trim();
+  if (!selfMid || typeof e2ee?.getE2EESelfKeyData !== "function") return false;
+  if (typeof e2ee?.getE2EESelfKeyDataByKeyId !== "function" || typeof e2ee?.saveE2EESelfKeyData !== "function") return false;
+  if (typeof base?.talk?.getE2EEPublicKeys !== "function") return false;
+
+  const current = await e2ee.getE2EESelfKeyData(selfMid).catch(() => undefined);
+  const currentKeyId = Number(current?.keyId);
+  const registered = await base.talk.getE2EEPublicKeys().catch(() => undefined);
+  if (!Array.isArray(registered)) return false;
+  const candidates = registered
+    .map((entry: any) => ({
+      keyId: Number(entry?.keyId ?? entry?.[2]),
+      keyData: entry?.keyData ?? entry?.[4],
+    }))
+    .filter((entry: any) => Number.isFinite(entry.keyId) && entry.keyId > 0)
+    .sort((left: any, right: any) => right.keyId - left.keyId);
+
+  for (const candidate of candidates) {
+    if (candidate.keyId === currentKeyId) continue;
+    const stored = await e2ee.getE2EESelfKeyDataByKeyId(candidate.keyId).catch(() => undefined);
+    if (!stored || typeof stored !== "object") continue;
+    const privateKey = Buffer.from(String((stored as any).privKey ?? ""), "base64");
+    const publicKey = Buffer.from(String((stored as any).pubKey ?? ""), "base64");
+    if (privateKey.length !== 32 || publicKey.length !== 32) continue;
+    if (typeof e2ee.verifyE2EEKeyPair === "function" && !e2ee.verifyE2EEKeyPair(privateKey, publicKey)) continue;
+    if (typeof e2ee.verifyStoredKeyAgainstServer !== "function") continue;
+    const verified = await e2ee.verifyStoredKeyAgainstServer(candidate.keyId, privateKey).catch(() => undefined);
+    if (verified !== true) continue;
+    await e2ee.saveE2EESelfKeyData({
+      keyId: candidate.keyId,
+      privKey: (stored as any).privKey,
+      pubKey: (stored as any).pubKey,
+      e2eeVersion: (stored as any).e2eeVersion,
+    });
+    return true;
+  }
+  return false;
+}
+
 export type LineyPollingOptions = {
   signal?: AbortSignal;
   onError?: (error: unknown) => void;
@@ -1346,16 +1422,28 @@ function isTalkSenderKeyError(error: unknown): boolean {
 export async function sendTalkMessage(
   client: LineClient,
   params: Record<string, unknown>,
+  rebuildAfterSenderKeyUpdate?: () => Promise<Record<string, unknown>>,
 ) {
   const talk = (client as any).base.talk;
   try {
     return await talk.sendMessage(params);
   } catch (error) {
+    if (!isTalkSenderKeyError(error) || params.e2ee === false) throw error;
     // Never register a fresh sender key here. LINE would accept the message,
     // but the phone's keychain would never learn that private key, so the
-    // user's own phone could not read anything sent from this device. Only the
-    // QR keychain import updates both keychains; make the user run it.
-    if (!isTalkSenderKeyError(error) || params.e2ee === false) throw error;
+    // user's own phone could not read anything sent from this device. If the
+    // keychain already holds the newest registered key (normal after a QR
+    // import), switch to it and retry; otherwise require a fresh import.
+    if (await activateNewestRegisteredSelfKey(client)) {
+      try {
+        const retryParams = rebuildAfterSenderKeyUpdate
+          ? await rebuildAfterSenderKeyUpdate()
+          : { ...params, e2ee: true };
+        return await talk.sendMessage(retryParams);
+      } catch (retryError) {
+        if (!isTalkSenderKeyError(retryError)) throw retryError;
+      }
+    }
     throw e2eeKeychainRefreshRequired(error);
   }
 }
@@ -1562,11 +1650,18 @@ export async function sendTalkMediaE2EE(
       return await send();
     } catch (error) {
       if (!isTalkSenderKeyError(error)) throw error;
+      if (await activateNewestRegisteredSelfKey(client)) {
+        try {
+          return await send();
+        } catch (retryError) {
+          if (!isTalkSenderKeyError(retryError)) throw retryError;
+        }
+      }
       throw e2eeKeychainRefreshRequired(error);
     }
   }
 
-  return sendTalkMessage(client, await buildEncryptedMessage());
+  return sendTalkMessage(client, await buildEncryptedMessage(), buildEncryptedMessage);
 }
 
 export type ForwardSendRelation = {
@@ -1626,6 +1721,13 @@ export async function sendTalkForward(client: LineClient, options: TalkForwardOp
     return await send();
   } catch (error) {
     if (!options.e2ee || !isTalkSenderKeyError(error)) throw error;
+    if (await activateNewestRegisteredSelfKey(client)) {
+      try {
+        return await send();
+      } catch (retryError) {
+        if (!isTalkSenderKeyError(retryError)) throw retryError;
+      }
+    }
     throw e2eeKeychainRefreshRequired(error);
   }
 }

@@ -770,6 +770,43 @@ describe("LineJsAdapter E2EE text sender-key recovery", () => {
     expect(sendCalls).toBe(1);
   });
 
+  test("switches to the newest registered key from the keychain and retries", async () => {
+    let activeKey: Record<string, unknown> = { keyId: 5, privKey: Buffer.alloc(32, 5).toString("base64"), pubKey: Buffer.alloc(32, 6).toString("base64") };
+    const newerKey = { keyId: 6144923, privKey: Buffer.alloc(32, 7).toString("base64"), pubKey: Buffer.alloc(32, 8).toString("base64"), e2eeVersion: 1 };
+    let saved: Record<string, unknown> | undefined;
+    let sendCalls = 0;
+    const client = {
+      base: {
+        profile: { mid: "u-self" },
+        e2ee: {
+          getE2EESelfKeyData: async () => activeKey,
+          getE2EESelfKeyDataByKeyId: async (keyId: number) =>
+            Number(keyId) === newerKey.keyId ? newerKey : Number(keyId) === 5 ? activeKey : undefined,
+          saveE2EESelfKeyData: async (value: Record<string, unknown>) => {
+            saved = value;
+            activeKey = value;
+          },
+          verifyE2EEKeyPair: () => true,
+          verifyStoredKeyAgainstServer: async (keyId: number) => Number(keyId) === newerKey.keyId,
+        },
+        talk: {
+          getE2EEPublicKeys: async () => [{ keyId: 5 }, { keyId: newerKey.keyId }],
+          sendMessage: async () => {
+            sendCalls += 1;
+            if (sendCalls === 1) throw Object.assign(new Error("send rejected"), { data: { code: "E2EE_UPDATE_SENDER_KEY" } });
+            return { id: "server-message-1" };
+          },
+        },
+      },
+    } as any;
+
+    await expect(sendTalkMessage(client, { to: "u-peer", text: "hello" })).resolves.toEqual({ id: "server-message-1" });
+
+    // No new key was registered: this is a key the phone already shared.
+    expect(saved).toMatchObject({ keyId: newerKey.keyId, privKey: newerKey.privKey });
+    expect(sendCalls).toBe(2);
+  });
+
   test("leaves non-E2EE metadata failures untouched", async () => {
     const client = {
       base: {
