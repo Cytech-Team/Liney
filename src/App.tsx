@@ -60,6 +60,7 @@ import {
   Video,
   UserRoundPlus,
   Volume2,
+  WifiOff,
   X,
 } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
@@ -101,6 +102,7 @@ type Section = "messages" | "friends" | "openchat" | "calls";
 type ThemeMode = "system" | "light" | "dark";
 type AuthMode = "qr" | "password";
 type EngineState = "browser-mock" | "starting" | "ready" | "error";
+type AuthRecoveryState = { attempt: number; nextRetryMs: number };
 type CallState = "idle" | "incoming" | "acquiring" | "connecting" | "ringing" | "in-call" | "ending" | "ended" | "failed";
 const LINE_SYSTEM_ACCOUNT_MID = "u085311ecd9e3e3d74ae4c9f5437cbcb5";
 type LiveChatResult = { id: string; name: string; kind: "dm" | "group" | "openchat"; avatarUrl?: string; identityKey?: string; profileIdentityKey?: string; profileSnapshotTime?: number; profileFetchedAt?: number; raw?: Record<string, unknown>; preview?: string; unread?: number; lastMessageTime?: number; memberCount?: number; isOfficialAccount?: boolean; pinned?: boolean; favoriteTimestamp?: number; statusMessage?: string; isFavorite?: boolean; favoriteTime?: number; historyState?: "available" | "new" | "unavailable" };
@@ -882,6 +884,12 @@ function MainApp() {
   const [authBusy, setAuthBusy] = useState(false);
   const [authenticated, setAuthenticated] = useState(false);
   const [authError, setAuthError] = useState("");
+  const [authRecovery, setAuthRecovery] = useState<AuthRecoveryState | null>(null);
+  const authRecoveryRef = useRef<AuthRecoveryState | null>(null);
+  const setAuthRecoveryState = (next: AuthRecoveryState | null) => {
+    authRecoveryRef.current = next;
+    setAuthRecovery(next);
+  };
   const [keyImportMode, setKeyImportMode] = useState(false);
   const [keyImportResult, setKeyImportResult] = useState<{ generations: number } | null>(null);
   const keyImportDialogOpenRef = useRef(false);
@@ -1364,6 +1372,7 @@ function MainApp() {
       if (event.type === "auth.qr" && typeof event.url === "string") {
         setQrUrl(event.url);
         setAuthError("");
+        setAuthRecoveryState(null);
       }
       if (event.type === "auth.pin" && typeof event.pin === "string") setPin(event.pin);
       if (event.type === "auth.error") {
@@ -1371,6 +1380,7 @@ function MainApp() {
         setQrUrl("");
         setPin("");
         setAuthBusy(false);
+        setAuthRecoveryState(null);
         setAuthError(typeof error?.message === "string" ? error.message : "เข้าสู่ระบบ LINE ไม่สำเร็จ กรุณาลองใหม่");
       }
       if (event.type === "auth.ready") {
@@ -1381,6 +1391,7 @@ function MainApp() {
         setQrUrl("");
         setPin("");
         setAuthError("");
+        setAuthRecoveryState(null);
         setAuthOpen(false);
         if (
           event.storage === "wallet"
@@ -1409,6 +1420,29 @@ function MainApp() {
         // requests twice.
         scheduleLiveRefresh();
       }
+      if (event.type === "auth.restoring") {
+        // Show the offline explanation immediately when the OS already knows
+        // there is no network, instead of waiting for the first request to
+        // time out. A successful restore still closes it via auth.ready.
+        if (!authenticatedRef.current && typeof navigator !== "undefined" && navigator.onLine === false && !authRecoveryRef.current) {
+          setAuthRecoveryState({ attempt: 0, nextRetryMs: 0 });
+        }
+      }
+      if (event.type === "auth.restore_retry") {
+        authenticatedRef.current = false;
+        setAuthBusy(false);
+        setAuthenticated(false);
+        setAuthOpen(true);
+        setQrUrl("");
+        setPin("");
+        setAuthError("");
+        setKeyImportMode(false);
+        setKeyImportResult(null);
+        setAuthRecoveryState({
+          attempt: Math.max(0, Number(event.attempt ?? 0)),
+          nextRetryMs: Math.max(0, Number(event.nextRetryMs ?? 0)),
+        });
+      }
       if (event.type === "auth.restore_failed") {
         authenticatedRef.current = false;
         setAuthBusy(false);
@@ -1420,7 +1454,16 @@ function MainApp() {
         setKeyImportResult(null);
         officialAccountChatsRef.current = null;
         officialAccountsLoadedRef.current = false;
-        setAuthError(translateText(settingsRef.current.language, "Session เดิมใช้ต่อไม่ได้ กรุณาเข้าสู่ระบบด้วย QR หรือ Email/Password ใหม่"));
+        if (String(event.code ?? "") === "NETWORK_OFFLINE") {
+          // Kept for older engines: a reachability failure is not a dead
+          // session, so explain the network dependency instead of asking for
+          // a new login as if the token had been revoked.
+          setAuthError("");
+          setAuthRecoveryState({ attempt: 0, nextRetryMs: 0 });
+        } else {
+          setAuthRecoveryState(null);
+          setAuthError(translateText(settingsRef.current.language, "Session เดิมใช้ต่อไม่ได้ กรุณาเข้าสู่ระบบด้วย QR หรือ Email/Password ใหม่"));
+        }
       }
       if (event.type === "auth.logged_out") {
         authenticatedRef.current = false;
@@ -1432,6 +1475,7 @@ function MainApp() {
         liveFriendsRef.current = null;
         officialAccountChatsRef.current = null;
         officialAccountsLoadedRef.current = false;
+        setAuthRecoveryState(null);
         liveEventDedupRef.current.clear();
         liveChatEventGenerationRef.current.clear();
         localReadThroughTimeRef.current.clear();
@@ -1923,6 +1967,25 @@ function MainApp() {
       if (liveChatRefreshTimer !== undefined) window.clearTimeout(liveChatRefreshTimer);
       if (liveFriendsRefreshTimer !== undefined) window.clearTimeout(liveFriendsRefreshTimer);
     };
+  }, [usesEngineRuntime]);
+
+  // The engine retries a stored session on its own backoff. This nudges it
+  // immediately when the OS reports the network is back, so the login screen
+  // closes as soon as LINE is reachable again.
+  useEffect(() => {
+    if (!usesEngineRuntime) return;
+    const handleOnline = () => {
+      if (authenticatedRef.current || !authRecoveryRef.current) return;
+      setAuthBusy(true);
+      void lineyEngine.request<{ authenticated?: boolean; hasCredential?: boolean }>("auth.reconnect", {}, 120_000)
+        .then((result) => {
+          if (!result?.authenticated && result?.hasCredential === false) setAuthRecoveryState(null);
+        })
+        .catch(() => undefined)
+        .finally(() => setAuthBusy(false));
+    };
+    window.addEventListener("online", handleOnline);
+    return () => window.removeEventListener("online", handleOnline);
   }, [usesEngineRuntime]);
 
   useEffect(() => {
@@ -2965,6 +3028,20 @@ function MainApp() {
     return room;
   }
 
+  function retryAuthRestore() {
+    if (!usesEngineRuntime || engineState !== "ready" || authBusy) return;
+    setAuthOpen(true);
+    setAuthError("");
+    setAuthRecoveryState({ attempt: 0, nextRetryMs: 0 });
+    setAuthBusy(true);
+    void lineyEngine.request<{ authenticated?: boolean; hasCredential?: boolean }>("auth.reconnect", {}, 120_000)
+      .then((result) => {
+        if (!result?.authenticated && result?.hasCredential === false) setAuthRecoveryState(null);
+      })
+      .catch((error) => setAuthError(authErrorText(error, settingsRef.current.language)))
+      .finally(() => setAuthBusy(false));
+  }
+
   function startQrLogin() {
     if (engineState !== "ready" || authBusy) return;
     setAuthOpen(true);
@@ -2972,6 +3049,7 @@ function MainApp() {
     setQrUrl("");
     setPin("");
     setAuthError("");
+    setAuthRecoveryState(null);
     setAuthBusy(true);
     void lineyEngine.request("auth.qr.start", {}, 180_000)
       .catch((error) => {
@@ -2990,6 +3068,7 @@ function MainApp() {
     setQrUrl("");
     setPin("");
     setAuthError("");
+    setAuthRecoveryState(null);
   }
 
   function startKeychainImport() {
@@ -3001,6 +3080,7 @@ function MainApp() {
     setQrUrl("");
     setPin("");
     setAuthError("");
+    setAuthRecoveryState(null);
     setAuthBusy(true);
     void lineyEngine.request<{ keychainImported?: boolean; generations?: number }>("auth.e2ee.qr_import", {}, 180_000)
       .then((result) => {
@@ -3035,6 +3115,7 @@ function MainApp() {
     setQrUrl("");
     setPin("");
     setAuthError("");
+    setAuthRecoveryState(null);
     setAuthBusy(true);
     // Clear the password field immediately. The engine receives it over the
     // local JSONL pipe, but Liney never persists the password or puts it in
@@ -3877,6 +3958,7 @@ function MainApp() {
       password={authPassword}
       authBusy={authBusy}
       error={authError}
+      recovery={authRecovery}
       profileName={profile?.displayName ?? ""}
       clientIdentity={clientIdentity}
       storageMode={storageMode}
@@ -3897,6 +3979,7 @@ function MainApp() {
       onPasswordChange={setAuthPassword}
       onStart={startQrLogin}
       onPasswordLogin={startPasswordLogin}
+      onRetryRestore={retryAuthRestore}
       onLogout={logout}
       onClose={() => {
         keyImportDialogOpenRef.current = false;
@@ -6995,6 +7078,7 @@ function AuthModal({
   password,
   authBusy,
   error,
+  recovery,
   profileName,
   clientIdentity,
   storageMode,
@@ -7008,6 +7092,7 @@ function AuthModal({
   onPasswordChange,
   onStart,
   onPasswordLogin,
+  onRetryRestore,
   onLogout,
   onClose,
 }: {
@@ -7021,6 +7106,7 @@ function AuthModal({
   password: string;
   authBusy: boolean;
   error: string;
+  recovery: AuthRecoveryState | null;
   profileName: string;
   clientIdentity: ClientIdentityResult | null;
   storageMode: "wallet" | "encrypted-file" | "session-only";
@@ -7034,6 +7120,7 @@ function AuthModal({
   onPasswordChange: (value: string) => void;
   onStart: () => void;
   onPasswordLogin: () => void;
+  onRetryRestore: () => void;
   onLogout: () => void | Promise<void>;
   onClose: () => void;
 }) {
@@ -7051,6 +7138,25 @@ function AuthModal({
         <p className="auth-copy">{keyImportMode
           ? t("สแกนด้วยมือถือที่มีคีย์เดิม โดยใช้บัญชีเดียวกับ Desktop")
           : authenticated ? t("บัญชีนี้เชื่อมต่อกับ Liney แล้ว") : t("ต้องเข้าสู่ระบบก่อนจึงจะใช้แชตและฟีเจอร์ของ Liney ได้")}</p>
+
+        {!authenticated && recovery ? (
+          <div className="auth-recovery" role="status">
+            <WifiOff size={18} />
+            <div>
+              <strong>{t("เชื่อมต่อ LINE ไม่ได้")}</strong>
+              <span>{t("Liney ไม่ได้ใช้เซิร์ฟเวอร์กลาง ข้อมูลที่เก็บในเครื่องไม่ต้องใช้เน็ต แต่การเชื่อมต่อกับ LINE ต้องใช้อินเทอร์เน็ตเพื่อเข้าถึง LINE protocol ตอนนี้ระบบติดต่อ LINE ไม่ได้ — Liney กำลังพยายามกู้คืนให้อัตโนมัติ หากยังไม่สำเร็จ กรุณาเข้าสู่ระบบอีกครั้ง")}</span>
+              <small>{recovery.attempt > 0
+                ? t("Liney กำลังลองเชื่อมต่อใหม่ให้อัตโนมัติ ครั้งที่ {{attempt}} · ประมาณ {{seconds}} วินาที", {
+                  attempt: recovery.attempt,
+                  seconds: Math.max(1, Math.round(recovery.nextRetryMs / 1000)),
+                })
+                : t("Liney จะลองเชื่อมต่อใหม่ให้อัตโนมัติเมื่ออินเทอร์เน็ตกลับมา")}</small>
+              <button type="button" disabled={engineState !== "ready" || authBusy} onClick={onRetryRestore}>
+                {authBusy ? <LoaderCircle className="spin" size={14} /> : <RefreshCw size={14} />} {t("ลองเชื่อมต่อใหม่ตอนนี้")}
+              </button>
+            </div>
+          </div>
+        ) : null}
 
         {authenticated ? (
           keyImportMode ? (

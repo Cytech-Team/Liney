@@ -6,13 +6,35 @@ const DEFINITIVE_AUTH_CODES = new Set([
 
 const CODE_IN_MESSAGE = /"code"\s*:\s*"([A-Za-z0-9_]+)"/;
 const RETRYABLE_HTTP_STATUS = /\bstatus=(404|408|425|429|5\d\d)\b/;
-const RETRYABLE_NETWORK = /ECONNRESET|ECONNREFUSED|ECONNABORTED|ETIMEDOUT|EPIPE|ENETUNREACH|EHOSTUNREACH|ENOTFOUND|EAI_AGAIN|socket hang up|fetch failed|network (?:error|unreachable)/i;
+const RETRYABLE_NETWORK = /ECONNRESET|ECONNREFUSED|ECONNABORTED|ETIMEDOUT|EPIPE|ENETUNREACH|EHOSTUNREACH|ENETDOWN|ENOTFOUND|EAI_AGAIN|socket hang up|fetch failed|network (?:error|unreachable|is down)|connect timeout|UND_ERR_(?:CONNECT_TIMEOUT|HEADERS_TIMEOUT|BODY_TIMEOUT)|getaddrinfo/i;
 
 type ErrorLike = {
   code?: unknown;
   message?: unknown;
   data?: { code?: unknown; e?: { code?: unknown } };
 };
+
+/**
+ * The message of an error plus its cause chain. Undici reports a DNS or
+ * connect failure as a generic "fetch failed" and tucks the useful code
+ * (ENOTFOUND, EAI_AGAIN, UND_ERR_CONNECT_TIMEOUT) into `cause`.
+ */
+function errorMessageChain(error: unknown, depth = 0): string {
+  if (depth > 4 || error == null) return "";
+  if (typeof error === "string") return error;
+  if (error instanceof Error) {
+    const code = typeof (error as Error & { code?: unknown }).code === "string"
+      ? (error as Error & { code: string }).code
+      : "";
+    return `${error.message} ${code} ${errorMessageChain((error as Error & { cause?: unknown }).cause, depth + 1)}`;
+  }
+  if (typeof error === "object") {
+    const record = error as { message?: unknown; code?: unknown; cause?: unknown };
+    const text = [record.message, record.code].filter((value): value is string => typeof value === "string").join(" ");
+    return `${text} ${errorMessageChain(record.cause, depth + 1)}`;
+  }
+  return "";
+}
 
 export function authErrorCode(error: unknown): string {
   if (!error || typeof error !== "object") return "";
@@ -66,12 +88,22 @@ export function isDefinitiveAuthFailure(error: unknown): boolean {
 }
 
 /**
+ * The request never reached LINE: DNS, routing, or a dropped connection.
+ * These failures say nothing about the stored credential, so the engine may
+ * keep it and silently try again.
+ */
+export function isNetworkFailure(error: unknown): boolean {
+  if (isDefinitiveAuthFailure(error)) return false;
+  return RETRYABLE_NETWORK.test(errorMessageChain(error));
+}
+
+/**
  * A read failed for a reason that is safe to retry: LINE returned a transient
  * HTTP status or the request never reached the server. Never retries a
  * definitive rejection, because that would just repeat a failed request.
  */
 export function isTransientAuthFailure(error: unknown): boolean {
   if (isDefinitiveAuthFailure(error)) return false;
-  const message = error instanceof Error ? error.message : String(error ?? "");
+  const message = errorMessageChain(error);
   return RETRYABLE_HTTP_STATUS.test(message) || RETRYABLE_NETWORK.test(message);
 }

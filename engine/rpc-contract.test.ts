@@ -179,6 +179,11 @@ describe("engine JSONL contract", () => {
       expect(passwordError.ok).toBe(false);
       expect(passwordError.error).toMatchObject({ code: "ENGINE_ERROR", retryable: false });
 
+      child.stdin.write(`${JSON.stringify({ id: "reconnect-1", version: 1, method: "auth.reconnect", params: {} })}\n`);
+      const reconnect = await waitForMessage(rl, child, (message) => message.id === "reconnect-1");
+      expect(reconnect.ok).toBe(true);
+      expect(reconnect.result).toMatchObject({ authenticated: false, hasCredential: false });
+
       child.stdin.write(`${JSON.stringify({ id: "sync-1", version: 1, method: "sync.status", params: {} })}\n`);
       const sync = await waitForMessage(rl, child, (message) => message.id === "sync-1");
       expect(sync.error).toMatchObject({ code: "NOT_AUTHENTICATED" });

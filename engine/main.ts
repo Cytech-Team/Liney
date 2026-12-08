@@ -1,7 +1,8 @@
 import { bindClientStorage, createTemporaryQrStorage, E2EE_KEYCHAIN_REFRESH_MESSAGE, getTargetProfiles, LineJsAdapter, MISSING_E2EE_KEY_MESSAGE, parseE2EEKeyData, type LineClient, type LineyPollingSession, type TalkSyncCursor } from "./linejs/adapter";
 import { AuthDiagnostics } from "./auth-diagnostics";
 import { attachAuthEvents } from "./auth-events";
-import { authErrorCode, authErrorSummary, isDefinitiveAuthFailure, isTransientAuthFailure, redactLineErrorPayloads } from "./auth-errors";
+import { authErrorCode, authErrorSummary, isDefinitiveAuthFailure, isNetworkFailure, isTransientAuthFailure, redactLineErrorPayloads } from "./auth-errors";
+import { authRestoreRetryDelay } from "./auth-recovery";
 import { retryTransient } from "./retry";
 import { selectCredential, type CredentialSource } from "./credential-source";
 import { resolveTalkOwnership, reconcileTalkOwnership } from "./talk-ownership";
@@ -119,6 +120,8 @@ if (!parentPort) process.umask(0o077); // Node Workers inherit the host's secure
 let client: LineClient | null = null;
 let loginInFlight = false;
 let loginKind: "qr" | "password" | "keychain" | null = null;
+let authRestoreRetryTimer: ReturnType<typeof setTimeout> | null = null;
+let authRestoreRetryAttempt = 0;
 
 /**
  * A QR login stays pending until the user scans, so switching to another auth
@@ -135,6 +138,10 @@ function claimLoginSlot(kind: "qr" | "password" | "keychain"): boolean {
   }
   loginInFlight = true;
   loginKind = kind;
+  // A manual login owns the LINE auth slot. Stop silent restores so they
+  // cannot race the QR/password flow.
+  cancelAuthRestoreRetry();
+  authRestoreRetryAttempt = 0;
   return true;
 }
 
@@ -720,6 +727,8 @@ function readCredential(): AuthCredential | null {
 async function resetSessionState(reason: string): Promise<void> {
   authGeneration += 1;
   cancelCredentialRetry();
+  cancelAuthRestoreRetry();
+  authRestoreRetryAttempt = 0;
   stopTalkSyncCursorTracking();
   listenerAbort?.abort();
   listenerAbort = null;
@@ -5544,7 +5553,38 @@ function scheduleCredentialRetry() {
   }, 10_000);
 }
 
-async function autoRestore() {
+function cancelAuthRestoreRetry(): void {
+  if (!authRestoreRetryTimer) return;
+  clearTimeout(authRestoreRetryTimer);
+  authRestoreRetryTimer = null;
+}
+
+/**
+ * LINE could not be reached, but the stored credential was not rejected. Keep
+ * it and try again on a backoff instead of asking for a QR login. The renderer
+ * shows an offline notice with the attempt number, and it can trigger the same
+ * restore from its retry button or when the OS reports the network is back.
+ */
+function scheduleAuthRestoreRetry(): void {
+  if (authRestoreRetryTimer || client || loginInFlight) return;
+  authRestoreRetryAttempt += 1;
+  const delay = authRestoreRetryDelay(authRestoreRetryAttempt);
+  authRestoreRetryTimer = setTimeout(() => {
+    authRestoreRetryTimer = null;
+    if (client || loginInFlight) return;
+    if (!credentialCandidate().credential) return;
+    void autoRestore().catch(() => undefined);
+  }, delay);
+  emit({
+    type: "auth.restore_retry",
+    code: "NETWORK_OFFLINE",
+    attempt: authRestoreRetryAttempt,
+    nextRetryMs: delay,
+  });
+}
+
+async function runAutoRestore(): Promise<void> {
+  if (client || loginInFlight) return;
   cancelCredentialRetry();
   // The desktop keyring may have been locked when the module probed it. A
   // throttled call would reuse that stale negative probe, so force this one.
@@ -5552,12 +5592,15 @@ async function autoRestore() {
   const candidate = credentialCandidate();
   const credential = candidate.credential;
   if (!credential) {
+    cancelAuthRestoreRetry();
+    authRestoreRetryAttempt = 0;
     authDiagnostics.record("auth.restore.skipped", {
       reason: keyring.available ? "no-credential" : "keyring-unavailable",
     });
     if (!keyring.available) scheduleCredentialRetry();
     return;
   }
+  if (client) return;
   credentialRetryAttempts = 0;
   const generation = authGeneration;
   authDiagnostics.record("auth.restore.start", {
@@ -5573,6 +5616,8 @@ async function autoRestore() {
     });
     if (generation !== authGeneration) return;
     await finishAuthentication(next, true);
+    cancelAuthRestoreRetry();
+    authRestoreRetryAttempt = 0;
     authDiagnostics.record("auth.restore.ok", { source: candidate.source });
   } catch (error) {
     client = null;
@@ -5585,6 +5630,8 @@ async function autoRestore() {
     // Only a real rejection invalidates the credential. A network failure
     // must not force the user through a new QR login.
     if (isDefinitiveAuthFailure(error)) {
+      cancelAuthRestoreRetry();
+      authRestoreRetryAttempt = 0;
       clearCredentialFromWallet(keyring);
       clearCredentialFromFallback(credentialFallback);
       // Module-scope migrations would otherwise resurrect this credential.
@@ -5595,12 +5642,38 @@ async function autoRestore() {
       } catch {
         // Best effort: the keyring may be locked or gone.
       }
+      emit({
+        type: "auth.restore_failed",
+        code: "SESSION_REJECTED",
+        error: info.message,
+      });
+      return;
     }
+    if (isNetworkFailure(error)) {
+      // Liney itself needs no internet for cached data, but LINE's protocol
+      // does. Keep the session and let the renderer explain the difference
+      // while this loop keeps trying.
+      scheduleAuthRestoreRetry();
+      return;
+    }
+    cancelAuthRestoreRetry();
+    authRestoreRetryAttempt = 0;
     emit({
       type: "auth.restore_failed",
+      code: "RESTORE_FAILED",
       error: info.message,
     });
   }
+}
+
+let autoRestoreInFlight: Promise<void> | null = null;
+
+function autoRestore(): Promise<void> {
+  if (autoRestoreInFlight) return autoRestoreInFlight;
+  autoRestoreInFlight = runAutoRestore().finally(() => {
+    autoRestoreInFlight = null;
+  });
+  return autoRestoreInFlight;
 }
 
 let restorePromise: Promise<void> = Promise.resolve();
@@ -6472,6 +6545,32 @@ async function handle(request: any) {
     await clearLocalSession();
     emit({ type: "auth.logged_out" });
     emit({ id, ok: true, result: { authenticated: false } });
+    return;
+  }
+
+  // Retry the stored session without an app restart. The renderer calls this
+  // from the offline notice's retry button and when the network comes back.
+  if (method === "auth.reconnect") {
+    if (client) {
+      emit({ id, ok: true, result: { authenticated: true, restored: true } });
+      return;
+    }
+    if (loginInFlight) {
+      emit({ id, ok: true, result: { authenticated: false, busy: true } });
+      return;
+    }
+    cancelCredentialRetry();
+    cancelAuthRestoreRetry();
+    authRestoreRetryAttempt = 0;
+    await autoRestore();
+    emit({
+      id,
+      ok: true,
+      result: {
+        authenticated: Boolean(client),
+        hasCredential: Boolean(credentialCandidate().credential),
+      },
+    });
     return;
   }
 

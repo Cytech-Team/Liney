@@ -28,6 +28,8 @@ export type RpcError = {
 export type EngineEventType =
   | "engine.ready"
   | "auth.restoring"
+  | "auth.restore_retry"
+  | "auth.restore_failed"
   | "auth.ready"
   | "auth.qr"
   | "auth.pin"
@@ -51,6 +53,7 @@ export const RPC_METHODS = [
   "auth.qr.start",
   "auth.password.start",
   "auth.token",
+  "auth.reconnect",
   "auth.logout",
   "profile.get",
   "chat.list",

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { authErrorCode, authErrorSummary, isDefinitiveAuthFailure, isTransientAuthFailure } from "./auth-errors";
+import { authErrorCode, authErrorSummary, isDefinitiveAuthFailure, isNetworkFailure, isTransientAuthFailure } from "./auth-errors";
 
 describe("auth error classification", () => {
   test("reads the LINE error code from the flat data payload", () => {
@@ -40,6 +40,22 @@ describe("auth error classification", () => {
     expect(isTransientAuthFailure(unavailable)).toBe(true);
     expect(isTransientAuthFailure(network)).toBe(true);
     expect(isTransientAuthFailure(new Error("Login key does not match"))).toBe(false);
+  });
+
+  test("recognizes a dropped connection, including undici's cause", () => {
+    expect(isNetworkFailure(new Error("fetch failed"))).toBe(true);
+    expect(isNetworkFailure(new TypeError("fetch failed", {
+      cause: Object.assign(new Error("getaddrinfo EAI_AGAIN api.line.me"), { code: "EAI_AGAIN" }),
+    }))).toBe(true);
+    expect(isNetworkFailure(new Error("connect ECONNREFUSED 1.2.3.4:443"))).toBe(true);
+    expect(isNetworkFailure(new Error("Connect Timeout Error"))).toBe(true);
+    expect(isNetworkFailure({ message: "fetch failed", cause: { code: "ENOTFOUND" } })).toBe(true);
+  });
+
+  test("does not call a LINE rejection or an HTTP error a network failure", () => {
+    expect(isNetworkFailure({ data: { code: "NOT_AUTHORIZED_DEVICE" } })).toBe(false);
+    expect(isNetworkFailure(new Error("Request internal failed: status=503"))).toBe(false);
+    expect(isNetworkFailure(new Error("Login key does not match"))).toBe(false);
   });
 
   test("never retries a definitive rejection", () => {
