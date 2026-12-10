@@ -1,4 +1,5 @@
 import { collectDroppedFiles, hasFileDrag } from "./lib/drop";
+import { ipcErrorMessage } from "./lib/ipc-error";
 import { AnimatePresence, motion } from "motion/react";
 import { QRCodeSVG } from "qrcode.react";
 import { invoke } from "./lib/desktop-api/core";
@@ -3780,8 +3781,7 @@ function MainApp() {
   }
 
   function mediaToggleError(error: unknown): string {
-    const raw = error instanceof Error ? error.message : String(error);
-    const message = raw.replace(/^Error invoking remote method '[^']*': (Error: )?/, "");
+    const message = ipcErrorMessage(error);
     if (/video was not negotiated/i.test(message)) {
       return translateText(settingsRef.current.language, "LINE ยังไม่ได้เปิดช่องวิดีโอสำหรับสายนี้ · ใช้เสียงได้ แต่เปิดกล้องหรือแชร์จอไม่ได้");
     }

@@ -886,6 +886,14 @@ export class LineyDatabase {
     }
     const preview = String(activity.preview ?? "");
     const createdTime = Number.isFinite(activity.createdTime) ? activity.createdTime : Date.now();
+    // A 1:1 row that only has a placeholder name takes the real name the peer's
+    // own message carries (their messages are authored with their profile name).
+    const peerName = !activity.isMine && activity.kind === "dm" ? String(activity.name ?? "").trim() : "";
+    if (peerName && !["LINE Chat", "LINE User"].includes(peerName)) {
+      this.db.query(
+        "UPDATE chats SET name = ? WHERE account_id = ? AND chat_id = ? AND (name = '' OR name IN ('LINE Chat', 'LINE User'))",
+      ).run(peerName, accountId, chatId);
+    }
     this.db.query(`
       UPDATE chats SET
         preview = CASE WHEN ? <> '' AND ? >= last_message_time THEN ? ELSE preview END,

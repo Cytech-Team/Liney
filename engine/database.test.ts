@@ -40,6 +40,20 @@ describe("LineyDatabase", () => {
     expect(db.restoreFlexPreviewsFromHistory(accountId)).toBe(0);
   });
 
+  test("a placeholder 1:1 name is repaired from the peer's incoming message, never from our own", () => {
+    const root = mkdtempSync(join(tmpdir(), "liney-peer-name-test-"));
+    const db = new LineyDatabase(join(root, "liney.sqlite"));
+    db.upsertChat("a", { id: "u-ghost", kind: "dm", name: "LINE User" });
+    db.upsertChat("a", { id: "u-named", kind: "dm", name: "Kept" });
+    const base = { kind: "dm" as const, preview: "hi", createdTime: 10 };
+    db.recordMessageActivity("a", { ...base, chatId: "u-ghost", name: "Me", isMine: true });
+    expect(db.listChats("a").find((c) => c.id === "u-ghost")?.name).toBe("LINE User");
+    db.recordMessageActivity("a", { ...base, chatId: "u-ghost", name: "Somchai", isMine: false });
+    db.recordMessageActivity("a", { ...base, chatId: "u-named", name: "Other", isMine: false });
+    const names = Object.fromEntries(db.listChats("a").map((c) => [c.id, c.name]));
+    expect(names).toEqual({ "u-ghost": "Somchai", "u-named": "Kept" });
+  });
+
   test("stores chats, history, outbox and sync state transactionally", () => {
     const root = mkdtempSync(join(tmpdir(), "liney-db-test-"));
     const database = new LineyDatabase(join(root, "data", "liney.sqlite"));
