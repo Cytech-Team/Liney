@@ -294,6 +294,13 @@ export class LineyDatabase {
       );
       CREATE INDEX IF NOT EXISTS hidden_messages_chat
         ON hidden_messages(account_id, chat_id, kind);
+      CREATE TABLE IF NOT EXISTS hidden_items (
+        account_id TEXT NOT NULL,
+        scope TEXT NOT NULL,
+        item_id TEXT NOT NULL,
+        hidden_at INTEGER NOT NULL,
+        PRIMARY KEY (account_id, scope, item_id)
+      );
       CREATE TABLE IF NOT EXISTS talk_identity_aliases (
         account_id TEXT NOT NULL,
         alias_mid TEXT NOT NULL,
@@ -529,7 +536,7 @@ export class LineyDatabase {
   /** Move a legacy/default account only when the destination has no data. */
   rekeyAccount(fromAccountId: string, toAccountId: string): boolean {
     if (!fromAccountId || !toAccountId || fromAccountId === toAccountId) return fromAccountId === toAccountId;
-    const tables = ["accounts", "chats", "chat_members", "messages", "outbox", "sync_state", "protocol_events", "media_cache", "link_previews", "hidden_messages", "talk_identity_aliases"] as const;
+    const tables = ["accounts", "chats", "chat_members", "messages", "outbox", "sync_state", "protocol_events", "media_cache", "link_previews", "hidden_messages", "hidden_items", "talk_identity_aliases"] as const;
     return this.transactionResult(() => {
       for (const table of tables) {
         const existing = this.db.query(`SELECT 1 FROM ${table} WHERE account_id = ? LIMIT 1`).get(toAccountId);
@@ -941,6 +948,22 @@ export class LineyDatabase {
       UPDATE messages SET reactions_json = ?, updated_at = ?
       WHERE account_id = ? AND chat_id = ? AND (id = ? OR server_id = ?)
     `).run(asJson(reactions), Date.now(), accountId, chatId, id, id);
+  }
+
+  /** Local-only hide state for friends ("friend") and chat rows ("chat"). */
+  setHiddenItem(accountId: string, scope: "friend" | "chat" | "mute", itemId: string, hidden: boolean): void {
+    if (hidden) {
+      this.db.query("INSERT OR REPLACE INTO hidden_items (account_id, scope, item_id, hidden_at) VALUES (?, ?, ?, ?)")
+        .run(accountId, scope, itemId, Date.now());
+    } else {
+      this.db.query("DELETE FROM hidden_items WHERE account_id = ? AND scope = ? AND item_id = ?").run(accountId, scope, itemId);
+    }
+  }
+
+  listHiddenItems(accountId: string, scope: "friend" | "chat" | "mute"): Array<{ id: string; hiddenAt: number }> {
+    const rows = this.db.query("SELECT item_id, hidden_at FROM hidden_items WHERE account_id = ? AND scope = ?")
+      .all(accountId, scope) as Array<{ item_id: string; hidden_at: number }>;
+    return rows.map((row) => ({ id: String(row.item_id), hiddenAt: Number(row.hidden_at) }));
   }
 
   hideMessageForMe(accountId: string, chatId: string, kind: ChatKind, messageId: string): void {
@@ -1364,9 +1387,10 @@ export class LineyDatabase {
       WHERE account_id = ? AND content_type = 7
       ORDER BY created_time DESC, id DESC
       LIMIT ?
-    `).all(accountId, Math.max(1, Math.min(limit * 4, 200))) as Array<{ raw_json?: unknown; is_mine?: unknown }>;
+    `).all(accountId, Math.max(1, Math.min(limit * 8, 800))) as Array<{ raw_json?: unknown; is_mine?: unknown }>;
     const seen = new Set<string>();
-    const result: Array<{ packageId: string; stickerId: string; version: string; option?: string; owned: boolean }> = [];
+    const sent: Array<{ packageId: string; stickerId: string; version: string; option?: string; owned: boolean }> = [];
+    const received: typeof sent = [];
     for (const row of rows) {
       const raw = fromMessageJson(row.raw_json) as { contentMetadata?: unknown } | undefined;
       const metadata = raw?.contentMetadata;
@@ -1380,16 +1404,17 @@ export class LineyDatabase {
       const key = `${packageId}:${stickerId}`;
       if (seen.has(key)) continue;
       seen.add(key);
-      result.push({
+      (row.is_mine ? sent : received).push({
         packageId,
         stickerId,
         version: String(values.STKVER ?? "1").trim() || "1",
         ...(String(values.STKOPT ?? "").trim() ? { option: String(values.STKOPT).trim() } : {}),
         owned: Boolean(row.is_mine),
       });
-      if (result.length >= limit) break;
+      if (sent.length >= limit) break;
     }
-    return result;
+    // Stickers the account sent come first (newest first); received ones only fill the rest.
+    return [...sent, ...received].slice(0, limit);
   }
 
   listRecentEmoji(accountId: string, limit = 72): Array<{ productId: string; sticonId: string; version: string; resourceType: string; owned: boolean }> {

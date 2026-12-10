@@ -12,6 +12,10 @@ import {
   ArrowLeft,
   Archive,
   Bell,
+  BellOff,
+  Clock,
+  EyeOff,
+  UserMinus,
   Bot,
   ChevronDown,
   CheckCheck,
@@ -86,6 +90,8 @@ import { notificationAvatarUrl, prepareNotificationArtwork } from "./lib/notific
 import { chooseCallOutput } from "./lib/call-output";
 import { isLikelyBotChat } from "./lib/chat-bot";
 import { shouldNotifyMessage } from "./lib/notification-policy";
+import { LineServicesSettings } from "./components/LineServicesSettings";
+import { defaultDialCode, normalizePhoneE164 } from "./lib/phone";
 import { buildMentionMetadata, mentionQueryAt, parseMessageMentions, type MentionCandidate, type MentionOption, type MessageMention } from "./lib/mentions";
 import { pendingNotificationJump } from "./lib/notification-jump";
 import { MarketingSite, type MarketingView } from "./marketing/MarketingSite";
@@ -231,6 +237,7 @@ type CallHardwareStatus = {
 };
 type ProfileResult = { displayName?: string; mid?: string; pictureStatus?: string; statusMessage?: string };
 type ClientIdentityResult = { displayName?: string; modelName?: string; systemName?: string; platform?: string; channel?: string; device?: string };
+const RECENT_STICKER_PACK_ID = "__recent__";
 type RecentSticker = { packageId: string; stickerId: string; version: string; option?: string; owned: boolean };
 type RecentEmoji = { productId: string; sticonId: string; version: string; resourceType: string; owned: boolean };
 
@@ -901,7 +908,7 @@ function MainApp() {
   const officialAccountChatsRef = useRef<Chat[] | null>(null);
   const officialAccountsLoadedRef = useRef(false);
   const [callHistory, setCallHistory] = useState<LiveCallHistoryResult[] | null>(usesEngineRuntime ? null : []);
-  const [listFilter, setListFilter] = useState<"all" | "unread" | "bots" | "pinned" | "favorites">("all");
+  const [listFilter, setListFilter] = useState<"all" | "unread" | "bots" | "pinned" | "favorites" | "hidden">("all");
   const [markAllReadBusy, setMarkAllReadBusy] = useState(false);
   const [markAllReadProgress, setMarkAllReadProgress] = useState<{ done: number; total: number } | null>(null);
   const [localPins, setLocalPins] = useState<Record<string, number>>(() => {
@@ -946,6 +953,11 @@ function MainApp() {
   const authenticatedRef = useRef(authenticated);
   const liveChatsRef = useRef<Chat[] | null>(null);
   const liveFriendsRef = useRef<Chat[] | null>(null);
+  // Local-only chat flags persisted by the engine: hidden chats (with the time
+  // they were hidden, so a newer message brings the chat back) and muted chats.
+  const [hiddenChats, setHiddenChats] = useState<Record<string, number>>({});
+  const [mutedChatIds, setMutedChatIds] = useState<string[]>([]);
+  const mutedChatIdsRef = useRef<Set<string>>(new Set());
   const liveChatsLoadGenerationRef = useRef(0);
   const liveFriendsLoadGenerationRef = useRef(0);
   const callHistoryLoadGenerationRef = useRef(0);
@@ -1835,7 +1847,7 @@ function MainApp() {
             armedAt: notificationsArmedAtRef.current,
             now: Date.now(),
           });
-          if (!raw.isMine && !isChatActuallyVisible(chatId) && notificationFresh) {
+          if (!raw.isMine && !isChatActuallyVisible(chatId) && notificationFresh && !mutedChatIdsRef.current.has(chatId)) {
             // A Flex/Rich message may arrive twice with different text previews.
             // The server message ID, not the rendered body, owns the notification.
             const now = Date.now();
@@ -2169,6 +2181,16 @@ function MainApp() {
       items = [...byId.values()].sort((left, right) =>
         Number(right.lastMessageTime ?? 0) - Number(left.lastMessageTime ?? 0));
     }
+    if (section === "messages" || section === "openchat") {
+      // A chat stays hidden until a message newer than the hide time arrives.
+      const isHidden = (chat: Chat) => {
+        const hiddenAt = hiddenChats[chat.id];
+        return hiddenAt !== undefined && Number(chat.lastMessageTime ?? 0) <= hiddenAt;
+      };
+      items = listFilter === "hidden"
+        ? items.filter(isHidden)
+        : hasQuery ? items : items.filter((chat) => !isHidden(chat));
+    }
     if (listFilter === "pinned") items = items.filter((chat) => Boolean(chat.pinned));
     if (listFilter === "favorites") items = items.filter((chat) => Boolean(chat.isFavorite));
     if (hasQuery) {
@@ -2176,7 +2198,25 @@ function MainApp() {
       items = items.filter((chat) => `${chat.name} ${chat.subtitle}`.toLocaleLowerCase("th").includes(needle));
     }
     return items;
-  }, [query, section, listFilter, allChats, allFriends, callChats, isBotChat, officialAccountChats, settings.openchat]);
+  }, [query, section, listFilter, allChats, allFriends, callChats, isBotChat, officialAccountChats, settings.openchat, hiddenChats]);
+
+  const hiddenChatCount = useMemo(() => allChats.filter((chat) =>
+    hiddenChats[chat.id] !== undefined && Number(chat.lastMessageTime ?? 0) <= hiddenChats[chat.id]).length,
+  [allChats, hiddenChats]);
+  const mutedChatIdSet = useMemo(() => new Set(mutedChatIds), [mutedChatIds]);
+  useEffect(() => { mutedChatIdsRef.current = mutedChatIdSet; }, [mutedChatIdSet]);
+  useEffect(() => {
+    if (!usesEngineRuntime || !authenticated) return;
+    let active = true;
+    void lineyEngine.request<{ hidden?: Array<{ id: string; hiddenAt: number }>; muted?: string[] }>("chat.local_flags", {}, 10_000)
+      .then((flags) => {
+        if (!active) return;
+        setHiddenChats(Object.fromEntries((flags?.hidden ?? []).map((item) => [item.id, item.hiddenAt])));
+        setMutedChatIds(flags?.muted ?? []);
+      })
+      .catch(() => undefined);
+    return () => { active = false; };
+  }, [authenticated, usesEngineRuntime]);
 
   // The Official Account directory includes accounts the user follows without
   // any chat history, so load it once per session for badges and the filter.
@@ -2970,6 +3010,22 @@ function MainApp() {
     setLiveFriends((current) => {
       const existing = current ?? [];
       const next = sortLiveFriends([friend, ...existing.filter((item) => item.id !== friend.id)]);
+      liveFriendsRef.current = next;
+      return next;
+    });
+    return friend;
+  }
+
+  async function findFriendByPhone(phone: string): Promise<Chat> {
+    const result = await lineyEngine.request<LiveChatResult>("friend.find_by_phone", { phone }, 30_000);
+    return mapLiveFriendResult(result, 0);
+  }
+
+  async function addFriendByPhone(phone: string): Promise<Chat> {
+    const result = await lineyEngine.request<LiveChatResult>("friend.add_by_phone", { phone }, 45_000);
+    const friend = mapLiveFriendResult(result, liveFriendsRef.current?.length ?? 0);
+    setLiveFriends((current) => {
+      const next = sortLiveFriends([friend, ...(current ?? []).filter((item) => item.id !== friend.id)]);
       liveFriendsRef.current = next;
       return next;
     });
@@ -3805,6 +3861,74 @@ function MainApp() {
     }
   }
 
+  async function setChatHidden(target: Chat, hidden: boolean) {
+    const hiddenAt = Date.now();
+    setHiddenChats((current) => {
+      const next = { ...current };
+      if (hidden) next[target.id] = Math.max(hiddenAt, Number(target.lastMessageTime ?? 0));
+      else delete next[target.id];
+      return next;
+    });
+    if (hidden) setActiveChatId((current) => current === target.id ? "" : current);
+    try {
+      await lineyEngine.request("chat.set_hidden", { chatId: target.id, value: hidden }, 10_000);
+      if (hidden) {
+        // Persist the same timestamp the UI used for the comparison.
+        setHiddenChats((current) => ({ ...current, [target.id]: Math.max(hiddenAt, Number(target.lastMessageTime ?? 0)) }));
+      }
+    } catch (error) {
+      setAuthError(formatSendError(error));
+    }
+  }
+
+  async function setChatMuted(target: Chat, muted: boolean) {
+    setMutedChatIds((current) => muted
+      ? (current.includes(target.id) ? current : [...current, target.id])
+      : current.filter((id) => id !== target.id));
+    try {
+      await lineyEngine.request("chat.set_muted", { chatId: target.id, value: muted }, 15_000);
+    } catch (error) {
+      setMutedChatIds((current) => muted ? current.filter((id) => id !== target.id) : [...current, target.id]);
+      setAuthError(formatSendError(error));
+    }
+  }
+
+  function dropFriendLocally(friendId: string) {
+    setLiveFriends((current) => {
+      const next = (current ?? []).filter((friend) => friend.id !== friendId);
+      liveFriendsRef.current = next;
+      return next;
+    });
+  }
+
+  async function hideFriend(target: Chat) {
+    if (!authenticated || target.kind !== "dm") return;
+    try {
+      await lineyEngine.request("friend.hide", { mid: target.id, hidden: true }, 30_000);
+      dropFriendLocally(target.id);
+      setAuthError("");
+    } catch (error) {
+      window.alert(`${translateText(settingsRef.current.language, "ซ่อนเพื่อนไม่สำเร็จ")}\n\n${formatSendError(error)}`);
+    }
+  }
+
+  async function removeFriend(target: Chat) {
+    if (!authenticated || target.kind !== "dm") return;
+    const prompt = translateText(
+      settingsRef.current.language,
+      "ลบ “{{name}}” ออกจากรายชื่อเพื่อนบน LINE ใช่หรือไม่?\nการกระทำนี้จะส่งไปยังเซิร์ฟเวอร์ LINE ทันที",
+      { name: target.name },
+    );
+    if (!window.confirm(prompt)) return;
+    try {
+      await lineyEngine.request("friend.remove", { mid: target.id }, 30_000);
+      dropFriendLocally(target.id);
+      setAuthError("");
+    } catch (error) {
+      window.alert(`${translateText(settingsRef.current.language, "ลบเพื่อนไม่สำเร็จ")}\n\n${formatSendError(error)}`);
+    }
+  }
+
   async function leaveGroupChat(target: Chat) {
     if (!authenticated || (target.kind !== "group" && target.kind !== "openchat")) return;
     const openchat = target.kind === "openchat";
@@ -4013,6 +4137,12 @@ function MainApp() {
         onFilter={setListFilter}
         onTogglePin={toggleLocalPin}
         onLeaveGroup={(chat) => void leaveGroupChat(chat)}
+        mutedIds={mutedChatIdSet}
+        hiddenCount={hiddenChatCount}
+        onSetHidden={(chat, hidden) => void setChatHidden(chat, hidden)}
+        onSetMuted={(chat, muted) => void setChatMuted(chat, muted)}
+        onHideFriend={(chat) => void hideFriend(chat)}
+        onRemoveFriend={(chat) => void removeFriend(chat)}
         mergeCandidates={allChats.filter((chat) => chat.kind === "dm")}
         onMerge={mergeDuplicateChats}
         onCreate={() => setNewChatOpen(true)}
@@ -4093,6 +4223,9 @@ function MainApp() {
             friends={allFriends}
             onStartChat={startDirectChat}
             onAddFriend={addFriendByLineId}
+            onFindByPhone={findFriendByPhone}
+            onAddByPhone={addFriendByPhone}
+            onAddByMid={addFriendByMid}
             onCreateGroup={createGroupChat}
             onCreateOpenChat={createOpenChatRoom}
             onClose={() => setNewChatOpen(false)}
@@ -4469,6 +4602,12 @@ function ChatList({
   onFilter,
   onTogglePin,
   onLeaveGroup,
+  mutedIds,
+  hiddenCount,
+  onSetHidden,
+  onSetMuted,
+  onHideFriend,
+  onRemoveFriend,
   mergeCandidates,
   onMerge,
   onCreate,
@@ -4484,10 +4623,16 @@ function ChatList({
   query: string;
   onQuery: (value: string) => void;
   onSelect: (id: string) => void;
-  filter: "all" | "unread" | "bots" | "pinned" | "favorites";
-  onFilter: (filter: "all" | "unread" | "bots" | "pinned" | "favorites") => void;
+  filter: "all" | "unread" | "bots" | "pinned" | "favorites" | "hidden";
+  onFilter: (filter: "all" | "unread" | "bots" | "pinned" | "favorites" | "hidden") => void;
   onTogglePin: (id: string) => void;
   onLeaveGroup: (chat: Chat) => void;
+  mutedIds: Set<string>;
+  hiddenCount: number;
+  onSetHidden: (chat: Chat, hidden: boolean) => void;
+  onSetMuted: (chat: Chat, muted: boolean) => void;
+  onHideFriend: (chat: Chat) => void;
+  onRemoveFriend: (chat: Chat) => void;
   mergeCandidates: Chat[];
   onMerge: (aliasMid: string, canonicalMid: string) => Promise<void>;
   onCreate: () => void;
@@ -4629,20 +4774,25 @@ function ChatList({
             <div className="filter-more" ref={filterMoreRef}>
               <button
                 type="button"
-                className={`filter-chip filter-more-trigger ${filter === "favorites" || filter === "pinned" || showUnresolvedArchives ? "active" : ""}`}
+                className={`filter-chip filter-more-trigger ${filter === "favorites" || filter === "pinned" || filter === "hidden" || showUnresolvedArchives ? "active" : ""}`}
                 onClick={() => setFilterMoreOpen((open) => !open)}
                 aria-expanded={filterMoreOpen}
                 aria-haspopup="menu"
                 aria-label={t("ตัวกรองเพิ่มเติม")}
               >
-                {filter === "favorites" ? <Star size={14} /> : filter === "pinned" ? <PinIcon size={14} /> : <Ellipsis size={16} />}
-                <span>{filter === "favorites" ? t("รายการโปรด") : filter === "pinned" ? t("ปักหมุด") : t("เพิ่มเติม")}</span>
+                {filter === "favorites" ? <Star size={14} /> : filter === "pinned" ? <PinIcon size={14} /> : filter === "hidden" ? <EyeOff size={14} /> : <Ellipsis size={16} />}
+                <span>{filter === "favorites" ? t("รายการโปรด") : filter === "pinned" ? t("ปักหมุด") : filter === "hidden" ? t("แชตที่ซ่อน") : t("เพิ่มเติม")}</span>
                 <ChevronDown className="filter-more-chevron" size={13} />
               </button>
               {filterMoreOpen ? (
                 <div className="filter-more-menu" role="menu" aria-label={t("เลือกตัวกรอง")}>
                   {section === "messages" ? <button role="menuitemradio" aria-checked={filter === "favorites"} type="button" onClick={() => { onFilter("favorites"); setFilterMoreOpen(false); }}><Star size={15} />{t("รายการโปรด")}{filter === "favorites" ? <CheckCheck size={15} className="filter-checked" /> : null}</button> : null}
                   <button role="menuitemradio" aria-checked={filter === "pinned"} type="button" onClick={() => { onFilter("pinned"); setFilterMoreOpen(false); }}><PinIcon size={15} />{t("ปักหมุด")}{filter === "pinned" ? <CheckCheck size={15} className="filter-checked" /> : null}</button>
+                  {(section === "messages" || section === "openchat") && (hiddenCount > 0 || filter === "hidden") ? (
+                    <button role="menuitemradio" aria-checked={filter === "hidden"} type="button" onClick={() => { onFilter(filter === "hidden" ? "all" : "hidden"); setFilterMoreOpen(false); }}>
+                      <EyeOff size={15} />{t("แสดงแชตที่ซ่อน ({{count}})", { count: hiddenCount })}{filter === "hidden" ? <CheckCheck size={15} className="filter-checked" /> : null}
+                    </button>
+                  ) : null}
                   {section === "messages" && !query.trim() && unresolvedArchives.length > 0 ? (
                     <button role="menuitemcheckbox" aria-checked={showUnresolvedArchives} type="button" onClick={() => { onFilter("all"); setShowUnresolvedArchives((shown) => !shown); setFilterMoreOpen(false); }}>
                       <Archive size={15} />{showUnresolvedArchives ? t("ซ่อนกลุ่มเก่า") : t("แสดงกลุ่มเก่า ({{count}})", { count: unresolvedArchives.length })}
@@ -4667,7 +4817,7 @@ function ChatList({
             className={`chat-item ${activeId === chat.id ? "selected" : ""}`}
             onClick={() => onSelect(chat.id)}
             onContextMenu={(event) => {
-              if (section === "friends" || section === "calls") return;
+              if (section === "calls") return;
               event.preventDefault();
               setContextMenu({ chat, x: event.clientX, y: event.clientY });
             }}
@@ -4680,6 +4830,7 @@ function ChatList({
                 <span className="chat-title-flags">
                   {chat.isFavorite ? <Star size={12} className="favorite-icon" fill="currentColor" aria-label={t("รายการโปรด")} /> : null}
                   {chat.pinned ? <PinIcon size={12} className="pin-icon" fill="currentColor" aria-label={t("ปักหมุด")} /> : null}
+                  {mutedIds.has(chat.id) ? <BellOff size={12} className="mute-icon" aria-label={t("ปิดแจ้งเตือน")} /> : null}
                   <time>{chat.time}</time>
                 </span>
               </span>
@@ -4700,15 +4851,38 @@ function ChatList({
           style={{ left: contextMenu.x, top: contextMenu.y }}
           onPointerDown={(event) => event.stopPropagation()}
         >
-          <button
-            onClick={() => {
-              onTogglePin(contextMenu.chat.id);
-              setContextMenu(null);
-            }}
-          >
-            <PinIcon size={15} fill={contextMenu.chat.pinned ? "currentColor" : "none"} />
-            {contextMenu.chat.pinned ? t("เลิกปักหมุด") : t("ปักหมุด")}
-          </button>
+          {section === "friends" ? (
+            <>
+              <button onClick={() => { const target = contextMenu.chat; setContextMenu(null); onHideFriend(target); }}>
+                <EyeOff size={15} />
+                {t("ซ่อนจากรายชื่อเพื่อน")}
+              </button>
+              <button className="danger" onClick={() => { const target = contextMenu.chat; setContextMenu(null); onRemoveFriend(target); }}>
+                <UserMinus size={15} />
+                {t("ลบเพื่อน")}
+              </button>
+            </>
+          ) : (
+            <>
+              <button
+                onClick={() => {
+                  onTogglePin(contextMenu.chat.id);
+                  setContextMenu(null);
+                }}
+              >
+                <PinIcon size={15} fill={contextMenu.chat.pinned ? "currentColor" : "none"} />
+                {contextMenu.chat.pinned ? t("เลิกปักหมุด") : t("ปักหมุด")}
+              </button>
+              <button onClick={() => { const target = contextMenu.chat; setContextMenu(null); onSetMuted(target, !mutedIds.has(target.id)); }}>
+                {mutedIds.has(contextMenu.chat.id) ? <Bell size={15} /> : <BellOff size={15} />}
+                {mutedIds.has(contextMenu.chat.id) ? t("เปิดแจ้งเตือนแชตนี้") : t("ปิดแจ้งเตือนแชตนี้")}
+              </button>
+              <button onClick={() => { const target = contextMenu.chat; setContextMenu(null); onSetHidden(target, filter !== "hidden"); }}>
+                <EyeOff size={15} />
+                {filter === "hidden" ? t("เลิกซ่อนแชต") : t("ซ่อนแชต")}
+              </button>
+            </>
+          )}
           {section === "messages" && (contextMenu.chat.kind === "group" || contextMenu.chat.kind === "openchat") ? (
             <button
               onClick={() => {
@@ -5259,6 +5433,9 @@ function Conversation({
   const [pickerTab, setPickerTab] = useState<"sticker" | "emoji">("sticker");
   const [recentStickers, setRecentStickers] = useState<RecentSticker[]>([]);
   const [recentEmoji, setRecentEmoji] = useState<RecentEmoji[]>([]);
+  const [usedStickers, setUsedStickers] = useState<RecentSticker[]>([]);
+  const [sentFlashKey, setSentFlashKey] = useState("");
+  const stickerPickerRef = useRef<HTMLDivElement>(null);
   const [ownedEmoji, setOwnedEmoji] = useState<RecentEmoji[]>([]);
   const [stickerPickerLoading, setStickerPickerLoading] = useState(false);
   const [selectedStickerPackId, setSelectedStickerPackId] = useState<string | null>(null);
@@ -5582,9 +5759,11 @@ function Conversation({
       lineyEngine.request<RecentSticker[]>("sticker.catalog", {}, 45_000),
       lineyEngine.request<RecentEmoji[]>("emoji.catalog", {}, 45_000),
       lineyEngine.request<RecentEmoji[]>("emoji.recent", { limit: 72 }),
+      lineyEngine.request<RecentSticker[]>("sticker.recently_used", { limit: 36 }, 10_000),
     ])
-      .then(([stickers, catalog, emoji]) => {
+      .then(([stickers, catalog, emoji, used]) => {
         if (!cancelled) {
+          setUsedStickers(used.status === "fulfilled" && Array.isArray(used.value) ? used.value : []);
           // A failure to load one collection must not hide the others.
           setRecentStickers(stickers.status === "fulfilled" && Array.isArray(stickers.value) ? stickers.value : []);
           setOwnedEmoji(catalog.status === "fulfilled" && Array.isArray(catalog.value) ? catalog.value : []);
@@ -5604,8 +5783,37 @@ function Conversation({
       group.push(sticker);
       grouped.set(sticker.packageId, group);
     }
-    return [...grouped.entries()];
-  }, [recentStickers]);
+    const packs = [...grouped.entries()];
+    // "Recent" is a synthetic first pack; it is selected by default and the
+    // picker falls back to the first real pack while it is empty.
+    return usedStickers.length ? [[RECENT_STICKER_PACK_ID, usedStickers] as [string, RecentSticker[]], ...packs] : packs;
+  }, [recentStickers, usedStickers]);
+
+  // Keep the picker open between sends; close it on Escape or an outside click.
+  useEffect(() => {
+    if (!stickerPickerOpen) return;
+    const onKey = (event: KeyboardEvent) => { if (event.key === "Escape") setStickerPickerOpen(false); };
+    const onPointer = (event: PointerEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (stickerPickerRef.current?.contains(target as Node) || target?.closest("[data-sticker-toggle]")) return;
+      setStickerPickerOpen(false);
+    };
+    document.addEventListener("keydown", onKey);
+    document.addEventListener("pointerdown", onPointer);
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      document.removeEventListener("pointerdown", onPointer);
+    };
+  }, [stickerPickerOpen]);
+
+  function sendFromPicker(key: string, send: () => void | Promise<void>, remember?: RecentSticker) {
+    setSentFlashKey(key);
+    window.setTimeout(() => setSentFlashKey((current) => current === key ? "" : current), 700);
+    if (remember) {
+      setUsedStickers((current) => [remember, ...current.filter((item) => !(item.packageId === remember.packageId && item.stickerId === remember.stickerId))].slice(0, 36));
+    }
+    void send();
+  }
 
   const emojiPacks = useMemo(() => {
     const grouped = new Map<string, RecentEmoji[]>();
@@ -6431,6 +6639,7 @@ function Conversation({
           />
           <button
             className={`plain-icon ${stickerPickerOpen ? "active" : ""}`}
+            data-sticker-toggle
             disabled={!canSend}
             type="button"
             title={t("สติกเกอร์และ LINE Emoji")}
@@ -6560,12 +6769,12 @@ function Conversation({
           </div>
         ) : null}
         {stickerPickerOpen ? (
-          <div className="sticker-picker" role="dialog" aria-label={t("เลือกสติกเกอร์หรือ LINE Emoji")}>
+          <div className="sticker-picker" ref={stickerPickerRef} role="dialog" aria-label={t("เลือกสติกเกอร์หรือ LINE Emoji")}>
             <div className="sticker-picker-title"><strong>{t("สติกเกอร์ของคุณ")}</strong><button type="button" title={t("ปิด")} onClick={() => setStickerPickerOpen(false)}><X size={15} /></button></div>
             <div className="sticker-picker-tabs"><button className={pickerTab === "sticker" ? "active" : ""} type="button" onClick={() => setPickerTab("sticker")}>{t("สติกเกอร์")}</button><button className={pickerTab === "emoji" ? "active" : ""} type="button" onClick={() => setPickerTab("emoji")}>LINE Emoji</button></div>
             {stickerPickerLoading ? <div className="sticker-picker-empty">{t("กำลังโหลดคลัง…")}</div> : null}
             {!stickerPickerLoading && pickerTab === "sticker" && stickerPacks.length === 0 ? <div className="sticker-picker-empty">{t("ไม่พบสติกเกอร์ที่บัญชีนี้เป็นเจ้าของ")}</div> : null}
-            {!stickerPickerLoading && pickerTab === "sticker" && selectedStickerPack ? <div className="sticker-chooser"><section className="sticker-pack-page"><div className="sticker-pack-label"><span>{t("แพ็ก #{{id}}", { id: selectedStickerPack[0] })}</span><small>{t("{{count}} ตัว · ของคุณ", { count: selectedStickerPack[1].length })}</small></div><div className="sticker-picker-grid">{selectedStickerPack[1].map((sticker) => { const src = `https://stickershop.line-scdn.net/stickershop/v1/sticker/${encodeURIComponent(sticker.stickerId)}/android/${sticker.option === "A" ? "sticker_animation.png" : "sticker.png"}`; return <button key={`${sticker.packageId}:${sticker.stickerId}`} type="button" title={t("ส่งสติกเกอร์ของคุณ")} onClick={() => { setStickerPickerOpen(false); void onSendSticker(sticker); }}><StickerImage src={src} className="sticker-picker-image" fallback={<span className="sticker-picker-unavailable">{t("ไม่พร้อม")}</span>} /></button>; })}</div></section><div className="sticker-pack-tabs" role="tablist" aria-label={t("แพ็กสติกเกอร์")}>{stickerPacks.map(([packageId, stickers]) => { const first = stickers[0]; const fallback = first ? <StickerImage src={`https://stickershop.line-scdn.net/stickershop/v1/sticker/${encodeURIComponent(first.stickerId)}/android/${first.option === "A" ? "sticker_animation.png" : "sticker.png"}`} className="sticker-pack-tab-image" fallback={<span className="sticker-picker-unavailable">{t("ไม่พร้อม")}</span>} /> : <span className="sticker-picker-unavailable">{t("ไม่พร้อม")}</span>; return <button key={packageId} className={packageId === selectedStickerPack[0] ? "active" : ""} role="tab" aria-selected={packageId === selectedStickerPack[0]} type="button" title={`แพ็ก #${packageId}`} onClick={() => setSelectedStickerPackId(packageId)}><StickerPackCover packageId={packageId} fallback={fallback} /></button>; })}</div></div> : null}
+            {!stickerPickerLoading && pickerTab === "sticker" && selectedStickerPack ? <div className="sticker-chooser"><section className="sticker-pack-page"><div className="sticker-pack-label"><span>{selectedStickerPack[0] === RECENT_STICKER_PACK_ID ? t("ล่าสุด") : t("แพ็ก #{{id}}", { id: selectedStickerPack[0] })}</span><small>{selectedStickerPack[0] === RECENT_STICKER_PACK_ID ? t("{{count}} ตัว", { count: selectedStickerPack[1].length }) : t("{{count}} ตัว · ของคุณ", { count: selectedStickerPack[1].length })}</small></div><div className="sticker-picker-grid">{selectedStickerPack[1].map((sticker) => { const src = `https://stickershop.line-scdn.net/stickershop/v1/sticker/${encodeURIComponent(sticker.stickerId)}/android/${sticker.option === "A" ? "sticker_animation.png" : "sticker.png"}`; const stickerKey = `${sticker.packageId}:${sticker.stickerId}`; return <button key={stickerKey} type="button" className={sentFlashKey === stickerKey ? "sent-flash" : ""} title={t("ส่งสติกเกอร์ของคุณ")} onClick={() => sendFromPicker(stickerKey, () => onSendSticker(sticker), sticker)}><StickerImage src={src} className="sticker-picker-image" fallback={<span className="sticker-picker-unavailable">{t("ไม่พร้อม")}</span>} /></button>; })}</div></section><div className="sticker-pack-tabs" role="tablist" aria-label={t("แพ็กสติกเกอร์")}>{stickerPacks.map(([packageId, stickers]) => { const first = stickers[0]; const fallback = first ? <StickerImage src={`https://stickershop.line-scdn.net/stickershop/v1/sticker/${encodeURIComponent(first.stickerId)}/android/${first.option === "A" ? "sticker_animation.png" : "sticker.png"}`} className="sticker-pack-tab-image" fallback={<span className="sticker-picker-unavailable">{t("ไม่พร้อม")}</span>} /> : <span className="sticker-picker-unavailable">{t("ไม่พร้อม")}</span>; if (packageId === RECENT_STICKER_PACK_ID) return <button key={packageId} className={packageId === selectedStickerPack[0] ? "active" : ""} role="tab" aria-selected={packageId === selectedStickerPack[0]} type="button" title={t("ล่าสุด")} onClick={() => setSelectedStickerPackId(packageId)}><Clock size={18} /></button>; return <button key={packageId} className={packageId === selectedStickerPack[0] ? "active" : ""} role="tab" aria-selected={packageId === selectedStickerPack[0]} type="button" title={`แพ็ก #${packageId}`} onClick={() => setSelectedStickerPackId(packageId)}><StickerPackCover packageId={packageId} fallback={fallback} /></button>; })}</div></div> : null}
             {!stickerPickerLoading && pickerTab === "emoji" ? <div className="sticker-chooser">
               <section className="sticker-pack-page">
                 {activeEmojiPackId === BASIC_EMOJI_PACK_ID || !selectedEmojiPack ? <>
@@ -6573,7 +6782,7 @@ function Conversation({
                   <div className="sticker-picker-grid emoji-picker-grid basic-emoji-grid">{BASIC_EMOJI.map((emoji) => <button key={emoji} type="button" title={t("แทรก emoji")} onClick={() => onInsertText(emoji)}><span className="basic-emoji-glyph">{emoji}</span></button>)}</div>
                 </> : <>
                   <div className="sticker-pack-label"><span>LINE Emoji #{selectedEmojiPack[0]}</span><small>{selectedEmojiPack[1].some((item) => item.owned) ? t("ของคุณ") : t("พบในแชต")}</small></div>
-                  <div className="sticker-picker-grid emoji-picker-grid">{selectedEmojiPack[1].map((item) => { const src = lineEmojiUrl(item); return <button key={`${item.productId}:${item.sticonId}`} type="button" title={`ส่ง LINE Emoji · ${item.owned ? t("ของคุณ") : t("พบในแชต")}`} onClick={() => { setStickerPickerOpen(false); void onSendEmoji(item); }}><img src={src} alt="LINE Emoji" loading="lazy" referrerPolicy="no-referrer" /></button>; })}</div>
+                  <div className="sticker-picker-grid emoji-picker-grid">{selectedEmojiPack[1].map((item) => { const src = lineEmojiUrl(item); return <button key={`${item.productId}:${item.sticonId}`} type="button" className={sentFlashKey === `e:${item.productId}:${item.sticonId}` ? "sent-flash" : ""} title={`ส่ง LINE Emoji · ${item.owned ? t("ของคุณ") : t("พบในแชต")}`} onClick={() => sendFromPicker(`e:${item.productId}:${item.sticonId}`, () => onSendEmoji(item))}><img src={src} alt="LINE Emoji" loading="lazy" referrerPolicy="no-referrer" /></button>; })}</div>
                 </>}
               </section>
               {emojiPackTabs}
@@ -7276,6 +7485,9 @@ function NewChatModal({
   friends,
   onStartChat,
   onAddFriend,
+  onFindByPhone,
+  onAddByPhone,
+  onAddByMid,
   onCreateGroup,
   onCreateOpenChat,
   onClose,
@@ -7283,14 +7495,23 @@ function NewChatModal({
   friends: Chat[];
   onStartChat: (friend: Chat) => void;
   onAddFriend: (userId: string) => Promise<Chat>;
+  onFindByPhone: (phone: string) => Promise<Chat>;
+  onAddByPhone: (phone: string) => Promise<Chat>;
+  onAddByMid: (mid: string) => Promise<Chat>;
   onCreateGroup: (name: string, memberMids: string[]) => Promise<Chat>;
   onCreateOpenChat: (name: string, description: string, searchable: boolean) => Promise<Chat>;
   onClose: () => void;
 }) {
-  const { t, td } = useAppTranslation();
+  const { t, td, language } = useAppTranslation();
   const [tab, setTab] = useState<NewChatTab>("chat");
   const [search, setSearch] = useState("");
   const [lineId, setLineId] = useState("");
+  const [addMode, setAddMode] = useState<"id" | "phone" | "requests" | "link">("id");
+  const [requests, setRequests] = useState<Array<{ mid: string; name: string; direction: string }> | null>(null);
+  const [joinLink, setJoinLink] = useState("");
+  const [phoneInput, setPhoneInput] = useState("");
+  const [phoneFound, setPhoneFound] = useState<{ phone: string; friend: Chat } | null>(null);
+  const normalizedPhone = useMemo(() => normalizePhoneE164(phoneInput, defaultDialCode(language)), [phoneInput, language]);
   const [groupName, setGroupName] = useState("");
   const [openChatName, setOpenChatName] = useState("");
   const [openChatDescription, setOpenChatDescription] = useState("");
@@ -7324,6 +7545,87 @@ function NewChatModal({
       onStartChat(friend);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : String(reason));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const loadRequests = async () => {
+    setError("");
+    try {
+      const incoming = await lineyEngine.request<{ items?: Array<{ mid: string; name: string; direction: string }> }>("friend.requests", { direction: "INCOMING" }, 20_000);
+      setRequests(incoming?.items ?? []);
+    } catch (reason) {
+      setRequests([]);
+      setError(reason instanceof Error ? reason.message : String(reason));
+    }
+  };
+
+  const acceptRequest = async (mid: string) => {
+    if (busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      const friend = await onAddByMid(mid);
+      setRequests((current) => (current ?? []).filter((item) => item.mid !== mid));
+      onStartChat(friend);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : String(reason));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const joinByLink = async () => {
+    const link = joinLink.trim();
+    if (!link || busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      const joined = await lineyEngine.request<{ chatId: string; name: string }>("group.join_by_link", { link }, 45_000);
+      setJoinLink("");
+      setError("");
+      window.alert(t("เข้าร่วมกลุ่ม “{{name}}” แล้ว", { name: joined?.name || joined?.chatId }));
+      onClose();
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : String(reason));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const phoneErrorMessage = (reason: unknown) => {
+    const message = reason instanceof Error ? reason.message : String(reason);
+    return /PHONE_NOT_FOUND/.test(message)
+      ? t("ไม่พบผู้ใช้ด้วยเบอร์นี้ หรือเจ้าของบัญชีปิดการค้นหาด้วยเบอร์โทร")
+      : message;
+  };
+
+  const searchPhone = async () => {
+    if (!normalizedPhone || busy) return;
+    setBusy(true);
+    setError("");
+    setPhoneFound(null);
+    try {
+      setPhoneFound({ phone: normalizedPhone, friend: await onFindByPhone(normalizedPhone) });
+    } catch (reason) {
+      setError(phoneErrorMessage(reason));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const confirmAddPhone = async () => {
+    if (!phoneFound || busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      const friend = await onAddByPhone(phoneFound.phone);
+      setPhoneInput("");
+      setPhoneFound(null);
+      onStartChat(friend);
+    } catch (reason) {
+      setError(phoneErrorMessage(reason));
     } finally {
       setBusy(false);
     }
@@ -7391,24 +7693,89 @@ function NewChatModal({
 
         {tab === "friend" ? (
           <div className="new-chat-pane add-friend-pane">
-            <div className="new-chat-hero"><UserPlus size={24}/><div><strong>{t("เพิ่มเพื่อนด้วย LINE ID")}</strong><span>{t("ค้นหา LINE ID แล้วเพิ่มเข้ารายชื่อเพื่อนโดยตรง")}</span></div></div>
-            <label className="new-chat-field">
-              <span>LINE ID</span>
-              <div className="new-chat-input-row">
-                <input
-                  value={lineId}
-                  onChange={(event) => setLineId(event.target.value)}
-                  onKeyDown={(event) => { if (event.key === "Enter") void addFriend(); }}
-                  placeholder={t("เช่น namnarak หรือ @official")}
-                  autoFocus
-                  disabled={busy}
-                />
-                <button className="primary-button" type="button" onClick={() => void addFriend()} disabled={!lineId.trim() || busy}>
-                  {busy ? <LoaderCircle className="spin" size={15}/> : <UserPlus size={15}/>} {t("เพิ่มเพื่อน")}
-                </button>
+            <div className="new-chat-tabs new-chat-subtabs" role="tablist">
+              <button type="button" className={addMode === "id" ? "active" : ""} onClick={() => { setAddMode("id"); setError(""); }}>LINE ID</button>
+              <button type="button" className={addMode === "phone" ? "active" : ""} onClick={() => { setAddMode("phone"); setError(""); }}>{t("เบอร์โทรศัพท์")}</button>
+              <button type="button" className={addMode === "requests" ? "active" : ""} onClick={() => { setAddMode("requests"); void loadRequests(); }}>{t("คำขอเป็นเพื่อน")}</button>
+              <button type="button" className={addMode === "link" ? "active" : ""} onClick={() => { setAddMode("link"); setError(""); }}>{t("เข้ากลุ่มด้วยลิงก์")}</button>
+            </div>
+            {addMode === "id" ? (
+              <>
+                <div className="new-chat-hero"><UserPlus size={24}/><div><strong>{t("เพิ่มเพื่อนด้วย LINE ID")}</strong><span>{t("ค้นหา LINE ID แล้วเพิ่มเข้ารายชื่อเพื่อนโดยตรง")}</span></div></div>
+                <label className="new-chat-field">
+                  <span>LINE ID</span>
+                  <div className="new-chat-input-row">
+                    <input
+                      value={lineId}
+                      onChange={(event) => setLineId(event.target.value)}
+                      onKeyDown={(event) => { if (event.key === "Enter") void addFriend(); }}
+                      placeholder={t("เช่น namnarak หรือ @official")}
+                      autoFocus
+                      disabled={busy}
+                    />
+                    <button className="primary-button" type="button" onClick={() => void addFriend()} disabled={!lineId.trim() || busy}>
+                      {busy ? <LoaderCircle className="spin" size={15}/> : <UserPlus size={15}/>} {t("เพิ่มเพื่อน")}
+                    </button>
+                  </div>
+                </label>
+                <div className="new-chat-note"><Info size={14}/><span>{t("บัญชีที่ปิดการค้นหาด้วย LINE ID จะค้นหาไม่พบตามข้อจำกัดของ LINE")}</span></div>
+              </>
+            ) : addMode === "requests" ? (
+              <div className="new-chat-friends">
+                {requests === null ? <div className="new-chat-empty"><LoaderCircle className="spin" size={22}/></div>
+                  : requests.length === 0 ? <div className="new-chat-empty"><UserPlus size={22}/><strong>{t("ไม่มีคำขอเป็นเพื่อน")}</strong></div>
+                  : requests.map((item) => (
+                    <div className="new-chat-friend" key={item.mid}>
+                      <span className="new-chat-friend-copy"><strong>{item.name || "LINE User"}</strong></span>
+                      <button className="primary-button" type="button" onClick={() => void acceptRequest(item.mid)} disabled={busy}><UserPlus size={15}/> {t("รับเป็นเพื่อน")}</button>
+                    </div>
+                  ))}
               </div>
-            </label>
-            <div className="new-chat-note"><Info size={14}/><span>{t("บัญชีที่ปิดการค้นหาด้วย LINE ID จะค้นหาไม่พบตามข้อจำกัดของ LINE")}</span></div>
+            ) : addMode === "link" ? (
+              <label className="new-chat-field">
+                <span>{t("ลิงก์เชิญกลุ่ม")}</span>
+                <div className="new-chat-input-row">
+                  <input value={joinLink} onChange={(event) => setJoinLink(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") void joinByLink(); }} placeholder="https://line.me/R/ti/g/…" autoFocus disabled={busy} />
+                  <button className="primary-button" type="button" onClick={() => void joinByLink()} disabled={!joinLink.trim() || busy}>{busy ? <LoaderCircle className="spin" size={15}/> : <Users size={15}/>} {t("เข้าร่วม")}</button>
+                </div>
+              </label>
+            ) : (
+              <>
+                <div className="new-chat-hero"><UserPlus size={24}/><div><strong>{t("เพิ่มเพื่อนด้วยเบอร์โทรศัพท์")}</strong><span>{t("ค้นหาเบอร์โทร ตรวจสอบว่าเป็นคนที่ต้องการ แล้วจึงเพิ่มเป็นเพื่อน")}</span></div></div>
+                <label className="new-chat-field">
+                  <span>{t("เบอร์โทรศัพท์")}</span>
+                  <div className="new-chat-input-row">
+                    <input
+                      value={phoneInput}
+                      inputMode="tel"
+                      onChange={(event) => { setPhoneInput(event.target.value); setPhoneFound(null); }}
+                      onKeyDown={(event) => { if (event.key === "Enter") void searchPhone(); }}
+                      placeholder={t("เช่น 0812345678 หรือ +66812345678")}
+                      autoFocus
+                      disabled={busy}
+                    />
+                    <button className="primary-button" type="button" onClick={() => void searchPhone()} disabled={!normalizedPhone || busy}>
+                      {busy && !phoneFound ? <LoaderCircle className="spin" size={15}/> : <Search size={15}/>} {t("ค้นหา")}
+                    </button>
+                  </div>
+                </label>
+                {phoneInput.trim() ? (
+                  <div className="new-chat-note"><Info size={14}/><span>{normalizedPhone ? t("จะค้นหาเบอร์ {{phone}}", { phone: normalizedPhone }) : t("ใส่เบอร์ในรูปแบบสากล เช่น +66812345678")}</span></div>
+                ) : null}
+                {phoneFound ? (
+                  <div className="new-chat-friends">
+                    <div className="new-chat-friend selected">
+                      <Avatar chat={phoneFound.friend} />
+                      <span className="new-chat-friend-copy"><strong>{phoneFound.friend.name}</strong><span>{phoneFound.phone}</span></span>
+                      <button className="primary-button" type="button" onClick={() => void confirmAddPhone()} disabled={busy}>
+                        {busy ? <LoaderCircle className="spin" size={15}/> : <UserPlus size={15}/>} {t("เพิ่มเพื่อน")}
+                      </button>
+                    </div>
+                  </div>
+                ) : null}
+                <div className="new-chat-note"><Info size={14}/><span>{t("บัญชีที่ปิดการค้นหาด้วยเบอร์โทรศัพท์จะค้นหาไม่พบตามข้อจำกัดของ LINE")}</span></div>
+              </>
+            )}
           </div>
         ) : tab === "openchat" ? (
           <div className="new-chat-pane add-friend-pane">
@@ -7509,6 +7876,7 @@ function SettingsModal({ initialTab, themeMode, dark, settings, callAvailable, o
       { id: "รูปภาพ", name: "รูปภาพและสื่อ", icon: Image, description: "การดูรูป ดาวน์โหลดสื่อ และการจัดเก็บแคช" },
       { id: "โทร", name: "การโทร", icon: Phone, description: "สถานะการโทรและความสามารถที่รองรับ" },
       { id: "เพื่อน", name: "เพื่อน", icon: UserPlus, description: "ตรวจสอบรายชื่อเพื่อนและการซิงก์" },
+      { id: "บริการ LINE", name: "บริการ LINE", icon: Sparkles, description: "คำเชิญกลุ่ม ติดตามบัญชี Voom บอร์ดวันเกิด และ LIFF" },
       { id: "OpenChat", name: "OpenChat", icon: Sparkles, description: "จัดการการแสดงผลและข้อมูลห้อง OpenChat" },
     ] },
     { title: "ระบบ", pages: [
@@ -7572,6 +7940,7 @@ function SettingsModal({ initialTab, themeMode, dark, settings, callAvailable, o
           {tab === "รูปภาพ" && <MediaSettings settings={settings} onSetting={onSetting} />}
           {tab === "โทร" && <CallSettings available={callAvailable} />}
           {tab === "เพื่อน" && <div className="settings-scroll"><FriendSyncDiagnostics /></div>}
+          {tab === "บริการ LINE" && <LineServicesSettings />}
           {tab === "ขั้นสูง" && <AdvancedSettings onClearHistory={onClearHistory} onFullSync={onFullSync} />}
           {tab === "นักพัฒนา" && <DeveloperSettings settings={settings} onSetting={onSetting} />}
           {tab === "เกี่ยวกับ" && <AboutSettings />}

@@ -8,7 +8,7 @@ import { isTransientAuthFailure } from "../auth-errors";
 import { retryTransient } from "../retry";
 import { listLineAlbums, listLineAlbumPhotos, previewLineAlbumCover, previewLineAlbumPhoto } from "./albums";
 import { listNotes, getNote, createNote, updateNote, deleteNote, likeNote, commentNote } from "./notes";
-import { renameGroup, inviteGroupFriends, leaveGroup, leaveSquareChat, renameFriend, setFriendFavorite, setFriendMuted } from "./social";
+import { renameGroup, inviteGroupFriends, leaveGroup, leaveSquareChat, renameFriend, setFriendFavorite, setFriendMuted, setFriendHidden, removeFriend, setTalkChatHidden, setTalkChatMuted, blockFriend, unblockFriend, listBlockedFriendIds, kickGroupMembers, cancelGroupInvitations, respondGroupInvitation, issueGroupInviteLink, joinGroupByTicket, listChatAnnouncements, createChatAnnouncement, removeChatAnnouncement, listGroupMembers, listFriendRequests, followAccount, getChatBgm, setChatBgm, readVoomFeed, readBirthdayBoard, issueLiffToken, listPendingGroupInvitations, birthdayBoardAction, readVoomStatus } from "./social";
 import { uploadProfileAvatar } from "./profile-media";
 import { loginWithAuthToken, loginWithPassword, loginWithQR, Client as LineJsRuntimeClient, SquareMessage, TalkMessage, User as LineJsUser, type Client } from "@evex/linejs";
 import { BaseClient } from "@evex/linejs/base";
@@ -75,6 +75,32 @@ export const LineJsAdapter = {
   renameFriend,
   setFriendFavorite,
   setFriendMuted,
+  setFriendHidden,
+  removeFriend,
+  setTalkChatHidden,
+  setTalkChatMuted,
+  blockFriend,
+  unblockFriend,
+  listBlockedFriendIds,
+  kickGroupMembers,
+  cancelGroupInvitations,
+  respondGroupInvitation,
+  issueGroupInviteLink,
+  joinGroupByTicket,
+  listChatAnnouncements,
+  createChatAnnouncement,
+  removeChatAnnouncement,
+  listGroupMembers,
+  listFriendRequests,
+  followAccount,
+  getChatBgm,
+  setChatBgm,
+  readVoomFeed,
+  readBirthdayBoard,
+  issueLiffToken,
+  listPendingGroupInvitations,
+  birthdayBoardAction,
+  readVoomStatus,
   uploadProfileAvatar,
   loginWithQR,
   loginWithBrandedQR,
@@ -96,6 +122,8 @@ export const LineJsAdapter = {
   getChatMetadataBatch,
   findContactBySearchIdOrTicketV3,
   addFriendByUserId,
+  findContactByPhoneV3,
+  addFriendByPhoneResolved,
   addFriendByMid,
   createTalkChat,
   createSquare,
@@ -300,6 +328,33 @@ export async function getChatMetadataBatch(client: Client, chatMids: string[]): 
 
 export function findContactBySearchIdOrTicketV3(client: LineClient, searchId: string) {
   return (client as any).base.relation.findContactBySearchIdOrTicketV3({ searchId });
+}
+
+/**
+ * LINE now answers "API method not capable" for findContactByPhoneV3 (seen live), so fall back to the
+ * older Talk findContactsByPhone, which returns contacts keyed by the phone number.
+ */
+export async function findContactByPhoneV3(client: LineClient, phone: string) {
+  const base = (client as any).base;
+  try {
+    return await base.relation.findContactByPhoneV3({ phone });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    if (!/API method not capable/i.test(message)) throw error;
+  }
+  const found = await base.talk.findContactsByPhone({ phones: [phone] });
+  const contacts = Object.values(found ?? {}) as unknown[];
+  return contacts[0] ?? null;
+}
+
+/** Adds a contact that was already resolved from a phone number, with the official client's tracking metadata. */
+export function addFriendByPhoneResolved(client: LineClient, mid: string, phone: string) {
+  return (client as any).base.relation.addFriendByMid({
+    mid,
+    reference: '{"screen":"friendAdd:phoneSearch","spec":"native"}',
+    trackingMetaType: 2,
+    trackingMetaHint: phone,
+  });
 }
 
 export function addFriendByUserId(client: LineClient, userId: string) {

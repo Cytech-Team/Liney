@@ -487,4 +487,30 @@ describe("E2EE pending recovery index", () => {
     expect(database.getMessage("default", "u-peer", "normal")).toMatchObject({ text: "hello", unsent: false });
     database.close();
   });
+
+  test("recent stickers list sent ones first, de-duplicated; hidden items round-trip", () => {
+    const root = mkdtempSync(join(tmpdir(), "liney-recent-sticker-test-"));
+    const db = new LineyDatabase(join(root, "liney.sqlite"));
+    const accountId = "test";
+    db.upsertChat(accountId, { id: "room", kind: "dm", name: "room", preview: "" });
+    const sticker = (id: string, stickerId: string, isMine: boolean, createdTime: number) =>
+      db.upsertMessage(accountId, {
+        id, chatId: "room", kind: "dm", text: "", contentType: 7, isMine, createdTime,
+        raw: { contentMetadata: { STKPKGID: "100", STKID: stickerId, STKVER: "1" } },
+      });
+    sticker("m1", "1", true, 100);
+    sticker("m2", "2", false, 400);
+    sticker("m3", "3", true, 300);
+    sticker("m4", "1", true, 500);
+    expect(db.listRecentStickers(accountId, 10).map((item) => item.stickerId)).toEqual(["1", "3", "2"]);
+    expect(db.listRecentStickers(accountId, 2).map((item) => item.stickerId)).toEqual(["1", "3"]);
+
+    db.setHiddenItem(accountId, "chat", "room", true);
+    db.setHiddenItem(accountId, "mute", "room", true);
+    expect(db.listHiddenItems(accountId, "chat").map((item) => item.id)).toEqual(["room"]);
+    expect(db.listHiddenItems(accountId, "mute").map((item) => item.id)).toEqual(["room"]);
+    db.setHiddenItem(accountId, "chat", "room", false);
+    expect(db.listHiddenItems(accountId, "chat")).toEqual([]);
+    expect(db.listHiddenItems(accountId, "friend")).toEqual([]);
+  });
 });

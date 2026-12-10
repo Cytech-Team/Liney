@@ -238,6 +238,18 @@ const liveMessageOverlayKeys = new Set<string>();
 // Rooms the user left during this session. The server can keep returning them
 // for a moment, so keep them filtered until the next login.
 const leftChatIds = new Set<string>();
+
+/** Friends the user hid or removed. Persisted locally so cached lists never resurrect them. */
+function filterHiddenFriends<T extends { id?: unknown }>(friends: T[]): T[] {
+  const hidden = new Set(database.listHiddenItems(ACCOUNT_ID, "friend").map((item) => item.id));
+  return hidden.size ? friends.filter((friend) => !hidden.has(String(friend?.id ?? ""))) : friends;
+}
+const E164_PATTERN = /^\+[1-9]\d{6,14}$/;
+function requirePhoneE164(value: unknown): string {
+  const phone = String(value ?? "").trim();
+  if (!E164_PATTERN.test(phone)) throw new Error("phone number must be in international format (E.164)");
+  return phone;
+}
 let preSyncedChats: any[] | null = null;
 let preSyncedFriends: any[] | null = null;
 let preSyncedOpenChats: any[] | null = null;
@@ -630,7 +642,14 @@ function errorInfo(error: unknown): { code: string; message: string; retryable: 
           : /protocol version/i.test(message)
             ? "PROTOCOL_VERSION_UNSUPPORTED"
             : "ENGINE_ERROR";
-  return { code, message, retryable: isRetryableError(error) };
+  return { code, message: friendlyLineReason(message), retryable: isRetryableError(error) };
+}
+/** LINE answers some refusals with an opaque `{code, reason}`; give those a readable explanation (seen live). */
+function friendlyLineReason(message: string): string {
+  if (message.includes("ABUSE_BLOCK")) return "LINE ปิดกั้นคำขอนี้ชั่วคราว (ใช้บ่อยเกินไป) ลองใหม่ภายหลัง";
+  if (message.includes("INCOMPATIBLE_APP_VERSION")) return "LINE ไม่รองรับฟีเจอร์นี้สำหรับแอปเดสก์ท็อป";
+  if (message.includes("WEBVIEW_NOT_ALLOWED")) return "LINE ไม่อนุญาตบริการนี้สำหรับแอปเดสก์ท็อป";
+  return message;
 }
 const mediaWorker = new MediaWorker(
   (event) => emit(event),
@@ -2930,12 +2949,13 @@ async function loadFriendsList(persist = true, canPersist: () => boolean = () =>
   const cachedFriends = new Map(
     database.listChats(ACCOUNT_ID, "dm").map((chat) => [chat.id, chat]),
   );
+  const hiddenFriendIds = new Set(database.listHiddenItems(ACCOUNT_ID, "friend").map((item) => item.id));
   const contacts = users.map((user) => {
     const raw = user?.raw ?? {};
     const mid = String(user?.mid ?? raw?.targetUserMid ?? "").trim();
     const contact = raw?.contact ?? raw?.targetProfileDetail ?? raw;
     return { mid, raw, contact };
-  }).filter(({ mid }) => mid.startsWith("u"));
+  }).filter(({ mid }) => mid.startsWith("u") && !hiddenFriendIds.has(mid));
   const friendsByMid = new Map<string, any>();
   for (const { mid, raw, contact } of contacts) {
     // Contact profile endpoints often omit favoriteTime entirely. Treat an
@@ -6600,7 +6620,7 @@ async function handle(request: any) {
     const features = ["talk", "openchat", "media", "asset-proxy", "e2ee", "session-restore", "history-sqlite", "outbox", "talk-read-range", "e2ee-media", "forward"];
     if (callStatus.enabled) features.push("call-audio-1to1");
     if (callStatus.incomingAnswer) features.push("call-audio-incoming");
-    features.push("album-read", "profile-update", "note-list", "note-create", "note-edit", "note-delete", "note-like", "note-comment", "note-image-upload", "group-rename", "group-invite", "group-leave", "friend-rename", "friend-favorite", "friend-mute", "profile-avatar-upload");
+    features.push("album-read", "profile-update", "note-list", "note-create", "note-edit", "note-delete", "note-like", "note-comment", "note-image-upload", "group-rename", "group-invite", "group-leave", "friend-rename", "friend-favorite", "friend-mute", "friend-hide", "friend-remove", "friend-add-by-phone", "chat-hide", "chat-mute", "friend-block", "group-kick", "group-invite-link", "group-join-by-link", "group-announcements", "chat-hide-server", "group-members", "friend-requests", "account-follow", "chat-bgm", "voom-feed", "birthday-board", "liff-token", "group-pending-invites", "birthday-actions", "profile-avatar-upload");
     emit({
       id,
       ok: true,
@@ -6621,7 +6641,7 @@ async function handle(request: any) {
     return;
   }
 
-  if (method.startsWith("group.") || method.startsWith("friend.")) {
+  if (method.startsWith("group.") || method.startsWith("friend.") || method.startsWith("account.") || method.startsWith("chat.bgm.") || method.startsWith("voom.") || method.startsWith("birthday.") || method.startsWith("liff.")) {
     if (!client) { replyError(id, new Error("not authenticated")); return; }
     try {
       const params = request?.params ?? {};
@@ -6650,11 +6670,83 @@ async function handle(request: any) {
           const mid = String(params.mid ?? "").trim();
           if (!/^u[a-f0-9]{32}$/i.test(mid)) throw new Error("valid user mid is required");
           await LineJsAdapter.addFriendByMid(client, mid);
+          database.setHiddenItem(ACCOUNT_ID, "friend", mid, false);
           const friends = await loadFriendsList(true);
           const friend = friends.find((item: any) => String(item?.id ?? "") === mid)
             ?? { id: mid, name: "LINE User", kind: "dm", avatarUrl: "" };
           emit({ type: "event.chats.updated", kind: "friends", chats: friends });
           result = friend;
+          break;
+        }
+        case "friend.block": result = await LineJsAdapter.blockFriend(client, params.mid); break;
+        case "friend.unblock": result = await LineJsAdapter.unblockFriend(client, params.mid); break;
+        case "friend.blocked_list": result = { mids: await LineJsAdapter.listBlockedFriendIds(client) }; break;
+        case "group.kick": result = await LineJsAdapter.kickGroupMembers(client, params.chatId, params.mids); break;
+        case "group.cancel_invite": result = await LineJsAdapter.cancelGroupInvitations(client, params.chatId, params.mids); break;
+        case "group.invitation": result = await LineJsAdapter.respondGroupInvitation(client, params.chatId, params.accept); break;
+        case "group.invite_link": result = await LineJsAdapter.issueGroupInviteLink(client, params.chatId); break;
+        case "group.join_by_link": result = await LineJsAdapter.joinGroupByTicket(client, params.link); break; // delta sync follows below
+        case "group.announcements": result = { items: await LineJsAdapter.listChatAnnouncements(client, params.chatId) }; break;
+        case "group.announce": result = await LineJsAdapter.createChatAnnouncement(client, params.chatId, params.messageId, params.text); break;
+        case "group.unannounce": result = await LineJsAdapter.removeChatAnnouncement(client, params.chatId, params.seq); break;
+        case "group.pending_invites": result = { items: await LineJsAdapter.listPendingGroupInvitations(client) }; break;
+        case "group.members": result = await LineJsAdapter.listGroupMembers(client, params.chatId); break;
+        case "friend.requests": result = { items: await LineJsAdapter.listFriendRequests(client, params.direction) }; break;
+        case "account.follow": result = await LineJsAdapter.followAccount(client, params.mid, params.follow); break;
+        case "chat.bgm.get": result = await LineJsAdapter.getChatBgm(client, params.chatId); break;
+        case "chat.bgm.set": result = await LineJsAdapter.setChatBgm(client, params.chatId, params.info ?? null); break;
+        case "voom.status": result = await LineJsAdapter.readVoomStatus(client); break;
+        case "voom.feed": result = await LineJsAdapter.readVoomFeed(client, params.postLimit); break;
+        case "birthday.action": result = await LineJsAdapter.birthdayBoardAction(client, params.action, params); break;
+        case "birthday.board": result = await LineJsAdapter.readBirthdayBoard(client, params.homeId); break;
+        case "liff.token": result = await LineJsAdapter.issueLiffToken(client, params.liffId, params.chatMid); break;
+        case "friend.find_by_phone": {
+          const phone = requirePhoneE164(params.phone);
+          const contact: any = await LineJsAdapter.findContactByPhoneV3(client, phone);
+          const mid = String(contact?.mid ?? "").trim();
+          if (!/^u[a-f0-9]{32}$/i.test(mid)) throw new Error("PHONE_NOT_FOUND");
+          result = {
+            id: mid,
+            name: String(contact?.displayNameOverridden || contact?.displayName || "LINE User"),
+            kind: "dm",
+            avatarUrl: talkProfileImageUrl(mid, contact?.pictureStatus || contact?.picturePath),
+            statusMessage: String(contact?.statusMessage ?? ""),
+          };
+          break;
+        }
+        case "friend.add_by_phone": {
+          const phone = requirePhoneE164(params.phone);
+          const contact: any = await LineJsAdapter.findContactByPhoneV3(client, phone);
+          const mid = String(contact?.mid ?? "").trim();
+          if (!/^u[a-f0-9]{32}$/i.test(mid)) throw new Error("PHONE_NOT_FOUND");
+          await LineJsAdapter.addFriendByPhoneResolved(client, mid, phone);
+          database.setHiddenItem(ACCOUNT_ID, "friend", mid, false);
+          const friends = await loadFriendsList(true);
+          const friend = friends.find((item: any) => String(item?.id ?? "") === mid) ?? {
+            id: mid,
+            name: String(contact?.displayNameOverridden || contact?.displayName || "LINE User"),
+            kind: "dm",
+            avatarUrl: talkProfileImageUrl(mid, contact?.pictureStatus || contact?.picturePath),
+            statusMessage: String(contact?.statusMessage ?? ""),
+          };
+          emit({ type: "event.chats.updated", kind: "friends", chats: friends });
+          result = friend;
+          break;
+        }
+        case "friend.hide": {
+          const mid = String(params.mid ?? "").trim();
+          const hidden = params.hidden !== false;
+          await LineJsAdapter.setFriendHidden(client, mid, hidden);
+          database.setHiddenItem(ACCOUNT_ID, "friend", mid, hidden);
+          result = { hidden };
+          break;
+        }
+        case "friend.remove": {
+          const mid = String(params.mid ?? "").trim();
+          await LineJsAdapter.removeFriend(client, mid);
+          // Keep the 1:1 history; just stop listing the person as a friend.
+          database.setHiddenItem(ACCOUNT_ID, "friend", mid, true);
+          result = { removed: true };
           break;
         }
         case "friend.rename": result = await LineJsAdapter.renameFriend(client, params.mid, params.name); break;
@@ -6981,14 +7073,51 @@ async function handle(request: any) {
       return;
     }
 
+    if (method === "chat.local_flags") {
+      emit({
+        id,
+        ok: true,
+        result: {
+          hidden: database.listHiddenItems(ACCOUNT_ID, "chat"),
+          muted: database.listHiddenItems(ACCOUNT_ID, "mute").map((item) => item.id),
+        },
+      });
+      return;
+    }
+
+    if (method === "chat.set_hidden" || method === "chat.set_muted") {
+      const chatId = String(request?.params?.chatId ?? "").trim();
+      if (!chatId || chatId.length > 128) throw new Error("chat id is required");
+      const flag = request?.params?.value !== false;
+      if (method === "chat.set_hidden") {
+        database.setHiddenItem(ACCOUNT_ID, "chat", chatId, flag);
+        // Mirror to LINE so other devices agree; the local state is the source of truth if this fails.
+        if (client && /^[ucr][a-f0-9]{32}$/i.test(chatId)) {
+          await LineJsAdapter.setTalkChatHidden(client, chatId, flag).catch(() => undefined);
+        }
+      } else {
+        database.setHiddenItem(ACCOUNT_ID, "mute", chatId, flag);
+        // 1:1 chats also mirror the setting to LINE so other devices agree.
+        // Best effort: a failure must not undo the local mute.
+        if (client && /^u[a-f0-9]{32}$/i.test(chatId)) {
+          await LineJsAdapter.setFriendMuted(client, chatId, flag).catch(() => undefined);
+        }
+        else if (client && /^[cr][a-f0-9]{32}$/i.test(chatId)) {
+          await LineJsAdapter.setTalkChatMuted(client, chatId, flag).catch(() => undefined);
+        }
+      }
+      emit({ id, ok: true, result: { chatId, value: flag } });
+      return;
+    }
+
     if (method === "friends.list") {
       if (preSyncedFriends) {
-        const synced = preSyncedFriends;
+        const synced = filterHiddenFriends(preSyncedFriends);
         preSyncedFriends = null;
         emit({ id, ok: true, result: synced });
         return;
       }
-      const cached = collapseTalkIdentityAliases(database.listChats(ACCOUNT_ID, "dm"));
+      const cached = filterHiddenFriends(collapseTalkIdentityAliases(database.listChats(ACCOUNT_ID, "dm")));
       if (cached.length) {
         // Cache may contain non-friend dm as well; better to show cache than fail offline
         emit({ id, ok: true, result: cached });
@@ -7037,6 +7166,7 @@ async function handle(request: any) {
       const mid = String(contact?.mid ?? "").trim();
       if (!mid.startsWith("u")) throw new Error("LINE ID นี้ไม่พบผู้ใช้ที่เพิ่มเป็นเพื่อนได้");
       await LineJsAdapter.addFriendByUserId(client, userId);
+      database.setHiddenItem(ACCOUNT_ID, "friend", mid, false);
 
       // Refresh the durable friend cache so the new friend is immediately
       // available to New Chat without restarting Liney.
@@ -7537,7 +7667,7 @@ async function handle(request: any) {
       const createdAt = Number(request?.params?.createdAt ?? Date.now());
       const relatedMessageId = String(request?.params?.relatedMessageId ?? "").trim() || undefined;
       const contentMetadata = mentionContentMetadata(request?.params?.contentMetadata);
-      if (!chatId || !text) throw new Error("chatId and text are required");
+      if (!chatId || !text.trim()) throw new Error("chatId and text are required");
       if (database.getOutbox(ACCOUNT_ID, localId)) throw new Error("a message with this localId already exists");
       const record: OutboxRecord = {
         localId,
@@ -7745,6 +7875,12 @@ async function handle(request: any) {
     if (method === "sticker.catalog") {
       // The picker needs every entry; 36 recent stickers are not a full pack.
       emit({ id, ok: true, result: await listOwnedStickers() });
+      return;
+    }
+
+    if (method === "sticker.recently_used") {
+      const limit = Math.max(1, Math.min(Number(request?.params?.limit ?? 36), 60));
+      emit({ id, ok: true, result: database.listRecentStickers(ACCOUNT_ID, limit) });
       return;
     }
 

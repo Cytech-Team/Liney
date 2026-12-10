@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { decodeMediaBase64, MediaWorker } from "./media-worker";
@@ -32,6 +32,23 @@ describe("media worker", () => {
     await expect(worker.read({ filePath: "/etc/hosts" }, "job-path", new AbortController().signal))
       .rejects.toThrow("outside the allowed user/temp directories");
     expect(() => decodeMediaBase64("not base64!" as string)).toThrow("not valid base64");
+  });
+
+  test("accepts files under a symlinked root and rejects empty or non-regular files", async () => {
+    const base = mkdtempSync(join(tmpdir(), "liney-media-worker-link-"));
+    const real = join(base, "var-home");
+    mkdirSync(real);
+    const link = join(base, "home");
+    symlinkSync(real, link);
+    writeFileSync(join(real, "a.bin"), "hi");
+    writeFileSync(join(real, "empty.bin"), "");
+    mkdirSync(join(real, "dir"));
+    const worker = new MediaWorker(() => undefined, undefined, [link]);
+    const signal = new AbortController().signal;
+    const bytes = await worker.read({ filePath: join(link, "a.bin") }, "j1", signal);
+    expect(new TextDecoder().decode(bytes)).toBe("hi");
+    await expect(worker.read({ filePath: join(real, "empty.bin") }, "j2", signal)).rejects.toThrow("is empty");
+    await expect(worker.read({ filePath: join(real, "dir") }, "j3", signal)).rejects.toThrow("not a regular file");
   });
 
   test("cancels an active job and emits a cancellation error", async () => {
