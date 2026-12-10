@@ -10,6 +10,12 @@ export function getLocaleTag(language: AppLanguage): string {
 }
 
 const ENGLISH_TRANSLATIONS: Record<string, string> = {
+  "ร่วมอวยพร": "Celebrate",
+  "ยกเลิกอวยพร": "Cancel celebration",
+  "ข้อความอวยพร": "Greeting text",
+  "ส่งการ์ด": "Send card",
+  "รหัสเพลงประกอบห้อง (BGM)": "Chat BGM id",
+  "ตั้ง BGM": "Set BGM",
   "บริการ LINE": "LINE services",
   "คำเชิญเข้ากลุ่ม": "Group invitations",
   "โหลดคำเชิญ": "Load invitations",
@@ -984,6 +990,12 @@ const ENGLISH_TRANSLATIONS: Record<string, string> = {
 };
 
 const ZH_TW_TRANSLATIONS: Record<string, string> = {
+  "ร่วมอวยพร": "一起祝福",
+  "ยกเลิกอวยพร": "取消祝福",
+  "ข้อความอวยพร": "祝福內容",
+  "ส่งการ์ด": "送出卡片",
+  "รหัสเพลงประกอบห้อง (BGM)": "聊天室 BGM 代碼",
+  "ตั้ง BGM": "設定 BGM",
   "บริการ LINE": "LINE 服務",
   "คำเชิญเข้ากลุ่ม": "群組邀請",
   "โหลดคำเชิญ": "載入邀請",

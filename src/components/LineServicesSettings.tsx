@@ -30,6 +30,8 @@ export function LineServicesSettings() {
   const [voomTexts, setVoomTexts] = useState<string[] | null>(null);
   const [homeId, setHomeId] = useState("");
   const [birthday, setBirthday] = useState<{ boardId: string; texts: string[] } | null>(null);
+  const [cardMid, setCardMid] = useState("");
+  const [cardText, setCardText] = useState("");
   const [liffId, setLiffId] = useState("");
   const [liffResult, setLiffResult] = useState("");
   const [followMid, setFollowMid] = useState("");
@@ -102,7 +104,23 @@ export function LineServicesSettings() {
           setBirthday({ boardId: result?.boardId ?? "", texts: collectTexts(result?.cards) });
         })}>{spin("birthday")} {t("โหลดบอร์ด")}</button>
       </div>
-      {birthday ? <><p>Board: {birthday.boardId || "—"}</p><ul>{birthday.texts.map((text, index) => <li key={index}>{text}</li>)}</ul></> : null}
+      {birthday ? <>
+        <p>Board: {birthday.boardId || "—"}</p>
+        <ul>{birthday.texts.map((text, index) => <li key={index}>{text}</li>)}</ul>
+        <div className="new-chat-input-row">
+          {[["celebrate", t("ร่วมอวยพร")], ["cancel_celebration", t("ยกเลิกอวยพร")]].map(([action, label]) => <button key={action} className="secondary-button" type="button" disabled={!birthday.boardId || Boolean(busy)} onClick={() => void run(action, async () => {
+            await lineyEngine.request("birthday.action", { action, boardId: birthday.boardId }, 30_000);
+          })}>{label}</button>)}
+        </div>
+        <div className="new-chat-input-row">
+          <input value={cardMid} onChange={(event) => setCardMid(event.target.value)} placeholder="MID (u…)" aria-label="MID" />
+          <input value={cardText} maxLength={500} onChange={(event) => setCardText(event.target.value)} placeholder={t("ข้อความอวยพร")} aria-label={t("ข้อความอวยพร")} />
+          <button className="primary-button" type="button" disabled={!birthday.boardId || !cardMid.trim() || !cardText.trim() || Boolean(busy)} onClick={() => void run("card", async () => {
+            await lineyEngine.request("birthday.action", { action: "create_card", boardId: birthday.boardId, celebratorMid: cardMid.trim(), text: cardText.trim() }, 30_000);
+            setCardText("");
+          })}>{spin("card")} {t("ส่งการ์ด")}</button>
+        </div>
+      </> : null}
     </section>
 
     <section className="setting-row-block">

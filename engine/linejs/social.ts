@@ -365,3 +365,31 @@ export async function listPendingGroupInvitations(client: Client) {
     name: String(chat?.chatName ?? ""),
   })).filter((item: { chatId: string }) => item.chatId);
 }
+
+const BOARD_ID = /^[A-Za-z0-9_-]{1,64}$/;
+/** Birthday-board write actions; every id is validated before it reaches LINE's REST API. */
+export async function birthdayBoardAction(client: Client, action: unknown, params: Record<string, unknown> = {}) {
+  const board = (client as any).birthdayBoard;
+  const id = (value: unknown, label: string) => {
+    if (typeof value !== "string" || !BOARD_ID.test(value)) throw new TypeError(`A valid ${label} is required`);
+    return value;
+  };
+  switch (action) {
+    case "like": return board.createCardLike(id(params.boardId, "board id"), id(params.cardId, "card id"));
+    case "unlike": return board.cancelCardLike(id(params.boardId, "board id"), id(params.cardId, "card id"));
+    case "delete_card": return board.deleteCard(id(params.boardId, "board id"), id(params.cardId, "card id"));
+    case "celebrate": return board.celebrate(id(params.boardId, "board id"));
+    case "cancel_celebration": return board.cancelCelebration(id(params.boardId, "board id"));
+    case "create_card": {
+      const text = typeof params.text === "string" ? params.text.trim() : "";
+      if (!text || text.length > 500) throw new TypeError("Card text must be 1-500 characters");
+      return board.createCard({
+        boardId: id(params.boardId, "board id"),
+        cardStatus: "PUBLISHED",
+        text,
+        celebratorMid: requireFriendMid(params.celebratorMid),
+      });
+    }
+    default: throw new TypeError("Unknown birthday board action");
+  }
+}

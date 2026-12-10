@@ -73,6 +73,7 @@ export function LineChatManageModal({
   }, [room.id, isGroup]);
 
   const [bgm, setBgm] = useState<unknown>(null);
+  const [bgmInput, setBgmInput] = useState("");
   useEffect(() => {
     void lineyEngine.request<{ bgm?: unknown }>("chat.bgm.get", { chatId: room.id }, 20_000)
       .then(result => setBgm(result?.bgm ?? null))
@@ -198,6 +199,10 @@ export function LineChatManageModal({
               <div><h3>{t("ลิงก์เชิญและประกาศ")}</h3><p>{t("สร้างลิงก์ให้คนเข้ากลุ่ม และปักประกาศไว้ด้านบนของแชต")}</p></div>
               <Megaphone size={18}/>
             </div>
+            <form className="liney-manage-rename" onSubmit={event => { event.preventDefault(); const info = bgmInput.trim(); if (info) void request("chat.bgm.set", { chatId: room.id, info }).then(() => { setBgm(info); setBgmInput(""); }); }}>
+              <input aria-label={t("รหัสเพลงประกอบห้อง (BGM)")} maxLength={2000} value={bgmInput} disabled={busy} placeholder={t("รหัสเพลงประกอบห้อง (BGM)")} onChange={event => setBgmInput(event.target.value)} />
+              <button className="liney-button liney-button-secondary" type="submit" disabled={busy || !bgmInput.trim()}>{t("ตั้ง BGM")}</button>
+            </form>
             {bgm ? <div className="liney-manage-action-grid">
               <button type="button" disabled={busy} onClick={() => void request("chat.bgm.set", { chatId: room.id, info: null }).then(() => setBgm(null))}><X size={18}/><span>{t("ล้างเพลงประกอบห้อง (BGM)")}</span><ChevronRight size={17}/></button>
             </div> : null}

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { requireTalkGroupMid, requireTalkChatMid, requireFriendMid, renameGroup, inviteGroupFriends, leaveGroup, leaveSquareChat, renameFriend, setFriendFavorite, setFriendMuted, setFriendHidden, removeFriend, setTalkChatHidden, setTalkChatMuted, blockFriend, unblockFriend, kickGroupMembers, issueGroupInviteLink, joinGroupByTicket, createChatAnnouncement, removeChatAnnouncement, listGroupMembers, listFriendRequests, followAccount, setChatBgm, issueLiffToken, listPendingGroupInvitations } from "./social";
+import { requireTalkGroupMid, requireTalkChatMid, requireFriendMid, renameGroup, inviteGroupFriends, leaveGroup, leaveSquareChat, renameFriend, setFriendFavorite, setFriendMuted, setFriendHidden, removeFriend, setTalkChatHidden, setTalkChatMuted, blockFriend, unblockFriend, kickGroupMembers, issueGroupInviteLink, joinGroupByTicket, createChatAnnouncement, removeChatAnnouncement, listGroupMembers, listFriendRequests, followAccount, setChatBgm, issueLiffToken, listPendingGroupInvitations, birthdayBoardAction } from "./social";
 
 const chatId = `c${"a".repeat(32)}`;
 const mid = `u${"b".repeat(32)}`;
@@ -197,5 +197,18 @@ describe("LINE group and friend commands", () => {
   test("lists pending group invitations", async () => {
     const { client } = fakeClient();
     expect(await listPendingGroupInvitations(client)).toEqual([{ chatId, name: "Inv" }]);
+  });
+  test("birthday board actions validate ids and delegate", async () => {
+    const { client } = fakeClient();
+    const seen: unknown[] = [];
+    (client as any).birthdayBoard = {
+      createCardLike: async (...a: unknown[]) => { seen.push(["like", ...a]); return {}; },
+      createCard: async (a: unknown) => { seen.push(["create", a]); return {}; },
+    };
+    await birthdayBoardAction(client, "like", { boardId: "b1", cardId: "c1" });
+    await birthdayBoardAction(client, "create_card", { boardId: "b1", text: " Happy ", celebratorMid: mid });
+    expect(seen).toEqual([["like", "b1", "c1"], ["create", { boardId: "b1", cardStatus: "PUBLISHED", text: "Happy", celebratorMid: mid }]]);
+    await expect(birthdayBoardAction(client, "like", { boardId: "../x", cardId: "c1" })).rejects.toThrow();
+    await expect(birthdayBoardAction(client, "nope")).rejects.toThrow();
   });
 });

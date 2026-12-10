@@ -18,11 +18,11 @@ exists behind `LineJsAdapter`; "UI" means the React app exposes it.
 | Blocked list | `getBlockedContactIds` | Wired, UI (friend manage modal) |
 | Friend requests | `talk.getFriendRequests` | Wired, UI (Add friend tab "friend requests", accept = add by MID) |
 | Follow / unfollow accounts | `talk.follow/unfollow` | Wired, UI (friend manage modal and Settings → LINE services) |
-| Chat room BGM | `getChatRoomBGMs`, `updateChatRoomBGM` | Wired, UI shows/clears the current BGM (setting one needs LINE MUSIC ids, which are opaque) |
+| Chat room BGM | `getChatRoomBGMs`, `updateChatRoomBGM` | Wired, UI shows/clears the current BGM ; setting takes a LINE MUSIC id pasted by the user |
 | Voom feed | `client.voom.feed` | Wired, read-only UI (Settings → LINE services) |
-| Birthday board | `client.birthdayBoard.*` | Wired, read-only UI (Settings → LINE services); create/delete/like cards not exposed |
+| Birthday board | `client.birthdayBoard.*` | Wired, read-only UI (Settings → LINE services); can celebrate, send and like cards via `birthday.action` |
 | LIFF | `client.liff.getToken` | Wired, UI reports whether a token was issued; the token itself is never shown or logged |
-| Chat-level hide on LINE for OpenChat | none | Local only |
+| Chat-level hide on LINE for OpenChat | none: the Square service only has `hideSquareMemberContents` (hides a member's posts), no chat-level hide | Local only (this is the full extent of what LINEJS offers) |
 
 Everything marked "best effort" falls back to local state if LINE rejects the call. None of the new
 server calls have been exercised against a live account.
