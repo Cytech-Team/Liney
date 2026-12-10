@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { ipcErrorMessage } from "../lib/ipc-error";
 import { AlertTriangle, Ban, Bell, BellOff, Check, ChevronRight, CircleAlert, Heart, Link2, UserMinus, LoaderCircle, Megaphone, PencilLine, Search, ShieldAlert, UserRoundPlus, Users, X } from "lucide-react";
 import { lineyEngine } from "../lib/engine";
 import { useAppTranslation } from "../lib/i18n";
@@ -89,7 +90,7 @@ export function LineChatManageModal({
       await navigator.clipboard.writeText(result.url);
       setNotice(t("คัดลอกลิงก์เชิญแล้ว"));
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : String(cause));
+      setError(ipcErrorMessage(cause));
     } finally {
       setBusy(false);
     }

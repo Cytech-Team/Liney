@@ -243,6 +243,25 @@ function filterHiddenFriends<T extends { id?: unknown }>(friends: T[]): T[] {
   const hidden = new Set(database.listHiddenItems(ACCOUNT_ID, "friend").map((item) => item.id));
   return hidden.size ? friends.filter((friend) => !hidden.has(String(friend?.id ?? ""))) : friends;
 }
+const CONTACT_WRITE_METHODS = new Set(["friend.rename", "friend.favorite", "friend.mute", "friend.hide", "friend.remove", "friend.block", "friend.unblock", "friend.add_by_mid", "friend.add_by_phone"]);
+const METHODS_NEEDING_DELTA_SYNC = new Set(["group.invitation", "group.join_by_link", "group.kick", "group.invite"]);
+let deltaSyncTimer: ReturnType<typeof setTimeout> | undefined;
+/** Coalesce bursts of membership changes into a single delta sync. */
+function scheduleDeltaSync(delayMs = 5_000): void {
+  if (deltaSyncTimer) return;
+  deltaSyncTimer = setTimeout(() => {
+    deltaSyncTimer = undefined;
+    void startSync("delta").catch(() => undefined);
+  }, delayMs);
+}
+/** Mirror a contact setting that LINE just accepted into the cached 1:1 row and refresh the UI from cache. */
+function applyFriendChatPatch(mid: string, patch: Partial<DatabaseChat>): void {
+  if (!mid) return;
+  const row = database.listChats(ACCOUNT_ID, "dm").find((chat) => chat.id === mid);
+  if (!row) return;
+  database.upsertChat(ACCOUNT_ID, { ...row, ...patch });
+  emit({ type: "event.chats.updated", kind: "friends", chats: filterHiddenFriends(collapseTalkIdentityAliases(database.listChats(ACCOUNT_ID, "dm"))) });
+}
 const E164_PATTERN = /^\+[1-9]\d{6,14}$/;
 function requirePhoneE164(value: unknown): string {
   const phone = String(value ?? "").trim();
@@ -274,6 +293,27 @@ const STICKER_CACHE_TTL_MS = 7 * 24 * 60 * 60_000;
 let ownedEmojiCache: { expiresAt: number; emoji: OwnedEmoji[] } | null = null;
 const EMOJI_CACHE_TTL_MS = 7 * 24 * 60 * 60_000;
 
+/**
+ * LINE answers bursts of contact traffic with ABUSE_BLOCK. Once seen, stop
+ * every scheduled/background request for a while; retrying only extends it.
+ */
+const ABUSE_COOLDOWN_MS = 5 * 60_000;
+let abuseBlockedUntil = 0;
+function noteAbuseBlock(error: unknown): void {
+  const text = error instanceof Error ? error.message : String(error ?? "");
+  if (text.includes("ABUSE_BLOCK")) abuseBlockedUntil = Date.now() + ABUSE_COOLDOWN_MS;
+}
+function abuseCooldownRemainingMs(): number {
+  return Math.max(0, abuseBlockedUntil - Date.now());
+}
+function abuseCooldownError(): Error {
+  const minutes = Math.max(1, Math.ceil(abuseCooldownRemainingMs() / 60_000));
+  return new Error(`LINE ปิดกั้นคำขอชั่วคราว (ใช้บ่อยเกินไป) รออีกประมาณ ${minutes} นาทีแล้วลองใหม่`);
+}
+/** Background full friend scans are expensive; never start one more often than this. */
+const FRIEND_REFRESH_MIN_INTERVAL_MS = 60_000;
+let lastFriendRefreshAt = 0;
+
 function invalidateChatListRefreshes(): void {
   for (const kind of Object.keys(chatListRefreshGeneration) as ChatListRefreshKind[]) {
     chatListRefreshGeneration[kind] += 1;
@@ -281,11 +321,16 @@ function invalidateChatListRefreshes(): void {
 }
 
 function refreshChatListInBackground(kind: ChatListRefreshKind, loader: ChatListLoader): void {
+  if (abuseCooldownRemainingMs() > 0) return;
+  if (kind === "friends") {
+    if (Date.now() - lastFriendRefreshAt < FRIEND_REFRESH_MIN_INTERVAL_MS) return;
+    lastFriendRefreshAt = Date.now();
+  }
   const generation = ++chatListRefreshGeneration[kind];
   void loader(true, () => Boolean(client) && generation === chatListRefreshGeneration[kind]).then((fresh) => {
     if (!client || generation !== chatListRefreshGeneration[kind]) return;
     emit({ type: "event.chats.updated", kind, refreshGeneration: generation, chats: fresh });
-  }).catch(() => undefined);
+  }).catch((error) => noteAbuseBlock(error));
 }
 
 function shopResultAs<T extends Record<string, unknown>>(schema: string, value: unknown): T {
@@ -656,6 +701,7 @@ const mediaWorker = new MediaWorker(
 );
 
 function replyError(id: string, error: unknown): void {
+  noteAbuseBlock(error);
   emit({ id, ok: false, error: errorInfo(error) });
   noteRejectedSession(error);
 }
@@ -3985,6 +4031,7 @@ function reconcileEcho(chatId: string, kind: "dm" | "group" | "openchat", messag
 }
 
 function startSync(mode: "full" | "delta" = "full"): Promise<void> {
+  if (mode === "delta" && abuseCooldownRemainingMs() > 0) return Promise.resolve();
   invalidateChatListRefreshes();
   return getSyncCoordinator().startFull(mode).catch((error) => {
     // coordinator already set error state; just rethrow for caller
@@ -6477,7 +6524,7 @@ async function serveCachedRequest(id: string, method: string, request: any): Pro
       emit({ id, ok: true, result: synced });
       return true;
     }
-    const cached = collapseTalkIdentityAliases(database.listChats(ACCOUNT_ID, "dm"));
+    const cached = filterHiddenFriends(collapseTalkIdentityAliases(database.listChats(ACCOUNT_ID, "dm")));
     if (!cached.length) return false;
     emit({ id, ok: true, result: cached });
     if (client) refreshChatListInBackground("friends", loadFriendsList);
@@ -6645,6 +6692,7 @@ async function handle(request: any) {
     try {
       const params = request?.params ?? {};
       let result: unknown;
+      if (CONTACT_WRITE_METHODS.has(method) && abuseCooldownRemainingMs() > 0) throw abuseCooldownError();
       switch (method) {
         case "group.rename": result = await LineJsAdapter.renameGroup(client, params.chatId, params.name); break;
         case "group.invite": result = await LineJsAdapter.inviteGroupFriends(client, params.chatId, params.memberMids); break;
@@ -6748,13 +6796,26 @@ async function handle(request: any) {
           result = { removed: true };
           break;
         }
-        case "friend.rename": result = await LineJsAdapter.renameFriend(client, params.mid, params.name); break;
-        case "friend.favorite": result = await LineJsAdapter.setFriendFavorite(client, params.mid, params.favorite); break;
+        case "friend.rename": {
+          result = await LineJsAdapter.renameFriend(client, params.mid, params.name);
+          const newName = String(params.name ?? "").trim();
+          if (newName) applyFriendChatPatch(String(params.mid ?? ""), { name: newName });
+          break;
+        }
+        case "friend.favorite": {
+          result = await LineJsAdapter.setFriendFavorite(client, params.mid, params.favorite);
+          const favorite = Boolean(params.favorite);
+          applyFriendChatPatch(String(params.mid ?? ""), { isFavorite: favorite, favoriteTime: favorite ? Date.now() : 0 });
+          break;
+        }
         case "friend.mute": result = await LineJsAdapter.setFriendMuted(client, params.mid, params.muted); break;
         default: throw new Error("Unknown group/friend method");
       }
       emit({ id, ok: true, result });
-      void startSync("delta").catch(() => undefined);
+      // Reads and per-contact writes are applied locally; a delta sync after
+      // each one multiplied LINE traffic into ABUSE_BLOCK. Only changes to
+      // room membership need the server snapshot again.
+      if (METHODS_NEEDING_DELTA_SYNC.has(method)) scheduleDeltaSync();
     } catch (error) { replyError(id, error); }
     return;
   }

@@ -1,4 +1,5 @@
 import { collectDroppedFiles, hasFileDrag } from "./lib/drop";
+import { ipcErrorMessage } from "./lib/ipc-error";
 import { AnimatePresence, motion } from "motion/react";
 import { QRCodeSVG } from "qrcode.react";
 import { invoke } from "./lib/desktop-api/core";
@@ -17,6 +18,8 @@ import {
   Clock,
   EyeOff,
   UserMinus,
+  UserCheck,
+  Ban,
   Bot,
   ChevronDown,
   CheckCheck,
@@ -3780,8 +3783,7 @@ function MainApp() {
   }
 
   function mediaToggleError(error: unknown): string {
-    const raw = error instanceof Error ? error.message : String(error);
-    const message = raw.replace(/^Error invoking remote method '[^']*': (Error: )?/, "");
+    const message = ipcErrorMessage(error);
     if (/video was not negotiated/i.test(message)) {
       return translateText(settingsRef.current.language, "LINE ยังไม่ได้เปิดช่องวิดีโอสำหรับสายนี้ · ใช้เสียงได้ แต่เปิดกล้องหรือแชร์จอไม่ได้");
     }
@@ -3964,7 +3966,17 @@ function MainApp() {
       dropFriendLocally(target.id);
       setAuthError("");
     } catch (error) {
-      window.alert(`${translateText(settingsRef.current.language, "ลบเพื่อนไม่สำเร็จ")}\n\n${formatSendError(error)}`);
+      window.alert(`${translateText(settingsRef.current.language, "ลบเพื่อนไม่สำเร็จ")}\n\n${ipcErrorMessage(error)}`);
+    }
+  }
+
+  async function blockFriend(target: Chat, blocked: boolean) {
+    if (!authenticated || target.kind !== "dm") return;
+    try {
+      await lineyEngine.request(blocked ? "friend.block" : "friend.unblock", { mid: target.id }, 30_000);
+      setAuthError("");
+    } catch (error) {
+      window.alert(`${translateText(settingsRef.current.language, blocked ? "บล็อกไม่สำเร็จ" : "เลิกบล็อกไม่สำเร็จ")}\n\n${ipcErrorMessage(error)}`);
     }
   }
 
@@ -4182,6 +4194,7 @@ function MainApp() {
         onSetMuted={(chat, muted) => void setChatMuted(chat, muted)}
         onHideFriend={(chat) => void hideFriend(chat)}
         onRemoveFriend={(chat) => void removeFriend(chat)}
+        onBlockFriend={(chat, blocked) => void blockFriend(chat, blocked)}
         mergeCandidates={allChats.filter((chat) => chat.kind === "dm")}
         onMerge={mergeDuplicateChats}
         onCreate={() => setNewChatOpen(true)}
@@ -4651,6 +4664,7 @@ function ChatList({
   onSetMuted,
   onHideFriend,
   onRemoveFriend,
+  onBlockFriend,
   mergeCandidates,
   onMerge,
   onCreate,
@@ -4676,6 +4690,7 @@ function ChatList({
   onSetMuted: (chat: Chat, muted: boolean) => void;
   onHideFriend: (chat: Chat) => void;
   onRemoveFriend: (chat: Chat) => void;
+  onBlockFriend: (chat: Chat, blocked: boolean) => void;
   mergeCandidates: Chat[];
   onMerge: (aliasMid: string, canonicalMid: string) => Promise<void>;
   onCreate: () => void;
@@ -4868,7 +4883,7 @@ function ChatList({
             <Avatar chat={chat} />
             <span className="chat-copy">
               <span className="chat-title-line">
-                <strong>{chat.name}</strong>
+                <strong>{section === "friends" && chat.kind === "dm" && /^(LINE User|LINE Chat)$/i.test(chat.name.trim()) ? t("ไม่ทราบผู้ติดต่อ") : chat.name}</strong>
                 {isLikelyBotChat(chat) ? <span className="chat-bot-badge" title={t("บัญชีทางการ")}>{t("บอท")}</span> : null}
                 <span className="chat-title-flags">
                   {chat.isFavorite ? <Star size={12} className="favorite-icon" fill="currentColor" aria-label={t("รายการโปรด")} /> : null}
@@ -4899,6 +4914,14 @@ function ChatList({
               <button onClick={() => { const target = contextMenu.chat; setContextMenu(null); onHideFriend(target); }}>
                 <EyeOff size={15} />
                 {t("ซ่อนจากรายชื่อเพื่อน")}
+              </button>
+              <button onClick={() => { const target = contextMenu.chat; setContextMenu(null); onBlockFriend(target, true); }}>
+                <Ban size={15} />
+                {t("บล็อก")}
+              </button>
+              <button onClick={() => { const target = contextMenu.chat; setContextMenu(null); onBlockFriend(target, false); }}>
+                <UserCheck size={15} />
+                {t("เลิกบล็อก")}
               </button>
               <button className="danger" onClick={() => { const target = contextMenu.chat; setContextMenu(null); onRemoveFriend(target); }}>
                 <UserMinus size={15} />

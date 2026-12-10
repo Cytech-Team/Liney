@@ -538,6 +538,9 @@ let friendSyncOwner: LineClient | null = null;
 let friendSyncReport = emptyFriendSync();
 let friendSyncKnown = new Map<string, any>();
 let friendSyncUnresolved: string[] = [];
+const FRIEND_PROBE_BACKOFF_MS = 30 * 60_000;
+const FRIEND_PROBE_CAP = 40;
+const friendProbeFailedAt = new Map<string, number>();
 let friendSyncInFlight: Promise<any[]> | null = null;
 
 function ensureFriendSyncOwner(client: LineClient): void {
@@ -702,17 +705,27 @@ async function runFriendProfileScan(client: LineClient, retry: boolean): Promise
       unresolved = result.failedMids;
     }
     if (unresolved.length && typeof runtime.getUser === "function") {
+      // Contacts that failed every path (blocked, deleted) would otherwise be
+      // probed one request each on every scan. Back off and cap the burst.
+      const now = Date.now();
+      const probe = unresolved
+        .filter((mid) => now - (friendProbeFailedAt.get(mid) ?? 0) > FRIEND_PROBE_BACKOFF_MS)
+        .slice(0, FRIEND_PROBE_CAP);
       let cursor = 0;
       const recovered: any[] = [];
-      const workers = Array.from({ length: Math.min(4, unresolved.length) }, async () => {
-        while (cursor < unresolved.length) {
-          const mid = unresolved[cursor++];
+      const workers = Array.from({ length: Math.min(4, probe.length) }, async () => {
+        while (cursor < probe.length) {
+          const mid = probe[cursor++];
           try { recovered.push(await runtime.getUser(mid)); }
           catch (error) { reportFriendSyncFailure(error, "getUser"); }
         }
       });
       await Promise.all(workers);
       accept(recovered, "viaSingle");
+      for (const mid of probe) {
+        if (friendSyncKnown.has(mid)) friendProbeFailedAt.delete(mid);
+        else friendProbeFailedAt.set(mid, now);
+      }
     }
 
     if (retry) {
