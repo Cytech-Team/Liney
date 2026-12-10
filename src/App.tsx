@@ -1,3 +1,4 @@
+import { collectDroppedFiles, hasFileDrag } from "./lib/drop";
 import { AnimatePresence, motion } from "motion/react";
 import { QRCodeSVG } from "qrcode.react";
 import { invoke } from "./lib/desktop-api/core";
@@ -315,6 +316,7 @@ type AppSettings = {
   notificationSound: boolean;
   callNotifications: boolean;
   callSound: boolean;
+  experimentalVideoCalls: boolean;
   openchat: boolean;
   liveTalk: boolean;
   autoMedia: boolean;
@@ -345,6 +347,7 @@ const defaultSettings: AppSettings = {
   notificationSound: true,
   callNotifications: true,
   callSound: true,
+  experimentalVideoCalls: false,
   openchat: true,
   liveTalk: false,
   autoMedia: true,
@@ -861,16 +864,16 @@ function MainApp() {
   const [callPeer, setCallPeer] = useState("");
   const [callIdentity, setCallIdentity] = useState<{ peer: string; name: string; avatarUrl?: string } | null>(null);
   const [callMuted, setCallMuted] = useState(false);
-  const [, setCallVideoCapable] = useState(false);
-  const [, setCallRemoteVideoFrame] = useState("");
-  const [, setCallVideoEnabled] = useState(false);
-  const [, setCallScreenSharing] = useState(false);
-  const [, setCallCameraAvailable] = useState(false);
+  const [callVideoCapable, setCallVideoCapable] = useState(false);
+  const [callRemoteVideoFrame, setCallRemoteVideoFrame] = useState("");
+  const [callVideoEnabled, setCallVideoEnabled] = useState(false);
+  const [callScreenSharing, setCallScreenSharing] = useState(false);
+  const [callCameraAvailable, setCallCameraAvailable] = useState(false);
   const [callMicrophoneAvailable, setCallMicrophoneAvailable] = useState(false);
   const [callSpeakerAvailable, setCallSpeakerAvailable] = useState(false);
-  const [, setCallScreenShareAvailable] = useState(false);
-  const [, setCallScreenTargets] = useState<ScreenShareTargetResult[]>([]);
-  const [, setCallScreenTarget] = useState("desktop");
+  const [callScreenShareAvailable, setCallScreenShareAvailable] = useState(false);
+  const [callScreenTargets, setCallScreenTargets] = useState<ScreenShareTargetResult[]>([]);
+  const [callScreenTarget, setCallScreenTarget] = useState("desktop");
   const [, setCallScreenManagedBySystem] = useState(false);
   const [callError, setCallError] = useState("");
   const [callAvailable, setCallAvailable] = useState(false);
@@ -3775,6 +3778,32 @@ function MainApp() {
     }
   }
 
+  async function toggleCallVideo() {
+    const enabled = !callVideoEnabled;
+    try {
+      const result = await lineyEngine.request<{ enabled?: boolean }>("call.setVideo", { enabled }, 30_000);
+      setCallVideoEnabled(result?.enabled ?? enabled);
+      if (enabled) setCallScreenSharing(false);
+      setCallError("");
+    } catch (error) {
+      setCallVideoEnabled(false);
+      setCallError(error instanceof Error ? error.message : String(error));
+    }
+  }
+
+  async function toggleCallScreenShare() {
+    const enabled = !callScreenSharing;
+    try {
+      const result = await lineyEngine.request<{ enabled?: boolean }>("call.setScreenShare", { enabled, target: callScreenTarget }, 30_000);
+      setCallScreenSharing(result?.enabled ?? enabled);
+      if (enabled) setCallVideoEnabled(false);
+      setCallError("");
+    } catch (error) {
+      setCallScreenSharing(false);
+      setCallError(error instanceof Error ? error.message : String(error));
+    }
+  }
+
   async function rejectCall() {
     try { await lineyEngine.request("call.reject", {}, 15_000); }
     catch (error) { setCallError(error instanceof Error ? error.message : String(error)); }
@@ -4171,6 +4200,7 @@ function MainApp() {
         onFlexAction={handleFlexAction}
         onViewImage={(message) => void openImageViewer(message)}
         onImage={sendImage}
+        onDropError={(message) => setAuthError(translateText(settingsRef.current.language, message))}
         onNativeImage={pasteNativeClipboardImage}
         onPickImage={pickImage}
         onRetry={(id) => void retryMessage(id, activeChat.id)}
@@ -4189,6 +4219,7 @@ function MainApp() {
         callAvailable={callAvailable && activeChat.kind === "dm"}
           onCall={() => void startCall("AUDIO")}
           onVideoCall={() => void startCall("VIDEO")}
+          experimentalVideo={settings.experimentalVideoCalls}
         albumsAvailable={lineyEngine.isNative && authenticated && activeChat.kind !== "openchat"}
         onAlbums={() => { setAlbumTarget(null); setAlbumsOpen(true); }}
         onOpenAlbum={(album) => { setAlbumTarget(album); setAlbumsOpen(true); }}
@@ -4251,6 +4282,8 @@ function MainApp() {
             fallbackAvatarUrl={profileTarget.fallbackAvatarUrl}
             isFriend={profileIsFriend}
             canCall={profileCanCall}
+            experimentalVideo={settings.experimentalVideoCalls}
+            onVideoCall={() => { const peer = profileTarget.mid; setProfileTarget(null); void startCall("VIDEO", peer); }}
             onCall={() => { const peer = profileTarget.mid; setProfileTarget(null); void startCall("AUDIO", peer); }}
             onAddFriend={() => addFriendByMid(profileTarget.mid)}
             onClose={() => setProfileTarget(null)}
@@ -4259,7 +4292,7 @@ function MainApp() {
         {notesRoom && <LineNotesModal homeId={notesRoom.id} title={notesRoom.title} onClose={() => setNotesRoom(null)} />}
         {managedChat && (managedChat.kind === "dm" || managedChat.kind === "group") && <LineChatManageModal room={{ id: managedChat.id, kind: managedChat.kind, name: managedChat.name }} friends={allFriends} onUpdated={() => loadLiveFriends()} onClose={() => setManagedChat(null)} />}
         {settingsOpen && <SettingsModal initialTab={settingsInitialTab} themeMode={themeMode} dark={dark} settings={settings} callAvailable={callAvailable} onLanguageChange={(value) => updateSetting("language", value)} onThemeMode={setThemeMode} onSetting={updateAppSettings} onDensity={(value) => updateSetting("density", value)} onRadius={(value) => updateSetting("radius", value)} onClearHistory={() => void clearLocalHistory()} onClearStickerCache={() => void clearStickerCache()} onFullSync={() => void startFullSync()} onProfileChange={setProfile} onClose={() => setSettingsOpen(false)} />}
-        {callOpen && <CallModal chat={callChat} peer={callPeer} state={callState} muted={callMuted} microphoneAvailable={callMicrophoneAvailable} speakerAvailable={callSpeakerAvailable} error={callError} incomingSupported={callIncomingAvailable} outputDevices={callOutputs} outputTarget={callOutputTarget} onAccept={() => void acceptCall("AUDIO")} onReject={() => void rejectCall()} onMute={() => void toggleCallMute()} onOutput={(target) => void changeCallOutput(target)} onClose={() => void endCall()} />}
+        {callOpen && <CallModal chat={callChat} peer={callPeer} state={callState} muted={callMuted} microphoneAvailable={callMicrophoneAvailable} speakerAvailable={callSpeakerAvailable} error={callError} incomingSupported={callIncomingAvailable} outputDevices={callOutputs} outputTarget={callOutputTarget} onAccept={() => void acceptCall("AUDIO")} onAcceptVideo={() => void acceptCall("VIDEO")} experimentalVideo={settings.experimentalVideoCalls} videoEnabled={callVideoEnabled} cameraAvailable={callCameraAvailable} screenAvailable={callScreenShareAvailable} screenSharing={callScreenSharing} screenTargets={callScreenTargets} screenTarget={callScreenTarget} remoteVideoFrame={callRemoteVideoFrame} videoCapable={callVideoCapable} onToggleVideo={() => void toggleCallVideo()} onToggleScreen={() => void toggleCallScreenShare()} onScreenTarget={setCallScreenTarget} onReject={() => void rejectCall()} onMute={() => void toggleCallMute()} onOutput={(target) => void changeCallOutput(target)} onClose={() => void endCall()} />}
         {usesEngineRuntime && authenticated && syncProgress.visible && (
           <FullSyncPopup
             progress={syncProgress}
@@ -5216,6 +5249,7 @@ function Conversation({
   onFlexAction,
   onViewImage,
   onImage,
+  onDropError,
   onNativeImage,
   onPickImage,
   onRetry,
@@ -5236,6 +5270,7 @@ function Conversation({
   callAvailable,
   onCall,
   onVideoCall,
+  experimentalVideo,
   albumsAvailable,
   onAlbums,
   onOpenAlbum,
@@ -5270,7 +5305,8 @@ function Conversation({
   onInsertText: (text: string) => void;
   onFlexAction: (action: FlexAction) => void | Promise<void>;
   onViewImage: (message: Message) => void;
-  onImage: (file: File) => void | Promise<void>;
+  onImage: (file: File, path?: string) => void | Promise<void>;
+  onDropError: (message: string) => void;
   onNativeImage: (showError?: boolean) => void | Promise<void>;
   onPickImage: () => void | Promise<void>;
   onRetry: (id: string) => void;
@@ -5291,6 +5327,7 @@ function Conversation({
   callAvailable: boolean;
   onCall: () => void;
   onVideoCall: () => void;
+  experimentalVideo: boolean;
   albumsAvailable: boolean;
   onAlbums: () => void;
   onOpenAlbum: (album: { chatId: string; albumId: string; title: string }) => void;
@@ -6097,8 +6134,42 @@ function Conversation({
     setShowScrollBottom(distanceFromBottom > 140);
   };
 
+  const [dropActive, setDropActive] = useState(false);
+  const dropDepthRef = useRef(0);
+  const resetDrop = () => { dropDepthRef.current = 0; setDropActive(false); };
+  const onDragEnter = (event: React.DragEvent) => {
+    if (!hasFileDrag(event.dataTransfer)) return;
+    event.preventDefault();
+    dropDepthRef.current += 1;
+    if (canSend) setDropActive(true);
+  };
+  const onDragOver = (event: React.DragEvent) => {
+    if (!hasFileDrag(event.dataTransfer)) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = canSend ? "copy" : "none";
+  };
+  const onDragLeave = (event: React.DragEvent) => {
+    if (!hasFileDrag(event.dataTransfer)) return;
+    dropDepthRef.current = Math.max(0, dropDepthRef.current - 1);
+    if (dropDepthRef.current === 0) setDropActive(false);
+  };
+  const onDrop = async (event: React.DragEvent) => {
+    if (!hasFileDrag(event.dataTransfer)) return;
+    event.preventDefault();
+    resetDrop();
+    if (!canSend) return;
+    const { files, directories } = collectDroppedFiles(event.dataTransfer);
+    if (directories.length) onDropError("โฟลเดอร์ส่งไม่ได้ ลากเฉพาะไฟล์");
+    // Sent one after another so the outbox keeps the drop order.
+    for (const file of files) {
+      const path = window.lineyDesktop?.pathForFile?.(file) || undefined;
+      await onImage(file, path);
+    }
+  };
+
   return (
-    <main className="conversation-panel">
+    <main className={`conversation-panel ${dropActive ? "drop-active" : ""}`} onDragEnter={onDragEnter} onDragOver={onDragOver} onDragLeave={onDragLeave} onDrop={(event) => void onDrop(event)}>
+      {dropActive ? <div className="drop-overlay" aria-hidden="true"><span>{t("วางไฟล์เพื่อส่ง")}</span></div> : null}
       <header className="conversation-header">
         <button className="conversation-back-button" type="button" aria-label={t("กลับไปยังรายการแชต")} title={t("กลับไปยังรายการแชต")} onClick={onBack}><ArrowLeft size={18} /></button>
         <div className="conversation-person">
@@ -6129,7 +6200,7 @@ function Conversation({
         </div>
         <div className="header-actions" ref={headerActionsRef}>
           <button className="icon-button call-action" onClick={onCall} title={callAvailable ? t("โทรเสียง") : t("สายเสียงยังไม่พร้อม")} aria-label={t("โทรเสียง")} disabled={!canSend || !callAvailable}><Phone size={18} /></button>
-          <button className="icon-button video-action" onClick={onVideoCall} title={t("วิดีโอคอลยังไม่รองรับในเวอร์ชันนี้")} aria-label={t("วิดีโอคอลยังไม่รองรับในเวอร์ชันนี้")} disabled><Video size={19} /></button>
+          <button className="icon-button video-action" onClick={onVideoCall} title={experimentalVideo ? t("วิดีโอคอล (ทดลอง)") : t("วิดีโอคอลยังไม่รองรับในเวอร์ชันนี้")} aria-label={experimentalVideo ? t("วิดีโอคอล (ทดลอง)") : t("วิดีโอคอลยังไม่รองรับในเวอร์ชันนี้")} disabled={!experimentalVideo || !callAvailable}><Video size={19} /></button>
           {(albumsAvailable || notesAvailable || manageAvailable || (canSend && (chat.kind === "group" || chat.kind === "openchat"))) ? (
             <div className="conversation-more">
               <button className="icon-button more-action" type="button" onClick={() => setHeaderMenuOpen((open) => !open)} aria-label={t("ตัวเลือกเพิ่มเติมของแชต")} aria-haspopup="menu" aria-expanded={headerMenuOpen} title={t("ตัวเลือกเพิ่มเติม")}><Ellipsis size={20} /></button>
@@ -6812,7 +6883,9 @@ function UserProfileModal({
   fallbackAvatarUrl,
   isFriend = false,
   canCall = false,
+  experimentalVideo = false,
   onCall,
+  onVideoCall,
   onAddFriend,
   onClose,
 }: {
@@ -6821,7 +6894,9 @@ function UserProfileModal({
   fallbackAvatarUrl?: string;
   isFriend?: boolean;
   canCall?: boolean;
+  experimentalVideo?: boolean;
   onCall?: () => void;
+  onVideoCall?: () => void;
   onAddFriend?: () => Promise<unknown>;
   onClose: () => void;
 }) {
@@ -6896,7 +6971,7 @@ function UserProfileModal({
         {canCall || canAddFriend ? (
           <div className="user-profile-actions user-profile-primary-actions">
             {canCall ? <button type="button" className="liney-button liney-button-primary" onClick={() => onCall?.()}><Phone size={15} /> {t("โทรเสียง")}</button> : null}
-            {canCall ? <button type="button" className="liney-button liney-button-secondary" disabled title={t("วิดีโอคอลยังไม่รองรับในเวอร์ชันนี้")}><Video size={16} /> {t("วิดีโอคอล")}</button> : null}
+            {canCall ? <button type="button" className="liney-button liney-button-secondary" disabled={!experimentalVideo} onClick={onVideoCall} title={experimentalVideo ? t("วิดีโอคอล (ทดลอง)") : t("วิดีโอคอลยังไม่รองรับในเวอร์ชันนี้")}><Video size={16} /> {t("วิดีโอคอล")}</button> : null}
             {canAddFriend ? (
               <button type="button" className="liney-button liney-button-secondary" disabled={friendBusy || friendAdded} onClick={() => void addFriend()}>
                 {friendBusy ? <LoaderCircle size={15} className="spin" /> : <UserRoundPlus size={15} />}
@@ -7999,6 +8074,7 @@ function NotificationSettings({ settings, onSetting }: { settings: AppSettings; 
       <SettingRow title={t("แสดงตัวอย่างข้อความ")} subtitle={t("แสดงเนื้อหาใน notification")}><Toggle checked={settings.notificationPreview} onChange={(checked) => onSetting("notificationPreview", checked)} /></SettingRow>
       <SettingRow title={t("เสียงแจ้งเตือนข้อความ")} subtitle={t("เล่นเสียงเมื่อมีข้อความใหม่")}><Toggle checked={settings.notificationSound} onChange={(checked) => onSetting("notificationSound", checked)} /></SettingRow>
       <SettingRow title={t("แจ้งเตือนสายเข้า")} subtitle={t("แสดงการแจ้งเตือนของเดสก์ท็อปเมื่อมีคนโทรเข้า")}><Toggle checked={settings.callNotifications} onChange={(checked) => onSetting("callNotifications", checked)} /></SettingRow>
+      <SettingRow title={t("วิดีโอคอล (ทดลอง)")} subtitle={t("เปิดปุ่มวิดีโอ กล้อง และแชร์หน้าจอในสาย 1:1 ยังไม่ผ่านการทดสอบกับอุปกรณ์จริงครบทุกกรณี")}><Toggle checked={settings.experimentalVideoCalls} onChange={(checked) => onSetting("experimentalVideoCalls", checked)} /></SettingRow>
       <SettingRow title={t("เสียงสายโทร")} subtitle={t("เล่น ringtone ตอนสายเข้า และ ringback ตอนโทรออก")}><Toggle checked={settings.callSound} onChange={(checked) => onSetting("callSound", checked)} /></SettingRow>
     </SettingsGroup>
     <SettingsGroup title={t("เสียง")}>
@@ -8373,6 +8449,19 @@ function CallModal({
   outputDevices,
   outputTarget,
   onAccept,
+  onAcceptVideo,
+  experimentalVideo,
+  videoEnabled,
+  cameraAvailable,
+  screenAvailable,
+  screenSharing,
+  screenTargets,
+  screenTarget,
+  remoteVideoFrame,
+  videoCapable,
+  onToggleVideo,
+  onToggleScreen,
+  onScreenTarget,
   onReject,
   onMute,
   onOutput,
@@ -8389,6 +8478,19 @@ function CallModal({
   outputDevices: AudioDeviceResult[];
   outputTarget: string;
   onAccept: () => void;
+  onAcceptVideo: () => void;
+  experimentalVideo: boolean;
+  videoEnabled: boolean;
+  cameraAvailable: boolean;
+  screenAvailable: boolean;
+  screenSharing: boolean;
+  screenTargets: ScreenShareTargetResult[];
+  screenTarget: string;
+  remoteVideoFrame: string;
+  videoCapable: boolean;
+  onToggleVideo: () => void;
+  onToggleScreen: () => void;
+  onScreenTarget: (target: string) => void;
   onReject: () => void;
   onMute: () => void;
   onOutput: (target: string) => void;
@@ -8418,7 +8520,7 @@ function CallModal({
   return <motion.div className="call-backdrop" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
     <motion.div className="call-card" initial={{ scale: .94, y: 16 }} animate={{ scale: 1, y: 0 }} exit={{ scale: .96, y: 10 }}>
       <button className="call-expand" type="button" aria-label={t("ปิดหน้าต่าง")} onClick={onClose}><Maximize2 size={16}/></button>
-      <Avatar chat={chat} size="large" />
+      {experimentalVideo && remoteVideoFrame ? <img className="call-remote-video" src={remoteVideoFrame} alt={t("วิดีโอจากอีกฝั่ง")} /> : <Avatar chat={chat} size="large" />}
       <h2>{peerLabel}</h2>
       <p>{status}</p>
       {error ? <div className="call-note call-error" role="status" aria-live="polite">{td(error)}</div> : null}
@@ -8427,7 +8529,7 @@ function CallModal({
         <div className="call-actions">
           <button className="hangup" type="button" onClick={onReject}><Phone size={20}/><span>{t("ปฏิเสธ")}</span></button>
           <button type="button" disabled={!incomingSupported} title={incomingSupported ? t("รับเป็นสายเสียง") : t("ระบบรับสายยังไม่พร้อมบนเครื่องนี้")} onClick={onAccept}><Phone size={20}/><span>{incomingSupported ? t("รับเสียง") : t("รับสายยังไม่พร้อม")}</span></button>
-          <button type="button" disabled title={t("วิดีโอคอลยังไม่รองรับในเวอร์ชันนี้")}><Video size={20}/><span>{t("รับวิดีโอ")}</span></button>
+          <button type="button" disabled={!experimentalVideo || !incomingSupported} title={experimentalVideo ? t("รับเป็นวิดีโอคอล") : t("วิดีโอคอลยังไม่รองรับในเวอร์ชันนี้")} onClick={onAcceptVideo}><Video size={20}/><span>{t("รับวิดีโอ")}</span></button>
         </div>
       ) : state === "failed" || state === "ended" ? (
         <button className="secondary-button" type="button" onClick={onClose}>{t("ปิด")}</button>
@@ -8448,9 +8550,15 @@ function CallModal({
               {outputDevices.map((device) => <option key={device.id} value={device.id}>{device.description || device.name}</option>)}
             </select>
           </label>
+          {experimentalVideo && state === "in-call" ? <>
+            <button type="button" className={videoEnabled ? "active" : ""} disabled={!cameraAvailable} title={cameraAvailable ? (videoEnabled ? t("ปิดกล้อง") : t("เปิดกล้อง")) : t("ไม่พบกล้อง · สายยังทำงานต่อได้")} onClick={onToggleVideo}><Video size={19}/><span>{cameraAvailable ? (videoEnabled ? t("ปิดกล้อง") : t("เปิดกล้อง")) : t("ไม่มีกล้อง")}</span></button>
+            <button type="button" className={screenSharing ? "active" : ""} disabled={!screenAvailable} title={screenAvailable ? (screenSharing ? t("หยุดแชร์หน้าจอ") : t("แชร์หน้าจอ")) : t("แชร์หน้าจอไม่ได้บนระบบนี้")} onClick={onToggleScreen}><Maximize2 size={19}/><span>{screenSharing ? t("หยุดแชร์") : t("แชร์จอ")}</span></button>
+            {screenAvailable && screenTargets.length > 1 && !screenSharing ? <label className="call-device-picker" title={t("เลือกหน้าจอที่จะแชร์")}><span>{screenTargets.find((target) => target.id === screenTarget)?.name ?? t("หน้าจอ")}</span><select aria-label={t("เลือกหน้าจอที่จะแชร์")} value={screenTarget} onChange={(event) => onScreenTarget(event.target.value)}>{screenTargets.map((target) => <option key={target.id} value={target.id}>{target.name}</option>)}</select></label> : null}
+          </> : null}
           <button className="hangup" type="button" onClick={onClose}><Phone size={20}/><span>{t("วางสาย")}</span></button>
         </div>
       )}
+      {experimentalVideo && state === "in-call" && !videoCapable ? <div className="call-note">{t("LINE ยังไม่ได้เปิดช่องวิดีโอสำหรับสายนี้")}</div> : null}
 
       <div className="call-note">
         {state === "incoming"

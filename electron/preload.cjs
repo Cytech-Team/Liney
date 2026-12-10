@@ -1,5 +1,5 @@
 // Sandboxed renderer: expose only an explicit narrow, validated bridge.
-const {contextBridge,ipcRenderer}=require("electron");
+const {contextBridge,ipcRenderer,webUtils}=require("electron");
 function listen(channel,listener){
   if(typeof listener!=="function")throw new TypeError("Listener required");
   const cb=(_event,payload)=>listener(payload);
@@ -12,6 +12,7 @@ contextBridge.exposeInMainWorld("lineyDesktop",Object.freeze({
   stop:()=>ipcRenderer.invoke("liney:engine:stop"),
   onEngine:listener=>listen("liney:engine:event",listener),
   invoke:(command,args)=>ipcRenderer.invoke("liney:desktop:command",command,args),
+  pathForFile:file=>{try{return webUtils.getPathForFile(file)||""}catch{return ""}},
   openDialog:options=>ipcRenderer.invoke("liney:desktop:dialog",options),
   window:(cmd,label,options)=>ipcRenderer.invoke("liney:desktop:window",cmd,label,options),
   emit:(label,name,payload)=>ipcRenderer.invoke("liney:desktop:emit",label,name,payload),

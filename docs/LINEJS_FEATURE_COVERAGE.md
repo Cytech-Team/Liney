@@ -37,3 +37,11 @@ exists behind `LineJsAdapter`; "UI" means the React app exposes it.
 
 Everything marked "best effort" falls back to local state if LINE rejects the call. None of the new
 server calls have been exercised against a live account.
+
+## Video calls (experimental, off by default)
+
+Audio 1:1 calls are wired end to end. Video is available behind **Settings > Calls > Video call (experimental)**, which is off by default:
+
+- Enabled by the switch: the chat-header and profile video buttons (`call.start` with kind `VIDEO`), "accept as video", the in-call camera toggle (`call.setVideo`), screen share with a target picker (`call.setScreenShare`, `call.screenTargets`) and the remote video frame.
+- Engine: camera capture helper (V4L2 YUYV, H.264) and an H.264 receive path. Camera and screen availability come from `call.status`; missing hardware disables only its own control.
+- Verification: not validated by this project against a real second device. The UI only type-checks and builds; nothing has driven a video call end to end, which is why it stays opt-in (issue #50).
