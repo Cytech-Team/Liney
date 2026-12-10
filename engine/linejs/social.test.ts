@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { requireTalkGroupMid, requireTalkChatMid, requireFriendMid, renameGroup, inviteGroupFriends, leaveGroup, leaveSquareChat, renameFriend, setFriendFavorite, setFriendMuted, setFriendHidden, removeFriend, setTalkChatHidden, setTalkChatMuted, blockFriend, unblockFriend, kickGroupMembers, issueGroupInviteLink, joinGroupByTicket, createChatAnnouncement, removeChatAnnouncement, listGroupMembers, listFriendRequests, followAccount, setChatBgm, issueLiffToken, listPendingGroupInvitations, birthdayBoardAction } from "./social";
+import { requireTalkGroupMid, requireTalkChatMid, requireFriendMid, renameGroup, inviteGroupFriends, leaveGroup, leaveSquareChat, renameFriend, setFriendFavorite, setFriendMuted, setFriendHidden, removeFriend, setTalkChatHidden, setTalkChatMuted, blockFriend, unblockFriend, kickGroupMembers, issueGroupInviteLink, joinGroupByTicket, createChatAnnouncement, removeChatAnnouncement, listGroupMembers, listFriendRequests, followAccount, setChatBgm, issueLiffToken, listPendingGroupInvitations, birthdayBoardAction, readBirthdayBoard, readVoomFeed, unwrapRestResponse } from "./social";
 
 const chatId = `c${"a".repeat(32)}`;
 const mid = `u${"b".repeat(32)}`;
@@ -210,5 +210,18 @@ describe("LINE group and friend commands", () => {
     expect(seen).toEqual([["like", "b1", "c1"], ["create", { boardId: "b1", cardStatus: "PUBLISHED", text: "Happy", celebratorMid: mid }]]);
     await expect(birthdayBoardAction(client, "like", { boardId: "../x", cardId: "c1" })).rejects.toThrow();
     await expect(birthdayBoardAction(client, "nope")).rejects.toThrow();
+  });
+  test("REST envelopes are unwrapped and non-200 codes become errors", async () => {
+    const { client } = fakeClient();
+    (client as any).birthdayBoard = {
+      getBoardId: async () => ({ code: 200, result: { boardId: "bd1" } }),
+      listCards: async (a: unknown) => ({ code: 200, result: { cards: [{ cardId: "c1" }], asked: a } }),
+    };
+    (client as any).voom = { feed: async () => ({ code: 403, message: "forbidden" }) };
+    const board = await readBirthdayBoard(client, "home1");
+    expect(board.boardId).toBe("bd1");
+    expect((board.cards as any).cards[0].cardId).toBe("c1");
+    await expect(readVoomFeed(client, 5)).rejects.toThrow("LINE REST error 403: forbidden");
+    expect(unwrapRestResponse({ code: 200, result: { a: 1 } })).toEqual({ a: 1 });
   });
 });

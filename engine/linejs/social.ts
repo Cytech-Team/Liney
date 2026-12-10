@@ -330,19 +330,26 @@ export async function setChatBgm(client: Client, chatId: string, info: unknown) 
   return { bgm: bgm ?? null };
 }
 
+/** LINE's REST services answer `{ code, message, result }`; surface non-200 codes instead of showing an empty result. */
+export function unwrapRestResponse<T = unknown>(response: any): T | null {
+  const code = Number(response?.code ?? 200);
+  if (code !== 200) throw new Error(`LINE REST error ${code}${response?.message ? `: ${String(response.message).slice(0, 120)}` : ""}`);
+  return (response?.result ?? null) as T | null;
+}
+
 /** Voom (timeline) feed. Read-only; the channel token is minted inside LINEJS. */
 export async function readVoomFeed(client: Client, postLimit: unknown) {
   const limit = Math.max(1, Math.min(Number(postLimit ?? 10) || 10, 50));
-  return (client as any).voom.feed({ postLimit: limit });
+  return unwrapRestResponse(await (client as any).voom.feed({ postLimit: limit }));
 }
 /** Birthday board for a home id: resolves the board id, then lists its cards. */
 export async function readBirthdayBoard(client: Client, homeId: unknown) {
   const id = typeof homeId === "string" ? homeId.trim() : "";
   if (!id || id.length > 64) throw new TypeError("A home id is required");
   const board = (client as any).birthdayBoard;
-  const boardInfo = await board.getBoardId(id);
-  const boardId = String((boardInfo as any)?.data?.boardId ?? (boardInfo as any)?.boardId ?? "");
-  const cards = boardId ? await board.listCards({ boardId }) : null;
+  const boardInfo = unwrapRestResponse<any>(await board.getBoardId(id));
+  const boardId = String(boardInfo?.boardId ?? "");
+  const cards = boardId ? unwrapRestResponse(await board.listCards({ boardId })) : null;
   return { boardId, board: boardInfo, cards };
 }
 /** Issues a LIFF access token for a LIFF app (optionally scoped to a chat). */
@@ -369,6 +376,9 @@ export async function listPendingGroupInvitations(client: Client) {
 const BOARD_ID = /^[A-Za-z0-9_-]{1,64}$/;
 /** Birthday-board write actions; every id is validated before it reaches LINE's REST API. */
 export async function birthdayBoardAction(client: Client, action: unknown, params: Record<string, unknown> = {}) {
+  return unwrapRestResponse(await birthdayBoardRequest(client, action, params));
+}
+async function birthdayBoardRequest(client: Client, action: unknown, params: Record<string, unknown>) {
   const board = (client as any).birthdayBoard;
   const id = (value: unknown, label: string) => {
     if (typeof value !== "string" || !BOARD_ID.test(value)) throw new TypeError(`A valid ${label} is required`);
