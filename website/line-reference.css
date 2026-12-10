@@ -1,0 +1,288 @@
+/* LINE-inspired visual reference layer for Liney.
+   Product identity, unofficial-client notices, dark theme and page-specific
+   layouts remain Liney's own. Load this file after the existing page styles. */
+:root {
+  --line-reference-green: #06c755;
+  --line-reference-green-dark: #05b34c;
+  --line-reference-danger: #d93025;
+  --line-reference-warning: #f9ab00;
+  --line-reference-text: #000000;
+  --line-reference-secondary: #666666;
+  --line-reference-disabled: #999999;
+  --line-reference-border: #e5e5e5;
+  --line-reference-background: #ffffff;
+  --line-reference-surface: #f7f8f9;
+}
+
+html {
+  font-family: SFPro, Arial, "Noto Sans JP", "Noto Sans KR", sans-serif;
+}
+
+body {
+  font-size: 20px;
+  line-height: normal;
+  color: var(--line-reference-text);
+  background: var(--line-reference-background);
+}
+
+h1, h2, h3, h4 {
+  letter-spacing: normal;
+  line-height: 1.27;
+}
+
+h1 {
+  font-size: clamp(2.5rem, 5.2vw, 4.375rem);
+  font-weight: 700;
+}
+
+h2 {
+  font-size: clamp(2.25rem, 4.5vw, 3.75rem);
+  font-weight: 700;
+}
+
+h3 {
+  font-size: clamp(1.25rem, 2.4vw, 1.75rem);
+  font-weight: 700;
+}
+
+p {
+  line-height: 1.55;
+}
+
+.container,
+.home-page .container,
+:root .liney-page .container,
+.x-wrap {
+  width: min(1120px, calc(100% - 48px));
+}
+
+.site-header,
+.home-page .site-header,
+:root .liney-page .site-header {
+  background: rgba(255,255,255,.94);
+  border-bottom: 1px solid var(--line-reference-border);
+}
+
+.site-nav a,
+.home-page .site-nav a,
+:root .liney-page .site-nav a {
+  color: var(--line-reference-text);
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.site-nav a:hover,
+.site-nav a[aria-current="page"]:not(.nav-cta),
+.home-page .site-nav a:hover,
+:root .liney-page .site-nav a:hover {
+  color: var(--line-reference-green-dark);
+  background: #effaf3;
+}
+
+.site-nav .nav-cta,
+.home-page .site-nav .nav-cta,
+:root .liney-page .site-nav .nav-cta {
+  color: #fff;
+  background: var(--line-reference-green);
+  border-radius: 8px;
+}
+
+.site-nav .nav-cta:hover,
+.home-page .site-nav .nav-cta:hover,
+:root .liney-page .site-nav .nav-cta:hover {
+  color: #fff;
+  background: var(--line-reference-green-dark);
+}
+
+.button,
+.x-btn,
+.home-page .button,
+:root .liney-page .button {
+  min-height: 48px;
+  padding: 12px 32px;
+  border-radius: 8px;
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1.35;
+}
+
+.button-dark,
+.button-light,
+.x-btn.primary,
+.home-page .button-dark,
+:root .liney-page .button-dark {
+  color: #fff;
+  background: var(--line-reference-green);
+  border-color: var(--line-reference-green);
+}
+
+.button-dark:hover,
+.x-btn.primary:hover,
+.home-page .button-dark:hover,
+:root .liney-page .button-dark:hover {
+  color: #fff;
+  background: var(--line-reference-green-dark);
+  border-color: var(--line-reference-green-dark);
+}
+
+.button-outline,
+.x-btn:not(.primary),
+.home-page .button-outline,
+:root .liney-page .button-outline {
+  color: var(--line-reference-text);
+  background: transparent;
+  border: 1px solid var(--line-reference-border);
+}
+
+.x-btn.primary {
+  color: #fff;
+}
+
+.x-card,
+.x-node,
+.x-matrix,
+:root .liney-page .bento-card,
+:root .liney-page .feature-status-grid article,
+:root .liney-page .technology-detail-grid article,
+:root .liney-page .compat-grid article,
+:root .liney-page .roadmap-note-grid article,
+:root .liney-page .package-card,
+:root .liney-page .legal-card {
+  background: var(--line-reference-background);
+  border: 1px solid var(--line-reference-border);
+  border-radius: 12px;
+  box-shadow: 0 2px 8px rgba(0,0,0,.08);
+}
+
+input,
+select,
+textarea {
+  min-height: 48px;
+  padding: 12px 16px;
+  border: 1px solid var(--line-reference-border);
+  border-radius: 8px;
+  background: var(--line-reference-background);
+  color: var(--line-reference-text);
+  font: inherit;
+  font-size: 16px;
+}
+
+input:focus,
+select:focus,
+textarea:focus {
+  outline: none;
+  border-color: var(--line-reference-green);
+  box-shadow: 0 0 0 3px rgba(6,199,85,.12);
+}
+
+a:focus-visible,
+button:focus-visible,
+select:focus-visible,
+summary:focus-visible {
+  outline: 3px solid var(--line-reference-green);
+  outline-offset: 3px;
+}
+
+.x-kicker,
+.section-index,
+.kicker,
+:root .liney-page .section-index,
+:root .liney-page .eyebrow {
+  color: var(--line-reference-green-dark);
+}
+
+.x-hero h1 em,
+.x-section h2 em,
+.section-heading h2 em,
+.home-page .hp-underline,
+:root .liney-page .subpage-hero h1 em,
+:root .liney-page .download-intro h1 em {
+  color: var(--line-reference-green-dark);
+}
+
+.x-chip.live,
+.status.ready {
+  color: #08783e;
+  background: #e7f8ed;
+  border-color: #bce8cb;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --line-reference-text: #f2f5f3;
+  --line-reference-secondary: #b4bdb7;
+  --line-reference-border: #34443a;
+  --line-reference-background: #101815;
+  --line-reference-surface: #17231b;
+}
+
+:root[data-theme="dark"] body {
+  color: var(--line-reference-text);
+  background: var(--line-reference-background);
+}
+
+:root[data-theme="dark"] .site-header,
+:root[data-theme="dark"] .home-page .site-header,
+:root[data-theme="dark"] .liney-page .site-header {
+  background: rgba(16,24,20,.94);
+  border-bottom-color: var(--line-reference-border);
+}
+
+:root[data-theme="dark"] .site-nav a,
+:root[data-theme="dark"] .home-page .site-nav a,
+:root[data-theme="dark"] .liney-page .site-nav a {
+  color: var(--line-reference-text);
+}
+
+:root[data-theme="dark"] .site-nav .nav-cta,
+:root[data-theme="dark"] .home-page .site-nav .nav-cta,
+:root[data-theme="dark"] .liney-page .site-nav .nav-cta {
+  color: #fff;
+  background: var(--line-reference-green-dark);
+}
+
+:root[data-theme="dark"] .x-card,
+:root[data-theme="dark"] .x-node,
+:root[data-theme="dark"] .x-matrix,
+:root[data-theme="dark"] .liney-page .bento-card,
+:root[data-theme="dark"] .liney-page .feature-status-grid article,
+:root[data-theme="dark"] .liney-page .technology-detail-grid article,
+:root[data-theme="dark"] .liney-page .compat-grid article,
+:root[data-theme="dark"] .liney-page .roadmap-note-grid article,
+:root[data-theme="dark"] .liney-page .package-card,
+:root[data-theme="dark"] .liney-page .legal-card {
+  color: var(--line-reference-text);
+  background: var(--line-reference-surface);
+  border-color: var(--line-reference-border);
+}
+
+:root[data-theme="dark"] input,
+:root[data-theme="dark"] select,
+:root[data-theme="dark"] textarea {
+  color: var(--line-reference-text);
+  background: var(--line-reference-surface);
+  border-color: var(--line-reference-border);
+}
+
+@media (max-width: 767px) {
+  body { font-size: 16px; }
+  h1 { font-size: clamp(2.25rem, 9vw, 2.625rem); }
+  h2 { font-size: clamp(2rem, 8vw, 2.625rem); }
+  h3 { font-size: 1.25rem; }
+  .container,
+  .home-page .container,
+  :root .liney-page .container,
+  .x-wrap {
+    width: calc(100% - 32px);
+  }
+  .button,
+  .x-btn,
+  .home-page .button,
+  :root .liney-page .button {
+    min-height: 48px;
+    padding: 12px 20px;
+  }
+}
+
+/* Keep the green CTA color reserved for actions; feature/status semantics
+   retain their dedicated success, warning, and danger colors. */
