@@ -1886,3 +1886,5 @@ button.message-mention:focus-visible { outline: 2px solid color-mix(in srgb, #16
   border-radius: 12px;
   background: var(--panel-2);
 }
+
+.message-inline-emoji { width: 1.35em; height: 1.35em; vertical-align: -0.28em; object-fit: contain; }
