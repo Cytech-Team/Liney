@@ -1,5 +1,5 @@
-import { useMemo, useState } from "react";
-import { AlertTriangle, Bell, BellOff, Check, ChevronRight, CircleAlert, Heart, LoaderCircle, PencilLine, Search, ShieldAlert, UserRoundPlus, Users, X } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { AlertTriangle, Ban, Bell, BellOff, Check, ChevronRight, CircleAlert, Heart, Link2, LoaderCircle, Megaphone, PencilLine, Search, ShieldAlert, UserRoundPlus, Users, X } from "lucide-react";
 import { lineyEngine } from "../lib/engine";
 import { useAppTranslation } from "../lib/i18n";
 import { RemoteImage } from "./RemoteImage";
@@ -30,6 +30,47 @@ export function LineChatManageModal({
     .filter((friend, index, list) => list.findIndex(item => item.id === friend.id) === index), [friends]);
   const filtered = useMemo(() => validFriends.filter(friend => friend.name.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase())), [validFriends, query]);
   const selected = useMemo(() => invitees.map(id => validFriends.find(friend => friend.id === id)).filter((friend): friend is Friend => Boolean(friend)), [invitees, validFriends]);
+
+  type Announcement = { seq: string; text: string };
+  const [announcements, setAnnouncements] = useState<Announcement[]>([]);
+  const [announcementText, setAnnouncementText] = useState("");
+
+  async function loadAnnouncements() {
+    try {
+      const result = await lineyEngine.request<{ items?: Announcement[] }>("group.announcements", { chatId: room.id }, 20_000);
+      setAnnouncements(Array.isArray(result?.items) ? result.items : []);
+    } catch {
+      setAnnouncements([]);
+    }
+  }
+  useEffect(() => {
+    if (isGroup) void loadAnnouncements();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [room.id, isGroup]);
+
+  async function copyInviteLink() {
+    if (busy) return;
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      const result = await lineyEngine.request<{ url: string }>("group.invite_link", { chatId: room.id }, 35_000);
+      await navigator.clipboard.writeText(result.url);
+      setNotice(t("คัดลอกลิงก์เชิญแล้ว"));
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function postAnnouncement() {
+    const text = announcementText.trim();
+    if (!text || busy) return;
+    await request("group.announce", { chatId: room.id, text });
+    setAnnouncementText("");
+    await loadAnnouncements();
+  }
 
   async function request(method: string, params: Record<string, unknown>) {
     if (busy) return;
@@ -121,6 +162,22 @@ export function LineChatManageModal({
             </div>
             <p className="liney-manage-caption">{t("LINE อาจปฏิเสธคำเชิญหากผู้ใช้เป็นสมาชิกอยู่แล้วหรือบัญชีไม่อนุญาตให้เชิญ")}</p>
           </section>
+          <section className="liney-manage-section">
+            <div className="liney-manage-section-heading">
+              <div><h3>{t("ลิงก์เชิญและประกาศ")}</h3><p>{t("สร้างลิงก์ให้คนเข้ากลุ่ม และปักประกาศไว้ด้านบนของแชต")}</p></div>
+              <Megaphone size={18}/>
+            </div>
+            <div className="liney-manage-action-grid">
+              <button type="button" disabled={busy} onClick={() => void copyInviteLink()}><Link2 size={19}/><span>{t("สร้างและคัดลอกลิงก์เชิญ")}</span><ChevronRight size={17}/></button>
+            </div>
+            <form className="liney-manage-rename" onSubmit={event => { event.preventDefault(); void postAnnouncement(); }}>
+              <input aria-label={t("ข้อความประกาศ")} maxLength={500} value={announcementText} disabled={busy} placeholder={t("ข้อความประกาศ")} onChange={event => setAnnouncementText(event.target.value)} />
+              <button className="liney-button liney-button-primary" type="submit" disabled={busy || !announcementText.trim()}><Megaphone size={15}/> {t("ประกาศ")}</button>
+            </form>
+            {announcements.length > 0 && <div className="liney-manage-selected">
+              {announcements.map(item => <button key={item.seq} type="button" disabled={busy} title={t("ลบประกาศนี้")} onClick={() => void request("group.unannounce", { chatId: room.id, seq: item.seq }).then(loadAnnouncements)}>{item.text.slice(0, 40)}<X size={13}/></button>)}
+            </div>}
+          </section>
           <section className="liney-manage-danger">
             <div><h3><ShieldAlert size={17}/> {t("ออกจากกลุ่ม")}</h3><p>{t("เมื่อออกแล้ว คุณอาจต้องให้สมาชิกเชิญกลับเข้ามาอีกครั้ง")}</p></div>
             <button className="liney-button liney-button-danger" type="button" disabled={busy} onClick={() => {
@@ -134,6 +191,8 @@ export function LineChatManageModal({
             <button type="button" disabled={busy} onClick={() => void request("friend.favorite", { mid: room.id, favorite: false })}><X size={18}/><span>{t("นำออกจากรายการโปรด")}</span><ChevronRight size={17}/></button>
             <button type="button" disabled={busy} onClick={() => void request("friend.mute", { mid: room.id, muted: true })}><BellOff size={19}/><span>{t("ปิดเสียงแจ้งเตือน")}</span><ChevronRight size={17}/></button>
             <button type="button" disabled={busy} onClick={() => void request("friend.mute", { mid: room.id, muted: false })}><Bell size={19}/><span>{t("เปิดเสียงแจ้งเตือน")}</span><ChevronRight size={17}/></button>
+            <button type="button" disabled={busy} onClick={() => { if (window.confirm(t("บล็อก “{{name}}” ใช่หรือไม่?", { name: room.name }))) void request("friend.block", { mid: room.id }); }}><Ban size={19}/><span>{t("บล็อก")}</span><ChevronRight size={17}/></button>
+            <button type="button" disabled={busy} onClick={() => void request("friend.unblock", { mid: room.id })}><Check size={18}/><span>{t("เลิกบล็อก")}</span><ChevronRight size={17}/></button>
           </div>
         </section>}
       </div>

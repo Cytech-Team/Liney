@@ -6613,7 +6613,7 @@ async function handle(request: any) {
     const features = ["talk", "openchat", "media", "asset-proxy", "e2ee", "session-restore", "history-sqlite", "outbox", "talk-read-range", "e2ee-media", "forward"];
     if (callStatus.enabled) features.push("call-audio-1to1");
     if (callStatus.incomingAnswer) features.push("call-audio-incoming");
-    features.push("album-read", "profile-update", "note-list", "note-create", "note-edit", "note-delete", "note-like", "note-comment", "note-image-upload", "group-rename", "group-invite", "group-leave", "friend-rename", "friend-favorite", "friend-mute", "friend-hide", "friend-remove", "friend-add-by-phone", "chat-hide", "chat-mute", "profile-avatar-upload");
+    features.push("album-read", "profile-update", "note-list", "note-create", "note-edit", "note-delete", "note-like", "note-comment", "note-image-upload", "group-rename", "group-invite", "group-leave", "friend-rename", "friend-favorite", "friend-mute", "friend-hide", "friend-remove", "friend-add-by-phone", "chat-hide", "chat-mute", "friend-block", "group-kick", "group-invite-link", "group-join-by-link", "group-announcements", "chat-hide-server", "profile-avatar-upload");
     emit({
       id,
       ok: true,
@@ -6671,6 +6671,17 @@ async function handle(request: any) {
           result = friend;
           break;
         }
+        case "friend.block": result = await LineJsAdapter.blockFriend(client, params.mid); break;
+        case "friend.unblock": result = await LineJsAdapter.unblockFriend(client, params.mid); break;
+        case "friend.blocked_list": result = { mids: await LineJsAdapter.listBlockedFriendIds(client) }; break;
+        case "group.kick": result = await LineJsAdapter.kickGroupMembers(client, params.chatId, params.mids); break;
+        case "group.cancel_invite": result = await LineJsAdapter.cancelGroupInvitations(client, params.chatId, params.mids); break;
+        case "group.invitation": result = await LineJsAdapter.respondGroupInvitation(client, params.chatId, params.accept); break;
+        case "group.invite_link": result = await LineJsAdapter.issueGroupInviteLink(client, params.chatId); break;
+        case "group.join_by_link": result = await LineJsAdapter.joinGroupByTicket(client, params.link); break; // delta sync follows below
+        case "group.announcements": result = { items: await LineJsAdapter.listChatAnnouncements(client, params.chatId) }; break;
+        case "group.announce": result = await LineJsAdapter.createChatAnnouncement(client, params.chatId, params.text); break;
+        case "group.unannounce": result = await LineJsAdapter.removeChatAnnouncement(client, params.chatId, params.seq); break;
         case "friend.find_by_phone": {
           const phone = requirePhoneE164(params.phone);
           const contact: any = await LineJsAdapter.findContactByPhoneV3(client, phone);
@@ -7062,12 +7073,19 @@ async function handle(request: any) {
       const flag = request?.params?.value !== false;
       if (method === "chat.set_hidden") {
         database.setHiddenItem(ACCOUNT_ID, "chat", chatId, flag);
+        // Mirror to LINE so other devices agree; the local state is the source of truth if this fails.
+        if (client && /^[ucr][a-f0-9]{32}$/i.test(chatId)) {
+          await LineJsAdapter.setTalkChatHidden(client, chatId, flag).catch(() => undefined);
+        }
       } else {
         database.setHiddenItem(ACCOUNT_ID, "mute", chatId, flag);
         // 1:1 chats also mirror the setting to LINE so other devices agree.
         // Best effort: a failure must not undo the local mute.
         if (client && /^u[a-f0-9]{32}$/i.test(chatId)) {
           await LineJsAdapter.setFriendMuted(client, chatId, flag).catch(() => undefined);
+        }
+        else if (client && /^[cr][a-f0-9]{32}$/i.test(chatId)) {
+          await LineJsAdapter.setTalkChatMuted(client, chatId, flag).catch(() => undefined);
         }
       }
       emit({ id, ok: true, result: { chatId, value: flag } });

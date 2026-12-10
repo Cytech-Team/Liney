@@ -10,6 +10,16 @@ export function getLocaleTag(language: AppLanguage): string {
 }
 
 const ENGLISH_TRANSLATIONS: Record<string, string> = {
+  "ลิงก์เชิญและประกาศ": "Invite link & announcements",
+  "สร้างลิงก์ให้คนเข้ากลุ่ม และปักประกาศไว้ด้านบนของแชต": "Create a link for joining the group and pin an announcement at the top of the chat.",
+  "สร้างและคัดลอกลิงก์เชิญ": "Create and copy invite link",
+  "คัดลอกลิงก์เชิญแล้ว": "Invite link copied",
+  "ข้อความประกาศ": "Announcement text",
+  "ประกาศ": "Announce",
+  "ลบประกาศนี้": "Remove this announcement",
+  "บล็อก “{{name}}” ใช่หรือไม่?": "Block “{{name}}”?",
+  "บล็อก": "Block",
+  "เลิกบล็อก": "Unblock",
   "ซ่อนจากรายชื่อเพื่อน": "Hide from friend list",
   "ลบเพื่อน": "Remove friend",
   "ซ่อนเพื่อนไม่สำเร็จ": "Couldn't hide this friend",
@@ -939,6 +949,16 @@ const ENGLISH_TRANSLATIONS: Record<string, string> = {
 };
 
 const ZH_TW_TRANSLATIONS: Record<string, string> = {
+  "ลิงก์เชิญและประกาศ": "邀請連結與公告",
+  "สร้างลิงก์ให้คนเข้ากลุ่ม และปักประกาศไว้ด้านบนของแชต": "建立加入群組的連結,並在聊天頂端置頂公告",
+  "สร้างและคัดลอกลิงก์เชิญ": "建立並複製邀請連結",
+  "คัดลอกลิงก์เชิญแล้ว": "已複製邀請連結",
+  "ข้อความประกาศ": "公告內容",
+  "ประกาศ": "公告",
+  "ลบประกาศนี้": "刪除此公告",
+  "บล็อก “{{name}}” ใช่หรือไม่?": "要封鎖「{{name}}」嗎?",
+  "บล็อก": "封鎖",
+  "เลิกบล็อก": "解除封鎖",
   "ซ่อนจากรายชื่อเพื่อน": "從好友名單隱藏",
   "ลบเพื่อน": "刪除好友",
   "ซ่อนเพื่อนไม่สำเร็จ": "無法隱藏好友",

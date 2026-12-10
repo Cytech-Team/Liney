@@ -140,3 +140,142 @@ export async function removeFriend(client: Client, friendId: string) {
   await updateContactSetting(client, requireFriendMid(friendId), "CONTACT_SETTING_DELETE", "true");
   return { removed: true };
 }
+
+// ---- Features LINEJS exposes on its Talk service but has no high-level wrapper for ----
+function talkOf(client: Client) {
+  return (client as any).base.talk;
+}
+async function nextReqSeq(client: Client): Promise<number> {
+  return (client as any).base.getReqseq();
+}
+/** Chats and friends use MIDs that start with u (user), c (group) or r (room). */
+export function requireTalkMid(value: unknown): string {
+  if (typeof value !== "string" || !/^[ucr][a-f0-9]{32}$/i.test(value)) {
+    throw new TypeError("A LINE chat or user MID is required");
+  }
+  return value;
+}
+
+/** Hide/unhide a chat on LINE itself (SetChatHiddenStatus), so every device agrees. */
+export async function setTalkChatHidden(client: Client, chatId: string, hidden: unknown, lastMessageId?: string) {
+  if (typeof hidden !== "boolean") throw new TypeError("hidden must be boolean");
+  const chatMid = requireTalkMid(chatId);
+  let lastId = String(lastMessageId ?? "").trim();
+  if (!lastId) {
+    // LINE ties the hidden state to the newest message, so a newer one un-hides the chat.
+    const recent = await talkOf(client).getRecentMessagesV2({ messageBoxId: chatMid, messagesCount: 1 });
+    lastId = String(recent?.[0]?.id ?? "0");
+  }
+  await talkOf(client).setChatHiddenStatus({
+    setChatHiddenStatusRequest: { reqSeq: await nextReqSeq(client), chatMid, lastMessageId: lastId, hidden },
+  });
+  return { hidden };
+}
+
+/** Group/room notification mute (the per-chat bell). 1:1 mute uses setFriendMuted. */
+export async function setTalkChatMuted(client: Client, chatId: string, muted: unknown) {
+  if (typeof muted !== "boolean") throw new TypeError("muted must be boolean");
+  const chatMid = requireTalkChatMid(chatId);
+  await talkOf(client).updateChat({
+    request: {
+      reqSeq: await nextReqSeq(client),
+      chat: { chatMid, notificationDisabled: muted },
+      updatedAttribute: "NOTIFICATION_SETTING",
+    },
+  });
+  return { muted };
+}
+
+export async function blockFriend(client: Client, friendId: string) {
+  await talkOf(client).blockContact({ reqSeq: await nextReqSeq(client), id: requireFriendMid(friendId) });
+  return { blocked: true };
+}
+export async function unblockFriend(client: Client, friendId: string) {
+  await talkOf(client).unblockContact({ reqSeq: await nextReqSeq(client), id: requireFriendMid(friendId), reference: "" });
+  return { blocked: false };
+}
+export async function listBlockedFriendIds(client: Client): Promise<string[]> {
+  const ids = await talkOf(client).getBlockedContactIds({ syncReason: "UNSPECIFIED" });
+  return Array.isArray(ids) ? ids.filter((id: unknown) => typeof id === "string") : [];
+}
+
+export async function kickGroupMembers(client: Client, chatId: string, memberMids: unknown) {
+  const chatMid = requireTalkGroupMid(chatId);
+  const mids = [...new Set(Array.isArray(memberMids) ? memberMids.map(requireFriendMid) : [])];
+  if (!mids.length) throw new TypeError("At least one member is required");
+  await talkOf(client).deleteOtherFromChat({
+    request: { reqSeq: await nextReqSeq(client), chatMid, targetUserMids: mids },
+  });
+  return { kicked: mids.length };
+}
+export async function cancelGroupInvitations(client: Client, chatId: string, memberMids: unknown) {
+  const chatMid = requireTalkGroupMid(chatId);
+  const mids = [...new Set(Array.isArray(memberMids) ? memberMids.map(requireFriendMid) : [])];
+  if (!mids.length) throw new TypeError("At least one invitee is required");
+  await talkOf(client).cancelChatInvitation({
+    request: { reqSeq: await nextReqSeq(client), chatMid, targetUserMids: mids },
+  });
+  return { cancelled: mids.length };
+}
+export async function respondGroupInvitation(client: Client, chatId: string, accept: unknown) {
+  if (typeof accept !== "boolean") throw new TypeError("accept must be boolean");
+  const chatMid = requireTalkGroupMid(chatId);
+  const request = { reqSeq: await nextReqSeq(client), chatMid };
+  if (accept) await talkOf(client).acceptChatInvitation({ request });
+  else await talkOf(client).rejectChatInvitation({ request });
+  return { accepted: accept };
+}
+
+/** Creates (or re-issues) the group's invite link ticket. */
+export async function issueGroupInviteLink(client: Client, chatId: string) {
+  const groupMid = requireTalkGroupMid(chatId);
+  const res = await talkOf(client).reissueChatTicket({ request: { reqSeq: await nextReqSeq(client), groupMid } });
+  const ticketId = String(res?.ticketId ?? "");
+  if (!ticketId) throw new Error("LINE did not return an invite link");
+  return { ticketId, url: `https://line.me/R/ti/g/${ticketId}` };
+}
+/** Joins a group from an invite-link ticket id or a line.me/R/ti/g/<ticket> URL. */
+export async function joinGroupByTicket(client: Client, ticketOrUrl: unknown) {
+  const raw = String(ticketOrUrl ?? "").trim();
+  const ticketId = (raw.match(/\/ti\/g2?\/([A-Za-z0-9_-]+)/)?.[1] ?? raw).trim();
+  if (!/^[A-Za-z0-9_-]{4,64}$/.test(ticketId)) throw new TypeError("A valid invite link is required");
+  const found = await talkOf(client).findChatByTicket({ request: { ticketId } });
+  const chatMid = String(found?.chat?.chatMid ?? "");
+  if (!chatMid) throw new Error("Invite link not found");
+  await talkOf(client).acceptChatInvitationByTicket({
+    request: { reqSeq: await nextReqSeq(client), chatMid, ticketId },
+  });
+  return { chatId: chatMid, name: String(found?.chat?.chatName ?? "") };
+}
+
+/** Pinned "announcement" messages shown at the top of a group/room. */
+export async function listChatAnnouncements(client: Client, chatId: string) {
+  const list = await talkOf(client).getChatRoomAnnouncements({ chatRoomMid: requireTalkChatMid(chatId) });
+  return (Array.isArray(list) ? list : []).map((item: any) => ({
+    seq: String(item?.announcementSeq ?? ""),
+    text: String(item?.contents?.text ?? ""),
+    creatorMid: String(item?.creatorMid ?? ""),
+    createdTime: Number(item?.createdTime ?? 0),
+  }));
+}
+export async function createChatAnnouncement(client: Client, chatId: string, text: unknown) {
+  const value = typeof text === "string" ? text.trim() : "";
+  if (!value || value.length > 500) throw new TypeError("Announcement text must be 1-500 characters");
+  await talkOf(client).createChatRoomAnnouncement({
+    reqSeq: await nextReqSeq(client),
+    chatRoomMid: requireTalkChatMid(chatId),
+    type: "MESSAGE",
+    contents: { displayFields: 5, text: value, link: "", thumbnail: "", contentMetadata: {} },
+  });
+  return { created: true };
+}
+export async function removeChatAnnouncement(client: Client, chatId: string, seq: unknown) {
+  const announcementSeq = String(seq ?? "").trim();
+  if (!/^\d{1,20}$/.test(announcementSeq)) throw new TypeError("A valid announcement id is required");
+  await talkOf(client).removeChatRoomAnnouncement({
+    reqSeq: await nextReqSeq(client),
+    chatRoomMid: requireTalkChatMid(chatId),
+    announcementSeq,
+  });
+  return { removed: true };
+}

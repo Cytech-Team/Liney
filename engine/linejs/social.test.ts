@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { requireTalkGroupMid, requireTalkChatMid, requireFriendMid, renameGroup, inviteGroupFriends, leaveGroup, leaveSquareChat, renameFriend, setFriendFavorite, setFriendMuted, setFriendHidden, removeFriend } from "./social";
+import { requireTalkGroupMid, requireTalkChatMid, requireFriendMid, renameGroup, inviteGroupFriends, leaveGroup, leaveSquareChat, renameFriend, setFriendFavorite, setFriendMuted, setFriendHidden, removeFriend, setTalkChatHidden, setTalkChatMuted, blockFriend, unblockFriend, kickGroupMembers, issueGroupInviteLink, joinGroupByTicket, createChatAnnouncement, removeChatAnnouncement } from "./social";
 
 const chatId = `c${"a".repeat(32)}`;
 const mid = `u${"b".repeat(32)}`;
@@ -13,6 +13,17 @@ function fakeClient() {
         return 42;
       },
       talk: {
+        setChatHiddenStatus: async (value: unknown) => { calls.push({ method: "setChatHiddenStatus", args: value }); },
+        getRecentMessagesV2: async (value: unknown) => { calls.push({ method: "getRecentMessagesV2", args: value }); return [{ id: "555" }]; },
+        updateChat: async (value: unknown) => { calls.push({ method: "updateChat", args: value }); },
+        blockContact: async (value: unknown) => { calls.push({ method: "blockContact", args: value }); },
+        unblockContact: async (value: unknown) => { calls.push({ method: "unblockContact", args: value }); },
+        deleteOtherFromChat: async (value: unknown) => { calls.push({ method: "deleteOtherFromChat", args: value }); },
+        reissueChatTicket: async (value: unknown) => { calls.push({ method: "reissueChatTicket", args: value }); return { ticketId: "AbC123" }; },
+        findChatByTicket: async (value: unknown) => { calls.push({ method: "findChatByTicket", args: value }); return { chat: { chatMid: `c${"e".repeat(32)}`, chatName: "G" } }; },
+        acceptChatInvitationByTicket: async (value: unknown) => { calls.push({ method: "acceptChatInvitationByTicket", args: value }); },
+        createChatRoomAnnouncement: async (value: unknown) => { calls.push({ method: "createChatRoomAnnouncement", args: value }); },
+        removeChatRoomAnnouncement: async (value: unknown) => { calls.push({ method: "removeChatRoomAnnouncement", args: value }); },
         updateContactSetting: async (value: unknown) => {
           calls.push({ method: "updateContactSetting", args: value });
         },
@@ -137,5 +148,30 @@ describe("LINE group and friend commands", () => {
     ]);
     expect(calls.some((entry) => entry.method === "getUser")).toBe(false);
     await expect(setFriendFavorite(client, mid, "true")).rejects.toThrow();
+  });
+  test("talk-service features without a LINEJS wrapper build the right requests", async () => {
+    const { client, calls } = fakeClient();
+    const last = () => calls[calls.length - 1];
+    await setTalkChatHidden(client, mid, true);
+    expect(calls.find((c) => c.method === "setChatHiddenStatus")?.args)
+      .toEqual({ setChatHiddenStatusRequest: { reqSeq: 42, chatMid: mid, lastMessageId: "555", hidden: true } });
+    await setTalkChatMuted(client, chatId, true);
+    expect(last().args).toEqual({ request: { reqSeq: 42, chat: { chatMid: chatId, notificationDisabled: true }, updatedAttribute: "NOTIFICATION_SETTING" } });
+    await blockFriend(client, mid);
+    expect(last().args).toEqual({ reqSeq: 42, id: mid });
+    await unblockFriend(client, mid);
+    expect(last().method).toBe("unblockContact");
+    await kickGroupMembers(client, chatId, [mid, mid]);
+    expect(last().args).toEqual({ request: { reqSeq: 42, chatMid: chatId, targetUserMids: [mid] } });
+    await expect(kickGroupMembers(client, chatId, [])).rejects.toThrow();
+    expect(await issueGroupInviteLink(client, chatId)).toEqual({ ticketId: "AbC123", url: "https://line.me/R/ti/g/AbC123" });
+    const joined = await joinGroupByTicket(client, "https://line.me/R/ti/g/AbC123");
+    expect(joined.chatId).toBe(`c${"e".repeat(32)}`);
+    expect(last().args).toEqual({ request: { reqSeq: 42, chatMid: joined.chatId, ticketId: "AbC123" } });
+    await createChatAnnouncement(client, chatId, " hi ");
+    expect((last().args as any).contents.text).toBe("hi");
+    await removeChatAnnouncement(client, chatId, "77");
+    expect((last().args as any).announcementSeq).toBe("77");
+    await expect(removeChatAnnouncement(client, chatId, "x")).rejects.toThrow();
   });
 });
