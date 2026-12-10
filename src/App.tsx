@@ -1251,7 +1251,7 @@ function MainApp() {
         void loadLiveFriends(false);
         void loadCallHistory();
         await refreshCapabilities();
-      } catch (error) {
+      } catch {
         setEngineState("error");
         scheduleReconnect();
       } finally {

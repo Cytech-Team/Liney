@@ -191,7 +191,7 @@
       var meta = document.querySelector('meta[name="theme-color"]');
       if (meta) meta.setAttribute('content', resolved === 'dark' ? '#101815' : '#f6f7f2');
       if (persist) {
-        try { window.localStorage.setItem(key, mode); } catch (_) { /* storage disabled */ }
+        try { window.localStorage.setItem(key, mode); } catch { /* storage disabled */ }
       }
       icon.textContent = symbols[mode];
       text.textContent = labels[mode];
@@ -241,7 +241,7 @@
       '.roadmap-list article, .roadmap-note-grid article, .roadmap-feedback, ' +
       '.architecture-diagram, .final-cta-inner, .download-promo-layout, .showcase'
     );
-    revealTargets.forEach(function (element, index) {
+    revealTargets.forEach(function (element) {
       element.setAttribute('data-reveal', '');
       if (element.matches('.home-teaser, .feature-status-grid article, .technology-detail-grid article, .roadmap-list article, .roadmap-note-grid article')) {
         var siblings = Array.prototype.indexOf.call(element.parentElement.children, element);

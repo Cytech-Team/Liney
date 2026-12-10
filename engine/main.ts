@@ -57,7 +57,6 @@ import {
   forwardRejection,
   planForwardTargets,
   sourceServerMessageId,
-  sourceServiceCode,
   type ForwardSource,
 } from "./forward";
 import { LineyMediaCache } from "./media-cache";
