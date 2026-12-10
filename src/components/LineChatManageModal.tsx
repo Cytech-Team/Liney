@@ -33,7 +33,6 @@ export function LineChatManageModal({
 
   type Announcement = { seq: string; text: string };
   const [announcements, setAnnouncements] = useState<Announcement[]>([]);
-  const [announcementText, setAnnouncementText] = useState("");
 
   async function loadAnnouncements() {
     try {
@@ -97,10 +96,8 @@ export function LineChatManageModal({
   }
 
   async function postAnnouncement() {
-    const text = announcementText.trim();
-    if (!text || busy) return;
-    await request("group.announce", { chatId: room.id, text });
-    setAnnouncementText("");
+    if (busy) return;
+    await request("group.announce", { chatId: room.id });
     await loadAnnouncements();
   }
 
@@ -209,10 +206,9 @@ export function LineChatManageModal({
             <div className="liney-manage-action-grid">
               <button type="button" disabled={busy} onClick={() => void copyInviteLink()}><Link2 size={19}/><span>{t("สร้างและคัดลอกลิงก์เชิญ")}</span><ChevronRight size={17}/></button>
             </div>
-            <form className="liney-manage-rename" onSubmit={event => { event.preventDefault(); void postAnnouncement(); }}>
-              <input aria-label={t("ข้อความประกาศ")} maxLength={500} value={announcementText} disabled={busy} placeholder={t("ข้อความประกาศ")} onChange={event => setAnnouncementText(event.target.value)} />
-              <button className="liney-button liney-button-primary" type="submit" disabled={busy || !announcementText.trim()}><Megaphone size={15}/> {t("ประกาศ")}</button>
-            </form>
+            <div className="liney-manage-action-grid">
+              <button type="button" disabled={busy} onClick={() => void postAnnouncement()}><Megaphone size={19}/><span>{t("ปักหมุดข้อความล่าสุดเป็นประกาศ")}</span><ChevronRight size={17}/></button>
+            </div>
             {announcements.length > 0 && <div className="liney-manage-selected">
               {announcements.map(item => <button key={item.seq} type="button" disabled={busy} title={t("ลบประกาศนี้")} onClick={() => void request("group.unannounce", { chatId: room.id, seq: item.seq }).then(loadAnnouncements)}>{item.text.slice(0, 40)}<X size={13}/></button>)}
             </div>}

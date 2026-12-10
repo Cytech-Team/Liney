@@ -10,6 +10,7 @@ export function getLocaleTag(language: AppLanguage): string {
 }
 
 const ENGLISH_TRANSLATIONS: Record<string, string> = {
+  "ปักหมุดข้อความล่าสุดเป็นประกาศ": "Pin the latest message as an announcement",
   "ไลก์": "Like",
   "เลิกไลก์": "Unlike",
   "ลบการ์ด": "Delete card",
@@ -994,6 +995,7 @@ const ENGLISH_TRANSLATIONS: Record<string, string> = {
 };
 
 const ZH_TW_TRANSLATIONS: Record<string, string> = {
+  "ปักหมุดข้อความล่าสุดเป็นประกาศ": "將最新訊息置頂為公告",
   "ไลก์": "讚",
   "เลิกไลก์": "收回讚",
   "ลบการ์ด": "刪除卡片",

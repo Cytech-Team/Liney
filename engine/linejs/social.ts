@@ -258,16 +258,38 @@ export async function listChatAnnouncements(client: Client, chatId: string) {
     createdTime: Number(item?.createdTime ?? 0),
   }));
 }
-export async function createChatAnnouncement(client: Client, chatId: string, text: unknown) {
-  const value = typeof text === "string" ? text.trim() : "";
-  if (!value || value.length > 500) throw new TypeError("Announcement text must be 1-500 characters");
-  await talkOf(client).createChatRoomAnnouncement({
+/**
+ * LINE announcements pin an existing message ("Invalid message link" otherwise, seen live), so this pins
+ * `messageId`, or the newest text message in the chat when none is given.
+ */
+export async function createChatAnnouncement(client: Client, chatId: string, messageId?: unknown, fallbackText?: unknown) {
+  const chatMid = requireTalkChatMid(chatId);
+  const talk = talkOf(client);
+  let id = typeof messageId === "string" ? messageId.trim() : "";
+  let text = "";
+  if (id && !/^\d{1,20}$/.test(id)) throw new TypeError("A valid message id is required");
+  const recent = await talk.getRecentMessagesV2({ messageBoxId: chatMid, messagesCount: 50 });
+  const messages: any[] = Array.isArray(recent) ? recent : [];
+  const target = id
+    ? messages.find((message) => String(message?.id) === id)
+    : messages.find((message) => typeof message?.text === "string" && message.text.trim()) ?? messages[0];
+  if (!target && !id) throw new Error("There is no message to pin in this chat yet");
+  id = String(target?.id ?? id);
+  // E2EE messages carry no readable text here, so fall back to the caller's text (or a placeholder).
+  text = typeof target?.text === "string" && target.text ? target.text : typeof fallbackText === "string" && fallbackText.trim() ? fallbackText.trim() : "\u200b";
+  await talk.createChatRoomAnnouncement({
     reqSeq: await nextReqSeq(client),
-    chatRoomMid: requireTalkChatMid(chatId),
+    chatRoomMid: chatMid,
     type: "MESSAGE",
-    contents: { displayFields: 5, text: value, link: "", thumbnail: "", contentMetadata: {} },
+    contents: {
+      displayFields: 5,
+      text: text.slice(0, 500),
+      link: `line://nv/chatMsg?chatId=${chatMid}&messageId=${id}`,
+      thumbnail: "",
+      contentMetadata: {},
+    },
   });
-  return { created: true };
+  return { created: true, messageId: id };
 }
 export async function removeChatAnnouncement(client: Client, chatId: string, seq: unknown) {
   const announcementSeq = String(seq ?? "").trim();
@@ -275,7 +297,7 @@ export async function removeChatAnnouncement(client: Client, chatId: string, seq
   await talkOf(client).removeChatRoomAnnouncement({
     reqSeq: await nextReqSeq(client),
     chatRoomMid: requireTalkChatMid(chatId),
-    announcementSeq,
+    announcementSeq: Number(announcementSeq),
   });
   return { removed: true };
 }

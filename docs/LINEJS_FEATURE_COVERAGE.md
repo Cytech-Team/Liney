@@ -1,11 +1,14 @@
 # LINEJS feature coverage (1:1 / group chat)
 
-**Verification status.** Live check on a spare account, read-only calls only: `friend.blocked_list`,
-`group.pending_invites`, `friend.requests` and `friends.list` work against LINE; session restore works. Birthday board
-answers `code: 0 "success"` (not 200) and returned an empty board for an account without one. `voom.feed` answered
-HTTP 500 ("temporary error") on every try, so it is unverified and may need a different endpoint. Everything that writes
-(block, kick, invite link, announcements, hide/mute, BGM, follow, birthday cards, add by phone) has NOT been exercised live
-and rests on mock-client tests. Response shapes for populated Voom / Birthday board data are still unknown.
+**Verification status.** Exercised live against real accounts (spare + one friend): friends/blocked/requests/pending
+invites lists, session restore, phone lookup (V3 answers "API method not capable", so it falls back to
+`talk.findContactsByPhone`), friend rename / favorite / mute / hide, block + unblock, group create, members, invite link,
+cancel invitation, kick, group mute/hide, BGM get, announcements create/list/remove (LINE pins an *existing* message, and
+group messages are E2EE so the pinned text comes from the caller), group leave, Birthday board read (`code: 0 "success"`).
+Not working / unverified: `voom.feed` and `voom.status` answer HTTP 500 on every try; `account.follow` is refused by LINE
+("Follow service has been terminated"); add-by-phone, join-by-link, friend remove, BGM set, LIFF with a real app and
+Birthday card actions were not exercised live and rest on mock-client tests. Response shapes for populated Voom /
+Birthday board data are still unknown.
 
 Compared against `@evex/linejs` 3.6.13 (`Namnarak/linejs` fork is identical). "Wired" means an engine RPC
 exists behind `LineJsAdapter`; "UI" means the React app exposes it.

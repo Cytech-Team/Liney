@@ -14,7 +14,7 @@ function fakeClient() {
       },
       talk: {
         setChatHiddenStatus: async (value: unknown) => { calls.push({ method: "setChatHiddenStatus", args: value }); },
-        getRecentMessagesV2: async (value: unknown) => { calls.push({ method: "getRecentMessagesV2", args: value }); return [{ id: "555" }]; },
+        getRecentMessagesV2: async (value: unknown) => { calls.push({ method: "getRecentMessagesV2", args: value }); return [{ id: "555", contentType: 0, text: "pin me" }]; },
         updateChat: async (value: unknown) => { calls.push({ method: "updateChat", args: value }); },
         blockContact: async (value: unknown) => { calls.push({ method: "blockContact", args: value }); },
         unblockContact: async (value: unknown) => { calls.push({ method: "unblockContact", args: value }); },
@@ -175,10 +175,10 @@ describe("LINE group and friend commands", () => {
     const joined = await joinGroupByTicket(client, "https://line.me/R/ti/g/AbC123");
     expect(joined.chatId).toBe(`c${"e".repeat(32)}`);
     expect(last().args).toEqual({ request: { reqSeq: 42, chatMid: joined.chatId, ticketId: "AbC123" } });
-    await createChatAnnouncement(client, chatId, " hi ");
-    expect((last().args as any).contents.text).toBe("hi");
+    await createChatAnnouncement(client, chatId);
+    expect((last().args as any).contents).toMatchObject({ text: "pin me", link: `line://nv/chatMsg?chatId=${chatId}&messageId=555` });
     await removeChatAnnouncement(client, chatId, "77");
-    expect((last().args as any).announcementSeq).toBe("77");
+    expect((last().args as any).announcementSeq).toBe(77);
     await expect(removeChatAnnouncement(client, chatId, "x")).rejects.toThrow();
   });
   test("members, friend requests, follow, BGM and LIFF wrappers", async () => {
