@@ -85,12 +85,25 @@ automation framework.
 
 ```mermaid
 flowchart LR
-    UI["Liney UI<br/>React + Electron Chromium"]
-    ENGINE["Liney Engine<br/>Bun + TypeScript"]
-    LINE["LINE services"]
+    subgraph DEVICE["User's Linux device"]
+        UI["Desktop UI<br/>React + Electron"]
+        ENGINE["Liney Engine<br/>Bun + TypeScript"]
 
-    UI -->|"Versioned JSONL IPC"| ENGINE
-    ENGINE -->|"LINEJS adapter"| LINE
+        subgraph LOCAL["Local services and data"]
+            DB[("SQLite<br/>Message history and sync state")]
+            VAULT[("Secret Service / KWallet<br/>Credential storage")]
+            MEDIA["Media workers<br/>Native audio, camera and screen helpers"]
+            DESKTOP["Linux desktop integration<br/>Tray and notifications"]
+        end
+
+        UI <-->|"Versioned JSONL IPC<br/>Requests, responses and events"| ENGINE
+        ENGINE <-->|"Read / write"| DB
+        ENGINE <-->|"Credential access"| VAULT
+        ENGINE <-->|"Media tasks"| MEDIA
+        UI -->|"Desktop controls"| DESKTOP
+    end
+
+    ENGINE <-->|"LINEJS adapter<br/>Authentication, sync and messaging"| LINE["LINE services"]
 ```
 
 ## Current implementation
