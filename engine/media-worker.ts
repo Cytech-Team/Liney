@@ -1,6 +1,6 @@
 import { realpathSync } from "node:fs";
 import { readFile as readFileAsync, stat as statAsync } from "node:fs/promises";
-import { homedir } from "node:os";
+import { homedir, userInfo } from "node:os";
 
 export const MAX_MEDIA_BYTES = 25 * 1024 * 1024;
 
@@ -24,6 +24,32 @@ export function decodeMediaBase64(encoded: string): Uint8Array {
   return new Uint8Array(bytes);
 }
 
+function defaultAllowedRoots(): string[] {
+  let user = "";
+  try { user = userInfo().username; } catch { user = process.env.USER ?? ""; }
+  const uid = typeof process.getuid === "function" ? process.getuid() : undefined;
+  return [
+    homedir(),
+    "/tmp",
+    "/media",
+    "/mnt",
+    ...(user ? [`/run/media/${user}`] : []),
+    ...(uid !== undefined ? [`/run/user/${uid}/gvfs`] : []),
+  ];
+}
+
+function resolveRoots(roots: string[]): string[] {
+  const out = new Set<string>();
+  for (const root of roots) {
+    const trimmed = root.replace(/\/+$/, "");
+    if (!trimmed) continue;
+    out.add(trimmed);
+    // Resolve symlinked roots (e.g. /home -> /var/home on Fedora Atomic).
+    try { out.add(realpathSync(trimmed).replace(/\/+$/, "")); } catch { /* root does not exist */ }
+  }
+  return [...out];
+}
+
 export class MediaWorker {
   private readonly jobs = new Map<string, AbortController>();
   private readonly allowedRoots: string[];
@@ -33,11 +59,11 @@ export class MediaWorker {
   constructor(
     onEvent: (event: MediaWorkerEvent) => void,
     formatError: (error: unknown) => unknown = (error) => String(error instanceof Error ? error.message : error),
-    allowedRoots = [homedir(), "/tmp"],
+    allowedRoots = defaultAllowedRoots(),
   ) {
     this.onEvent = onEvent;
     this.formatError = formatError;
-    this.allowedRoots = allowedRoots.map((root) => root.replace(/\/+$/, ""));
+    this.allowedRoots = resolveRoots(allowedRoots);
   }
 
   async read(params: { filePath?: string; base64?: string }, jobId: string, signal: AbortSignal): Promise<Uint8Array> {
@@ -50,9 +76,9 @@ export class MediaWorker {
         throw new Error("media path is outside the allowed user/temp directories");
       }
       const info = await statAsync(resolved);
-      if (!info.isFile() || info.size <= 0 || info.size > MAX_MEDIA_BYTES) {
-        throw new Error("media file exceeds the 25 MB limit");
-      }
+      if (!info.isFile()) throw new Error("media path is not a regular file");
+      if (info.size <= 0) throw new Error("media file is empty");
+      if (info.size > MAX_MEDIA_BYTES) throw new Error("media file exceeds the 25 MB limit");
       this.onEvent({ type: "media.progress", jobId, phase: "reading", done: 0, total: info.size });
       const bytes = await readFileAsync(resolved);
       this.assertNotCancelled(signal);
