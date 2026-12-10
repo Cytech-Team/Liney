@@ -89,6 +89,7 @@ import { notificationAvatarUrl, prepareNotificationArtwork } from "./lib/notific
 import { chooseCallOutput } from "./lib/call-output";
 import { isLikelyBotChat } from "./lib/chat-bot";
 import { shouldNotifyMessage } from "./lib/notification-policy";
+import { defaultDialCode, normalizePhoneE164 } from "./lib/phone";
 import { buildMentionMetadata, mentionQueryAt, parseMessageMentions, type MentionCandidate, type MentionOption, type MessageMention } from "./lib/mentions";
 import { pendingNotificationJump } from "./lib/notification-jump";
 import { MarketingSite, type MarketingView } from "./marketing/MarketingSite";
@@ -3012,6 +3013,22 @@ function MainApp() {
     return friend;
   }
 
+  async function findFriendByPhone(phone: string): Promise<Chat> {
+    const result = await lineyEngine.request<LiveChatResult>("friend.find_by_phone", { phone }, 30_000);
+    return mapLiveFriendResult(result, 0);
+  }
+
+  async function addFriendByPhone(phone: string): Promise<Chat> {
+    const result = await lineyEngine.request<LiveChatResult>("friend.add_by_phone", { phone }, 45_000);
+    const friend = mapLiveFriendResult(result, liveFriendsRef.current?.length ?? 0);
+    setLiveFriends((current) => {
+      const next = sortLiveFriends([friend, ...(current ?? []).filter((item) => item.id !== friend.id)]);
+      liveFriendsRef.current = next;
+      return next;
+    });
+    return friend;
+  }
+
   async function addFriendByMid(mid: string): Promise<Chat> {
     const result = await lineyEngine.request<LiveChatResult>("friend.add_by_mid", { mid }, 45_000);
     const friend = mapLiveFriendResult(result, liveFriendsRef.current?.length ?? 0);
@@ -4203,6 +4220,8 @@ function MainApp() {
             friends={allFriends}
             onStartChat={startDirectChat}
             onAddFriend={addFriendByLineId}
+            onFindByPhone={findFriendByPhone}
+            onAddByPhone={addFriendByPhone}
             onCreateGroup={createGroupChat}
             onCreateOpenChat={createOpenChatRoom}
             onClose={() => setNewChatOpen(false)}
@@ -7427,6 +7446,8 @@ function NewChatModal({
   friends,
   onStartChat,
   onAddFriend,
+  onFindByPhone,
+  onAddByPhone,
   onCreateGroup,
   onCreateOpenChat,
   onClose,
@@ -7434,14 +7455,20 @@ function NewChatModal({
   friends: Chat[];
   onStartChat: (friend: Chat) => void;
   onAddFriend: (userId: string) => Promise<Chat>;
+  onFindByPhone: (phone: string) => Promise<Chat>;
+  onAddByPhone: (phone: string) => Promise<Chat>;
   onCreateGroup: (name: string, memberMids: string[]) => Promise<Chat>;
   onCreateOpenChat: (name: string, description: string, searchable: boolean) => Promise<Chat>;
   onClose: () => void;
 }) {
-  const { t, td } = useAppTranslation();
+  const { t, td, language } = useAppTranslation();
   const [tab, setTab] = useState<NewChatTab>("chat");
   const [search, setSearch] = useState("");
   const [lineId, setLineId] = useState("");
+  const [addMode, setAddMode] = useState<"id" | "phone">("id");
+  const [phoneInput, setPhoneInput] = useState("");
+  const [phoneFound, setPhoneFound] = useState<{ phone: string; friend: Chat } | null>(null);
+  const normalizedPhone = useMemo(() => normalizePhoneE164(phoneInput, defaultDialCode(language)), [phoneInput, language]);
   const [groupName, setGroupName] = useState("");
   const [openChatName, setOpenChatName] = useState("");
   const [openChatDescription, setOpenChatDescription] = useState("");
@@ -7475,6 +7502,43 @@ function NewChatModal({
       onStartChat(friend);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : String(reason));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const phoneErrorMessage = (reason: unknown) => {
+    const message = reason instanceof Error ? reason.message : String(reason);
+    return /PHONE_NOT_FOUND/.test(message)
+      ? t("ไม่พบผู้ใช้ด้วยเบอร์นี้ หรือเจ้าของบัญชีปิดการค้นหาด้วยเบอร์โทร")
+      : message;
+  };
+
+  const searchPhone = async () => {
+    if (!normalizedPhone || busy) return;
+    setBusy(true);
+    setError("");
+    setPhoneFound(null);
+    try {
+      setPhoneFound({ phone: normalizedPhone, friend: await onFindByPhone(normalizedPhone) });
+    } catch (reason) {
+      setError(phoneErrorMessage(reason));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const confirmAddPhone = async () => {
+    if (!phoneFound || busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      const friend = await onAddByPhone(phoneFound.phone);
+      setPhoneInput("");
+      setPhoneFound(null);
+      onStartChat(friend);
+    } catch (reason) {
+      setError(phoneErrorMessage(reason));
     } finally {
       setBusy(false);
     }
@@ -7542,24 +7606,68 @@ function NewChatModal({
 
         {tab === "friend" ? (
           <div className="new-chat-pane add-friend-pane">
-            <div className="new-chat-hero"><UserPlus size={24}/><div><strong>{t("เพิ่มเพื่อนด้วย LINE ID")}</strong><span>{t("ค้นหา LINE ID แล้วเพิ่มเข้ารายชื่อเพื่อนโดยตรง")}</span></div></div>
-            <label className="new-chat-field">
-              <span>LINE ID</span>
-              <div className="new-chat-input-row">
-                <input
-                  value={lineId}
-                  onChange={(event) => setLineId(event.target.value)}
-                  onKeyDown={(event) => { if (event.key === "Enter") void addFriend(); }}
-                  placeholder={t("เช่น namnarak หรือ @official")}
-                  autoFocus
-                  disabled={busy}
-                />
-                <button className="primary-button" type="button" onClick={() => void addFriend()} disabled={!lineId.trim() || busy}>
-                  {busy ? <LoaderCircle className="spin" size={15}/> : <UserPlus size={15}/>} {t("เพิ่มเพื่อน")}
-                </button>
-              </div>
-            </label>
-            <div className="new-chat-note"><Info size={14}/><span>{t("บัญชีที่ปิดการค้นหาด้วย LINE ID จะค้นหาไม่พบตามข้อจำกัดของ LINE")}</span></div>
+            <div className="new-chat-tabs new-chat-subtabs" role="tablist">
+              <button type="button" className={addMode === "id" ? "active" : ""} onClick={() => { setAddMode("id"); setError(""); }}>LINE ID</button>
+              <button type="button" className={addMode === "phone" ? "active" : ""} onClick={() => { setAddMode("phone"); setError(""); }}>{t("เบอร์โทรศัพท์")}</button>
+            </div>
+            {addMode === "id" ? (
+              <>
+                <div className="new-chat-hero"><UserPlus size={24}/><div><strong>{t("เพิ่มเพื่อนด้วย LINE ID")}</strong><span>{t("ค้นหา LINE ID แล้วเพิ่มเข้ารายชื่อเพื่อนโดยตรง")}</span></div></div>
+                <label className="new-chat-field">
+                  <span>LINE ID</span>
+                  <div className="new-chat-input-row">
+                    <input
+                      value={lineId}
+                      onChange={(event) => setLineId(event.target.value)}
+                      onKeyDown={(event) => { if (event.key === "Enter") void addFriend(); }}
+                      placeholder={t("เช่น namnarak หรือ @official")}
+                      autoFocus
+                      disabled={busy}
+                    />
+                    <button className="primary-button" type="button" onClick={() => void addFriend()} disabled={!lineId.trim() || busy}>
+                      {busy ? <LoaderCircle className="spin" size={15}/> : <UserPlus size={15}/>} {t("เพิ่มเพื่อน")}
+                    </button>
+                  </div>
+                </label>
+                <div className="new-chat-note"><Info size={14}/><span>{t("บัญชีที่ปิดการค้นหาด้วย LINE ID จะค้นหาไม่พบตามข้อจำกัดของ LINE")}</span></div>
+              </>
+            ) : (
+              <>
+                <div className="new-chat-hero"><UserPlus size={24}/><div><strong>{t("เพิ่มเพื่อนด้วยเบอร์โทรศัพท์")}</strong><span>{t("ค้นหาเบอร์โทร ตรวจสอบว่าเป็นคนที่ต้องการ แล้วจึงเพิ่มเป็นเพื่อน")}</span></div></div>
+                <label className="new-chat-field">
+                  <span>{t("เบอร์โทรศัพท์")}</span>
+                  <div className="new-chat-input-row">
+                    <input
+                      value={phoneInput}
+                      inputMode="tel"
+                      onChange={(event) => { setPhoneInput(event.target.value); setPhoneFound(null); }}
+                      onKeyDown={(event) => { if (event.key === "Enter") void searchPhone(); }}
+                      placeholder={t("เช่น 0812345678 หรือ +66812345678")}
+                      autoFocus
+                      disabled={busy}
+                    />
+                    <button className="primary-button" type="button" onClick={() => void searchPhone()} disabled={!normalizedPhone || busy}>
+                      {busy && !phoneFound ? <LoaderCircle className="spin" size={15}/> : <Search size={15}/>} {t("ค้นหา")}
+                    </button>
+                  </div>
+                </label>
+                {phoneInput.trim() ? (
+                  <div className="new-chat-note"><Info size={14}/><span>{normalizedPhone ? t("จะค้นหาเบอร์ {{phone}}", { phone: normalizedPhone }) : t("ใส่เบอร์ในรูปแบบสากล เช่น +66812345678")}</span></div>
+                ) : null}
+                {phoneFound ? (
+                  <div className="new-chat-friends">
+                    <div className="new-chat-friend selected">
+                      <Avatar chat={phoneFound.friend} />
+                      <span className="new-chat-friend-copy"><strong>{phoneFound.friend.name}</strong><span>{phoneFound.phone}</span></span>
+                      <button className="primary-button" type="button" onClick={() => void confirmAddPhone()} disabled={busy}>
+                        {busy ? <LoaderCircle className="spin" size={15}/> : <UserPlus size={15}/>} {t("เพิ่มเพื่อน")}
+                      </button>
+                    </div>
+                  </div>
+                ) : null}
+                <div className="new-chat-note"><Info size={14}/><span>{t("บัญชีที่ปิดการค้นหาด้วยเบอร์โทรศัพท์จะค้นหาไม่พบตามข้อจำกัดของ LINE")}</span></div>
+              </>
+            )}
           </div>
         ) : tab === "openchat" ? (
           <div className="new-chat-pane add-friend-pane">
