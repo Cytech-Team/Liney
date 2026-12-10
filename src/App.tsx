@@ -1,3 +1,4 @@
+import { collectDroppedFiles, hasFileDrag } from "./lib/drop";
 import { AnimatePresence, motion } from "motion/react";
 import { QRCodeSVG } from "qrcode.react";
 import { invoke } from "./lib/desktop-api/core";
@@ -4171,6 +4172,7 @@ function MainApp() {
         onFlexAction={handleFlexAction}
         onViewImage={(message) => void openImageViewer(message)}
         onImage={sendImage}
+        onDropError={(message) => setAuthError(translateText(settingsRef.current.language, message))}
         onNativeImage={pasteNativeClipboardImage}
         onPickImage={pickImage}
         onRetry={(id) => void retryMessage(id, activeChat.id)}
@@ -5216,6 +5218,7 @@ function Conversation({
   onFlexAction,
   onViewImage,
   onImage,
+  onDropError,
   onNativeImage,
   onPickImage,
   onRetry,
@@ -5270,7 +5273,8 @@ function Conversation({
   onInsertText: (text: string) => void;
   onFlexAction: (action: FlexAction) => void | Promise<void>;
   onViewImage: (message: Message) => void;
-  onImage: (file: File) => void | Promise<void>;
+  onImage: (file: File, path?: string) => void | Promise<void>;
+  onDropError: (message: string) => void;
   onNativeImage: (showError?: boolean) => void | Promise<void>;
   onPickImage: () => void | Promise<void>;
   onRetry: (id: string) => void;
@@ -6097,8 +6101,42 @@ function Conversation({
     setShowScrollBottom(distanceFromBottom > 140);
   };
 
+  const [dropActive, setDropActive] = useState(false);
+  const dropDepthRef = useRef(0);
+  const resetDrop = () => { dropDepthRef.current = 0; setDropActive(false); };
+  const onDragEnter = (event: React.DragEvent) => {
+    if (!hasFileDrag(event.dataTransfer)) return;
+    event.preventDefault();
+    dropDepthRef.current += 1;
+    if (canSend) setDropActive(true);
+  };
+  const onDragOver = (event: React.DragEvent) => {
+    if (!hasFileDrag(event.dataTransfer)) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = canSend ? "copy" : "none";
+  };
+  const onDragLeave = (event: React.DragEvent) => {
+    if (!hasFileDrag(event.dataTransfer)) return;
+    dropDepthRef.current = Math.max(0, dropDepthRef.current - 1);
+    if (dropDepthRef.current === 0) setDropActive(false);
+  };
+  const onDrop = async (event: React.DragEvent) => {
+    if (!hasFileDrag(event.dataTransfer)) return;
+    event.preventDefault();
+    resetDrop();
+    if (!canSend) return;
+    const { files, directories } = collectDroppedFiles(event.dataTransfer);
+    if (directories.length) onDropError("โฟลเดอร์ส่งไม่ได้ ลากเฉพาะไฟล์");
+    // Sent one after another so the outbox keeps the drop order.
+    for (const file of files) {
+      const path = window.lineyDesktop?.pathForFile?.(file) || undefined;
+      await onImage(file, path);
+    }
+  };
+
   return (
-    <main className="conversation-panel">
+    <main className={`conversation-panel ${dropActive ? "drop-active" : ""}`} onDragEnter={onDragEnter} onDragOver={onDragOver} onDragLeave={onDragLeave} onDrop={(event) => void onDrop(event)}>
+      {dropActive ? <div className="drop-overlay" aria-hidden="true"><span>{t("วางไฟล์เพื่อส่ง")}</span></div> : null}
       <header className="conversation-header">
         <button className="conversation-back-button" type="button" aria-label={t("กลับไปยังรายการแชต")} title={t("กลับไปยังรายการแชต")} onClick={onBack}><ArrowLeft size={18} /></button>
         <div className="conversation-person">

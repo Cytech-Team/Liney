@@ -10,6 +10,8 @@ export function getLocaleTag(language: AppLanguage): string {
 }
 
 const ENGLISH_TRANSLATIONS: Record<string, string> = {
+  "วางไฟล์เพื่อส่ง": "Drop files to send",
+  "โฟลเดอร์ส่งไม่ได้ ลากเฉพาะไฟล์": "Folders can't be sent; drag files only",
   "ปักหมุดข้อความล่าสุดเป็นประกาศ": "Pin the latest message as an announcement",
   "ไลก์": "Like",
   "เลิกไลก์": "Unlike",
@@ -995,6 +997,8 @@ const ENGLISH_TRANSLATIONS: Record<string, string> = {
 };
 
 const ZH_TW_TRANSLATIONS: Record<string, string> = {
+  "วางไฟล์เพื่อส่ง": "放開以傳送檔案",
+  "โฟลเดอร์ส่งไม่ได้ ลากเฉพาะไฟล์": "無法傳送資料夾，請只拖曳檔案",
   "ปักหมุดข้อความล่าสุดเป็นประกาศ": "將最新訊息置頂為公告",
   "ไลก์": "讚",
   "เลิกไลก์": "收回讚",
