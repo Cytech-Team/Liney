@@ -6613,7 +6613,7 @@ async function handle(request: any) {
     const features = ["talk", "openchat", "media", "asset-proxy", "e2ee", "session-restore", "history-sqlite", "outbox", "talk-read-range", "e2ee-media", "forward"];
     if (callStatus.enabled) features.push("call-audio-1to1");
     if (callStatus.incomingAnswer) features.push("call-audio-incoming");
-    features.push("album-read", "profile-update", "note-list", "note-create", "note-edit", "note-delete", "note-like", "note-comment", "note-image-upload", "group-rename", "group-invite", "group-leave", "friend-rename", "friend-favorite", "friend-mute", "friend-hide", "friend-remove", "friend-add-by-phone", "profile-avatar-upload");
+    features.push("album-read", "profile-update", "note-list", "note-create", "note-edit", "note-delete", "note-like", "note-comment", "note-image-upload", "group-rename", "group-invite", "group-leave", "friend-rename", "friend-favorite", "friend-mute", "friend-hide", "friend-remove", "friend-add-by-phone", "chat-hide", "chat-mute", "profile-avatar-upload");
     emit({
       id,
       ok: true,
@@ -7041,6 +7041,36 @@ async function handle(request: any) {
       // into its existing friend/chat list without deleting cached contacts.
       emit({ type: "event.chats.updated", kind: "friends", chats: recovered });
       emit({ id, ok: true, result: LineJsAdapter.getFriendSyncDiagnostics(client) });
+      return;
+    }
+
+    if (method === "chat.local_flags") {
+      emit({
+        id,
+        ok: true,
+        result: {
+          hidden: database.listHiddenItems(ACCOUNT_ID, "chat"),
+          muted: database.listHiddenItems(ACCOUNT_ID, "mute").map((item) => item.id),
+        },
+      });
+      return;
+    }
+
+    if (method === "chat.set_hidden" || method === "chat.set_muted") {
+      const chatId = String(request?.params?.chatId ?? "").trim();
+      if (!chatId || chatId.length > 128) throw new Error("chat id is required");
+      const flag = request?.params?.value !== false;
+      if (method === "chat.set_hidden") {
+        database.setHiddenItem(ACCOUNT_ID, "chat", chatId, flag);
+      } else {
+        database.setHiddenItem(ACCOUNT_ID, "mute", chatId, flag);
+        // 1:1 chats also mirror the setting to LINE so other devices agree.
+        // Best effort: a failure must not undo the local mute.
+        if (client && /^u[a-f0-9]{32}$/i.test(chatId)) {
+          await LineJsAdapter.setFriendMuted(client, chatId, flag).catch(() => undefined);
+        }
+      }
+      emit({ id, ok: true, result: { chatId, value: flag } });
       return;
     }
 

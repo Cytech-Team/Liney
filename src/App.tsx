@@ -12,6 +12,9 @@ import {
   ArrowLeft,
   Archive,
   Bell,
+  BellOff,
+  EyeOff,
+  UserMinus,
   Bot,
   ChevronDown,
   CheckCheck,
@@ -901,7 +904,7 @@ function MainApp() {
   const officialAccountChatsRef = useRef<Chat[] | null>(null);
   const officialAccountsLoadedRef = useRef(false);
   const [callHistory, setCallHistory] = useState<LiveCallHistoryResult[] | null>(usesEngineRuntime ? null : []);
-  const [listFilter, setListFilter] = useState<"all" | "unread" | "bots" | "pinned" | "favorites">("all");
+  const [listFilter, setListFilter] = useState<"all" | "unread" | "bots" | "pinned" | "favorites" | "hidden">("all");
   const [markAllReadBusy, setMarkAllReadBusy] = useState(false);
   const [markAllReadProgress, setMarkAllReadProgress] = useState<{ done: number; total: number } | null>(null);
   const [localPins, setLocalPins] = useState<Record<string, number>>(() => {
@@ -946,6 +949,11 @@ function MainApp() {
   const authenticatedRef = useRef(authenticated);
   const liveChatsRef = useRef<Chat[] | null>(null);
   const liveFriendsRef = useRef<Chat[] | null>(null);
+  // Local-only chat flags persisted by the engine: hidden chats (with the time
+  // they were hidden, so a newer message brings the chat back) and muted chats.
+  const [hiddenChats, setHiddenChats] = useState<Record<string, number>>({});
+  const [mutedChatIds, setMutedChatIds] = useState<string[]>([]);
+  const mutedChatIdsRef = useRef<Set<string>>(new Set());
   const liveChatsLoadGenerationRef = useRef(0);
   const liveFriendsLoadGenerationRef = useRef(0);
   const callHistoryLoadGenerationRef = useRef(0);
@@ -1835,7 +1843,7 @@ function MainApp() {
             armedAt: notificationsArmedAtRef.current,
             now: Date.now(),
           });
-          if (!raw.isMine && !isChatActuallyVisible(chatId) && notificationFresh) {
+          if (!raw.isMine && !isChatActuallyVisible(chatId) && notificationFresh && !mutedChatIdsRef.current.has(chatId)) {
             // A Flex/Rich message may arrive twice with different text previews.
             // The server message ID, not the rendered body, owns the notification.
             const now = Date.now();
@@ -2169,6 +2177,16 @@ function MainApp() {
       items = [...byId.values()].sort((left, right) =>
         Number(right.lastMessageTime ?? 0) - Number(left.lastMessageTime ?? 0));
     }
+    if (section === "messages" || section === "openchat") {
+      // A chat stays hidden until a message newer than the hide time arrives.
+      const isHidden = (chat: Chat) => {
+        const hiddenAt = hiddenChats[chat.id];
+        return hiddenAt !== undefined && Number(chat.lastMessageTime ?? 0) <= hiddenAt;
+      };
+      items = listFilter === "hidden"
+        ? items.filter(isHidden)
+        : hasQuery ? items : items.filter((chat) => !isHidden(chat));
+    }
     if (listFilter === "pinned") items = items.filter((chat) => Boolean(chat.pinned));
     if (listFilter === "favorites") items = items.filter((chat) => Boolean(chat.isFavorite));
     if (hasQuery) {
@@ -2176,7 +2194,25 @@ function MainApp() {
       items = items.filter((chat) => `${chat.name} ${chat.subtitle}`.toLocaleLowerCase("th").includes(needle));
     }
     return items;
-  }, [query, section, listFilter, allChats, allFriends, callChats, isBotChat, officialAccountChats, settings.openchat]);
+  }, [query, section, listFilter, allChats, allFriends, callChats, isBotChat, officialAccountChats, settings.openchat, hiddenChats]);
+
+  const hiddenChatCount = useMemo(() => allChats.filter((chat) =>
+    hiddenChats[chat.id] !== undefined && Number(chat.lastMessageTime ?? 0) <= hiddenChats[chat.id]).length,
+  [allChats, hiddenChats]);
+  const mutedChatIdSet = useMemo(() => new Set(mutedChatIds), [mutedChatIds]);
+  useEffect(() => { mutedChatIdsRef.current = mutedChatIdSet; }, [mutedChatIdSet]);
+  useEffect(() => {
+    if (!usesEngineRuntime || !authenticated) return;
+    let active = true;
+    void lineyEngine.request<{ hidden?: Array<{ id: string; hiddenAt: number }>; muted?: string[] }>("chat.local_flags", {}, 10_000)
+      .then((flags) => {
+        if (!active) return;
+        setHiddenChats(Object.fromEntries((flags?.hidden ?? []).map((item) => [item.id, item.hiddenAt])));
+        setMutedChatIds(flags?.muted ?? []);
+      })
+      .catch(() => undefined);
+    return () => { active = false; };
+  }, [authenticated, usesEngineRuntime]);
 
   // The Official Account directory includes accounts the user follows without
   // any chat history, so load it once per session for badges and the filter.
@@ -3805,6 +3841,74 @@ function MainApp() {
     }
   }
 
+  async function setChatHidden(target: Chat, hidden: boolean) {
+    const hiddenAt = Date.now();
+    setHiddenChats((current) => {
+      const next = { ...current };
+      if (hidden) next[target.id] = Math.max(hiddenAt, Number(target.lastMessageTime ?? 0));
+      else delete next[target.id];
+      return next;
+    });
+    if (hidden) setActiveChatId((current) => current === target.id ? "" : current);
+    try {
+      await lineyEngine.request("chat.set_hidden", { chatId: target.id, value: hidden }, 10_000);
+      if (hidden) {
+        // Persist the same timestamp the UI used for the comparison.
+        setHiddenChats((current) => ({ ...current, [target.id]: Math.max(hiddenAt, Number(target.lastMessageTime ?? 0)) }));
+      }
+    } catch (error) {
+      setAuthError(formatSendError(error));
+    }
+  }
+
+  async function setChatMuted(target: Chat, muted: boolean) {
+    setMutedChatIds((current) => muted
+      ? (current.includes(target.id) ? current : [...current, target.id])
+      : current.filter((id) => id !== target.id));
+    try {
+      await lineyEngine.request("chat.set_muted", { chatId: target.id, value: muted }, 15_000);
+    } catch (error) {
+      setMutedChatIds((current) => muted ? current.filter((id) => id !== target.id) : [...current, target.id]);
+      setAuthError(formatSendError(error));
+    }
+  }
+
+  function dropFriendLocally(friendId: string) {
+    setLiveFriends((current) => {
+      const next = (current ?? []).filter((friend) => friend.id !== friendId);
+      liveFriendsRef.current = next;
+      return next;
+    });
+  }
+
+  async function hideFriend(target: Chat) {
+    if (!authenticated || target.kind !== "dm") return;
+    try {
+      await lineyEngine.request("friend.hide", { mid: target.id, hidden: true }, 30_000);
+      dropFriendLocally(target.id);
+      setAuthError("");
+    } catch (error) {
+      window.alert(`${translateText(settingsRef.current.language, "ซ่อนเพื่อนไม่สำเร็จ")}\n\n${formatSendError(error)}`);
+    }
+  }
+
+  async function removeFriend(target: Chat) {
+    if (!authenticated || target.kind !== "dm") return;
+    const prompt = translateText(
+      settingsRef.current.language,
+      "ลบ “{{name}}” ออกจากรายชื่อเพื่อนบน LINE ใช่หรือไม่?\nการกระทำนี้จะส่งไปยังเซิร์ฟเวอร์ LINE ทันที",
+      { name: target.name },
+    );
+    if (!window.confirm(prompt)) return;
+    try {
+      await lineyEngine.request("friend.remove", { mid: target.id }, 30_000);
+      dropFriendLocally(target.id);
+      setAuthError("");
+    } catch (error) {
+      window.alert(`${translateText(settingsRef.current.language, "ลบเพื่อนไม่สำเร็จ")}\n\n${formatSendError(error)}`);
+    }
+  }
+
   async function leaveGroupChat(target: Chat) {
     if (!authenticated || (target.kind !== "group" && target.kind !== "openchat")) return;
     const openchat = target.kind === "openchat";
@@ -4013,6 +4117,12 @@ function MainApp() {
         onFilter={setListFilter}
         onTogglePin={toggleLocalPin}
         onLeaveGroup={(chat) => void leaveGroupChat(chat)}
+        mutedIds={mutedChatIdSet}
+        hiddenCount={hiddenChatCount}
+        onSetHidden={(chat, hidden) => void setChatHidden(chat, hidden)}
+        onSetMuted={(chat, muted) => void setChatMuted(chat, muted)}
+        onHideFriend={(chat) => void hideFriend(chat)}
+        onRemoveFriend={(chat) => void removeFriend(chat)}
         mergeCandidates={allChats.filter((chat) => chat.kind === "dm")}
         onMerge={mergeDuplicateChats}
         onCreate={() => setNewChatOpen(true)}
@@ -4469,6 +4579,12 @@ function ChatList({
   onFilter,
   onTogglePin,
   onLeaveGroup,
+  mutedIds,
+  hiddenCount,
+  onSetHidden,
+  onSetMuted,
+  onHideFriend,
+  onRemoveFriend,
   mergeCandidates,
   onMerge,
   onCreate,
@@ -4484,10 +4600,16 @@ function ChatList({
   query: string;
   onQuery: (value: string) => void;
   onSelect: (id: string) => void;
-  filter: "all" | "unread" | "bots" | "pinned" | "favorites";
-  onFilter: (filter: "all" | "unread" | "bots" | "pinned" | "favorites") => void;
+  filter: "all" | "unread" | "bots" | "pinned" | "favorites" | "hidden";
+  onFilter: (filter: "all" | "unread" | "bots" | "pinned" | "favorites" | "hidden") => void;
   onTogglePin: (id: string) => void;
   onLeaveGroup: (chat: Chat) => void;
+  mutedIds: Set<string>;
+  hiddenCount: number;
+  onSetHidden: (chat: Chat, hidden: boolean) => void;
+  onSetMuted: (chat: Chat, muted: boolean) => void;
+  onHideFriend: (chat: Chat) => void;
+  onRemoveFriend: (chat: Chat) => void;
   mergeCandidates: Chat[];
   onMerge: (aliasMid: string, canonicalMid: string) => Promise<void>;
   onCreate: () => void;
@@ -4629,20 +4751,25 @@ function ChatList({
             <div className="filter-more" ref={filterMoreRef}>
               <button
                 type="button"
-                className={`filter-chip filter-more-trigger ${filter === "favorites" || filter === "pinned" || showUnresolvedArchives ? "active" : ""}`}
+                className={`filter-chip filter-more-trigger ${filter === "favorites" || filter === "pinned" || filter === "hidden" || showUnresolvedArchives ? "active" : ""}`}
                 onClick={() => setFilterMoreOpen((open) => !open)}
                 aria-expanded={filterMoreOpen}
                 aria-haspopup="menu"
                 aria-label={t("ตัวกรองเพิ่มเติม")}
               >
-                {filter === "favorites" ? <Star size={14} /> : filter === "pinned" ? <PinIcon size={14} /> : <Ellipsis size={16} />}
-                <span>{filter === "favorites" ? t("รายการโปรด") : filter === "pinned" ? t("ปักหมุด") : t("เพิ่มเติม")}</span>
+                {filter === "favorites" ? <Star size={14} /> : filter === "pinned" ? <PinIcon size={14} /> : filter === "hidden" ? <EyeOff size={14} /> : <Ellipsis size={16} />}
+                <span>{filter === "favorites" ? t("รายการโปรด") : filter === "pinned" ? t("ปักหมุด") : filter === "hidden" ? t("แชตที่ซ่อน") : t("เพิ่มเติม")}</span>
                 <ChevronDown className="filter-more-chevron" size={13} />
               </button>
               {filterMoreOpen ? (
                 <div className="filter-more-menu" role="menu" aria-label={t("เลือกตัวกรอง")}>
                   {section === "messages" ? <button role="menuitemradio" aria-checked={filter === "favorites"} type="button" onClick={() => { onFilter("favorites"); setFilterMoreOpen(false); }}><Star size={15} />{t("รายการโปรด")}{filter === "favorites" ? <CheckCheck size={15} className="filter-checked" /> : null}</button> : null}
                   <button role="menuitemradio" aria-checked={filter === "pinned"} type="button" onClick={() => { onFilter("pinned"); setFilterMoreOpen(false); }}><PinIcon size={15} />{t("ปักหมุด")}{filter === "pinned" ? <CheckCheck size={15} className="filter-checked" /> : null}</button>
+                  {(section === "messages" || section === "openchat") && (hiddenCount > 0 || filter === "hidden") ? (
+                    <button role="menuitemradio" aria-checked={filter === "hidden"} type="button" onClick={() => { onFilter(filter === "hidden" ? "all" : "hidden"); setFilterMoreOpen(false); }}>
+                      <EyeOff size={15} />{t("แสดงแชตที่ซ่อน ({{count}})", { count: hiddenCount })}{filter === "hidden" ? <CheckCheck size={15} className="filter-checked" /> : null}
+                    </button>
+                  ) : null}
                   {section === "messages" && !query.trim() && unresolvedArchives.length > 0 ? (
                     <button role="menuitemcheckbox" aria-checked={showUnresolvedArchives} type="button" onClick={() => { onFilter("all"); setShowUnresolvedArchives((shown) => !shown); setFilterMoreOpen(false); }}>
                       <Archive size={15} />{showUnresolvedArchives ? t("ซ่อนกลุ่มเก่า") : t("แสดงกลุ่มเก่า ({{count}})", { count: unresolvedArchives.length })}
@@ -4667,7 +4794,7 @@ function ChatList({
             className={`chat-item ${activeId === chat.id ? "selected" : ""}`}
             onClick={() => onSelect(chat.id)}
             onContextMenu={(event) => {
-              if (section === "friends" || section === "calls") return;
+              if (section === "calls") return;
               event.preventDefault();
               setContextMenu({ chat, x: event.clientX, y: event.clientY });
             }}
@@ -4680,6 +4807,7 @@ function ChatList({
                 <span className="chat-title-flags">
                   {chat.isFavorite ? <Star size={12} className="favorite-icon" fill="currentColor" aria-label={t("รายการโปรด")} /> : null}
                   {chat.pinned ? <PinIcon size={12} className="pin-icon" fill="currentColor" aria-label={t("ปักหมุด")} /> : null}
+                  {mutedIds.has(chat.id) ? <BellOff size={12} className="mute-icon" aria-label={t("ปิดแจ้งเตือน")} /> : null}
                   <time>{chat.time}</time>
                 </span>
               </span>
@@ -4700,15 +4828,38 @@ function ChatList({
           style={{ left: contextMenu.x, top: contextMenu.y }}
           onPointerDown={(event) => event.stopPropagation()}
         >
-          <button
-            onClick={() => {
-              onTogglePin(contextMenu.chat.id);
-              setContextMenu(null);
-            }}
-          >
-            <PinIcon size={15} fill={contextMenu.chat.pinned ? "currentColor" : "none"} />
-            {contextMenu.chat.pinned ? t("เลิกปักหมุด") : t("ปักหมุด")}
-          </button>
+          {section === "friends" ? (
+            <>
+              <button onClick={() => { const target = contextMenu.chat; setContextMenu(null); onHideFriend(target); }}>
+                <EyeOff size={15} />
+                {t("ซ่อนจากรายชื่อเพื่อน")}
+              </button>
+              <button className="danger" onClick={() => { const target = contextMenu.chat; setContextMenu(null); onRemoveFriend(target); }}>
+                <UserMinus size={15} />
+                {t("ลบเพื่อน")}
+              </button>
+            </>
+          ) : (
+            <>
+              <button
+                onClick={() => {
+                  onTogglePin(contextMenu.chat.id);
+                  setContextMenu(null);
+                }}
+              >
+                <PinIcon size={15} fill={contextMenu.chat.pinned ? "currentColor" : "none"} />
+                {contextMenu.chat.pinned ? t("เลิกปักหมุด") : t("ปักหมุด")}
+              </button>
+              <button onClick={() => { const target = contextMenu.chat; setContextMenu(null); onSetMuted(target, !mutedIds.has(target.id)); }}>
+                {mutedIds.has(contextMenu.chat.id) ? <Bell size={15} /> : <BellOff size={15} />}
+                {mutedIds.has(contextMenu.chat.id) ? t("เปิดแจ้งเตือนแชตนี้") : t("ปิดแจ้งเตือนแชตนี้")}
+              </button>
+              <button onClick={() => { const target = contextMenu.chat; setContextMenu(null); onSetHidden(target, filter !== "hidden"); }}>
+                <EyeOff size={15} />
+                {filter === "hidden" ? t("เลิกซ่อนแชต") : t("ซ่อนแชต")}
+              </button>
+            </>
+          )}
           {section === "messages" && (contextMenu.chat.kind === "group" || contextMenu.chat.kind === "openchat") ? (
             <button
               onClick={() => {
