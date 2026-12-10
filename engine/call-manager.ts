@@ -868,8 +868,38 @@ class PlanetAudioTransport implements CallTransport {
   }
 }
 
-class ConnectedPlanetAudioTransport implements CallTransport {
+/**
+ * Fallback when the transport only yields plain Opus payloads: number the
+ * packets locally so the jitter buffer can still pace playout. Sequence gaps
+ * (loss) are invisible without RTP headers, so no concealment happens.
+ */
+export async function* synthesizeRtpFromPlainOpus(
+  packets: AsyncIterable<Uint8Array>,
+  frameSamples: number = AUDIO_FRAME_SAMPLES,
+): AsyncIterable<RtpMediaPacket> {
+  let seq = 0;
+  let timestamp = 0;
+  for await (const raw of packets) {
+    // LINE's native framing prefixes the Opus packet with a 0x00 byte.
+    const payload = raw.length > 1 && raw[0] === 0x00 ? unframePlanetOneToOneOpus(raw) : raw;
+    yield { payloadType: 111, seq: seq & 0xffff, timestamp: timestamp >>> 0, ssrc: 1, marker: false, payload };
+    seq += 1;
+    timestamp += frameSamples;
+  }
+}
+
+export class ConnectedPlanetAudioTransport implements CallTransport {
   constructor(readonly planet: PlanetTransport) {}
+
+  /**
+   * Published @evex/linejs (3.6.13) has no receiveMediaDetailed; the raw-Opus
+   * incoming transport only exists upstream. Without it the transport behaves
+   * like the outgoing one: payloads carry LINE's one-byte 0x00 framing and
+   * only plain packets are available.
+   */
+  private get hasDetailedReceive(): boolean {
+    return typeof (this.planet as { receiveMediaDetailed?: unknown }).receiveMediaDetailed === "function";
+  }
 
   connect(): Promise<void> {
     // answerIncoming() returns an already connected/media-ready transport.
@@ -877,9 +907,10 @@ class ConnectedPlanetAudioTransport implements CallTransport {
   }
 
   send(packet: Uint8Array): Promise<void> {
-    // PR #241 incoming PlanetTransport exposes raw encoded Opus packets at
-    // its public media boundary. Do not add LINE native framing here.
-    return this.planet.send(packet, { timestampStep: AUDIO_FRAME_SAMPLES });
+    // Upstream's incoming PlanetTransport takes raw encoded Opus packets at its
+    // public media boundary; the published one wraps whatever it is given.
+    const payload = this.hasDetailedReceive ? packet : framePlanetOneToOneOpus(packet);
+    return this.planet.send(payload, { timestampStep: AUDIO_FRAME_SAMPLES });
   }
 
   receive(): AsyncIterable<Uint8Array> {
@@ -888,12 +919,10 @@ class ConnectedPlanetAudioTransport implements CallTransport {
 
   receiveMediaDetailed(): AsyncIterable<RtpMediaPacket> {
     const receive = (this.planet as PlanetTransport & {
-      receiveMediaDetailed(): AsyncIterable<RtpMediaPacket>;
+      receiveMediaDetailed?: () => AsyncIterable<RtpMediaPacket>;
     }).receiveMediaDetailed;
-    if (typeof receive !== "function") {
-      throw new Error("LINEJS PLANET detailed RTP receive API is unavailable");
-    }
-    return receive.call(this.planet);
+    if (typeof receive === "function") return receive.call(this.planet);
+    return synthesizeRtpFromPlainOpus(this.planet.receive());
   }
 
   receiveVideoMediaDetailed(): AsyncIterable<RtpMediaPacket> {
