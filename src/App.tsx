@@ -3778,6 +3778,15 @@ function MainApp() {
     }
   }
 
+  function mediaToggleError(error: unknown): string {
+    const raw = error instanceof Error ? error.message : String(error);
+    const message = raw.replace(/^Error invoking remote method '[^']*': (Error: )?/, "");
+    if (/video was not negotiated/i.test(message)) {
+      return translateText(settingsRef.current.language, "LINE ยังไม่ได้เปิดช่องวิดีโอสำหรับสายนี้ · ใช้เสียงได้ แต่เปิดกล้องหรือแชร์จอไม่ได้");
+    }
+    return message;
+  }
+
   async function toggleCallVideo() {
     const enabled = !callVideoEnabled;
     try {
@@ -3787,7 +3796,7 @@ function MainApp() {
       setCallError("");
     } catch (error) {
       setCallVideoEnabled(false);
-      setCallError(error instanceof Error ? error.message : String(error));
+      setCallError(mediaToggleError(error));
     }
   }
 
@@ -3800,7 +3809,7 @@ function MainApp() {
       setCallError("");
     } catch (error) {
       setCallScreenSharing(false);
-      setCallError(error instanceof Error ? error.message : String(error));
+      setCallError(mediaToggleError(error));
     }
   }
 
@@ -8551,8 +8560,8 @@ function CallModal({
             </select>
           </label>
           {experimentalVideo && state === "in-call" ? <>
-            <button type="button" className={videoEnabled ? "active" : ""} disabled={!cameraAvailable} title={cameraAvailable ? (videoEnabled ? t("ปิดกล้อง") : t("เปิดกล้อง")) : t("ไม่พบกล้อง · สายยังทำงานต่อได้")} onClick={onToggleVideo}><Video size={19}/><span>{cameraAvailable ? (videoEnabled ? t("ปิดกล้อง") : t("เปิดกล้อง")) : t("ไม่มีกล้อง")}</span></button>
-            <button type="button" className={screenSharing ? "active" : ""} disabled={!screenAvailable} title={screenAvailable ? (screenSharing ? t("หยุดแชร์หน้าจอ") : t("แชร์หน้าจอ")) : t("แชร์หน้าจอไม่ได้บนระบบนี้")} onClick={onToggleScreen}><Maximize2 size={19}/><span>{screenSharing ? t("หยุดแชร์") : t("แชร์จอ")}</span></button>
+            <button type="button" className={videoEnabled ? "active" : ""} disabled={!cameraAvailable || !videoCapable} title={!videoCapable ? t("LINE ยังไม่ได้เปิดช่องวิดีโอสำหรับสายนี้") : cameraAvailable ? (videoEnabled ? t("ปิดกล้อง") : t("เปิดกล้อง")) : t("ไม่พบกล้อง · สายยังทำงานต่อได้")} onClick={onToggleVideo}><Video size={19}/><span>{cameraAvailable ? (videoEnabled ? t("ปิดกล้อง") : t("เปิดกล้อง")) : t("ไม่มีกล้อง")}</span></button>
+            <button type="button" className={screenSharing ? "active" : ""} disabled={!screenAvailable || !videoCapable} title={!videoCapable ? t("LINE ยังไม่ได้เปิดช่องวิดีโอสำหรับสายนี้") : screenAvailable ? (screenSharing ? t("หยุดแชร์หน้าจอ") : t("แชร์หน้าจอ")) : t("แชร์หน้าจอไม่ได้บนระบบนี้")} onClick={onToggleScreen}><Maximize2 size={19}/><span>{screenSharing ? t("หยุดแชร์") : t("แชร์จอ")}</span></button>
             {screenAvailable && screenTargets.length > 1 && !screenSharing ? <label className="call-device-picker" title={t("เลือกหน้าจอที่จะแชร์")}><span>{screenTargets.find((target) => target.id === screenTarget)?.name ?? t("หน้าจอ")}</span><select aria-label={t("เลือกหน้าจอที่จะแชร์")} value={screenTarget} onChange={(event) => onScreenTarget(event.target.value)}>{screenTargets.map((target) => <option key={target.id} value={target.id}>{target.name}</option>)}</select></label> : null}
           </> : null}
           <button className="hangup" type="button" onClick={onClose}><Phone size={20}/><span>{t("วางสาย")}</span></button>
