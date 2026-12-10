@@ -332,8 +332,9 @@ export async function setChatBgm(client: Client, chatId: string, info: unknown) 
 
 /** LINE's REST services answer `{ code, message, result }`; surface non-200 codes instead of showing an empty result. */
 export function unwrapRestResponse<T = unknown>(response: any): T | null {
+  // Voom answers 200; the birthday board answers 0 ("success") (seen live).
   const code = Number(response?.code ?? 200);
-  if (code !== 200) throw new Error(`LINE REST error ${code}${response?.message ? `: ${String(response.message).slice(0, 120)}` : ""}`);
+  if (code !== 200 && code !== 0) throw new Error(`LINE REST error ${code}${response?.message ? `: ${String(response.message).slice(0, 120)}` : ""}`);
   return (response?.result ?? null) as T | null;
 }
 

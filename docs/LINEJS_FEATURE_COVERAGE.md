@@ -1,9 +1,11 @@
 # LINEJS feature coverage (1:1 / group chat)
 
-**Verification status.** Nothing below has been exercised against a live LINE account. "Wired" means the engine
-RPC exists and its request shape is unit-tested against a mock client; "UI" means the screen renders (checked in
-Chromium with a stubbed bridge). Whether LINE's servers accept each call, and the exact shape of Voom / Birthday
-board responses, is unverified. Live smoke-testing each row is the remaining release gate.
+**Verification status.** Live check on a spare account, read-only calls only: `friend.blocked_list`,
+`group.pending_invites`, `friend.requests` and `friends.list` work against LINE; session restore works. Birthday board
+answers `code: 0 "success"` (not 200) and returned an empty board for an account without one. `voom.feed` answered
+HTTP 500 ("temporary error") on every try, so it is unverified and may need a different endpoint. Everything that writes
+(block, kick, invite link, announcements, hide/mute, BGM, follow, birthday cards, add by phone) has NOT been exercised live
+and rests on mock-client tests. Response shapes for populated Voom / Birthday board data are still unknown.
 
 Compared against `@evex/linejs` 3.6.13 (`Namnarak/linejs` fork is identical). "Wired" means an engine RPC
 exists behind `LineJsAdapter`; "UI" means the React app exposes it.

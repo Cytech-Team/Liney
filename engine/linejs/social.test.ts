@@ -223,5 +223,6 @@ describe("LINE group and friend commands", () => {
     expect((board.cards as any).cards[0].cardId).toBe("c1");
     await expect(readVoomFeed(client, 5)).rejects.toThrow("LINE REST error 403: forbidden");
     expect(unwrapRestResponse({ code: 200, result: { a: 1 } })).toEqual({ a: 1 });
+    expect(unwrapRestResponse({ code: 0, message: "success", result: { a: 2 } })).toEqual({ a: 2 });
   });
 });
