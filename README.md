@@ -83,28 +83,9 @@ Liney uses that library as the backend of an interactive client. Liney is not
 intended to be a spam tool, mass-messaging system, account farm, or general
 automation framework.
 
-```mermaid
-flowchart LR
-    subgraph DEVICE["User's Linux device"]
-        UI["Desktop UI<br/>React + Electron"]
-        ENGINE["Liney Engine<br/>Bun + TypeScript"]
+![Liney application architecture](docs/architecture.svg)
 
-        subgraph LOCAL["Local services and data"]
-            DB[("SQLite<br/>Message history and sync state")]
-            VAULT[("Secret Service / KWallet<br/>Credential storage")]
-            MEDIA["Media workers<br/>Native audio, camera and screen helpers"]
-            DESKTOP["Linux desktop integration<br/>Tray and notifications"]
-        end
-
-        UI <-->|"Versioned JSONL IPC<br/>Requests, responses and events"| ENGINE
-        ENGINE <-->|"Read / write"| DB
-        ENGINE <-->|"Credential access"| VAULT
-        ENGINE <-->|"Media tasks"| MEDIA
-        UI -->|"Desktop controls"| DESKTOP
-    end
-
-    ENGINE <-->|"LINEJS adapter<br/>Authentication, sync and messaging"| LINE["LINE services"]
-```
+<sub>The desktop UI communicates with the local engine over versioned JSONL IPC. The engine coordinates local storage, credential access and media workers, and connects to LINE through the LINEJS adapter.</sub>
 
 ## Current implementation
 
