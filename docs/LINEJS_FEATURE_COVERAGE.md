@@ -1,5 +1,10 @@
 # LINEJS feature coverage (1:1 / group chat)
 
+**Verification status.** Nothing below has been exercised against a live LINE account. "Wired" means the engine
+RPC exists and its request shape is unit-tested against a mock client; "UI" means the screen renders (checked in
+Chromium with a stubbed bridge). Whether LINE's servers accept each call, and the exact shape of Voom / Birthday
+board responses, is unverified. Live smoke-testing each row is the remaining release gate.
+
 Compared against `@evex/linejs` 3.6.13 (`Namnarak/linejs` fork is identical). "Wired" means an engine RPC
 exists behind `LineJsAdapter`; "UI" means the React app exposes it.
 
