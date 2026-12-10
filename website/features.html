@@ -14,6 +14,7 @@
   <script src="theme-init.js"></script>
   <link rel="stylesheet" href="styles.css">
   <link rel="stylesheet" href="theme.css">
+  <link rel="stylesheet" href="site.css">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans+Thai:wght@400;500;600;700&display=swap">
@@ -37,54 +38,24 @@
   </div>
 </header>
 <main id="main-content">
-<section class="subpage-hero subpage-feature-hero">
-  <div class="container subpage-hero-layout"><div><span class="section-index">FEATURES / LINUX DESKTOP</span><h1>หนึ่งแอป<br><em>คุยครบเรื่องสำคัญ</em><span class="headline-period">.</span></h1><p>สำรวจระบบที่ Liney พัฒนาไปแล้ว พร้อมสถานะความพร้อมตรงไปตรงมา ทั้งฟีเจอร์หลักและส่วนที่ยังอยู่ระหว่างทดลอง</p><div class="subpage-hero-actions"><a class="button button-dark" href="download.html">ทดลองใช้บน Linux ↗</a><a class="button button-outline" href="#feature-catalog">ดูรายการฟีเจอร์ ↓</a></div></div><div class="feature-hero-art" aria-hidden="true"><span class="feature-hero-circle">◉</span><span class="feature-hero-chip">CHAT</span><span class="feature-hero-chip chip-two">CALLS</span><span class="feature-hero-chip chip-three">MEDIA</span></div></div>
-</section><section id="feature-catalog" class="section features">
-    <div class="container">
-      <div class="section-heading"><div><span class="section-index">01 / FEATURES</span><h2>ฟีเจอร์เยอะได้<br><em>ไม่ต้องทำให้ชีวิตยาก</em></h2></div><p>ความสามารถที่มาจากโปรเจกต์จริง ทั้งระบบแชต การจัดเก็บในเครื่อง และส่วนที่กำลังทดลอง แต่ละฟีเจอร์มีสถานะชัดเจน</p></div>
-      <div class="bento">
-        <article id="messaging" class="bento-card bento-chat">
-          <div class="card-top"><span class="feature-number">01</span><span class="status ready">มีระบบแล้ว</span></div>
-          <div class="bento-text"><h3>แชตต่อได้เลย</h3><p>แชตเดี่ยว กลุ่ม ส่งข้อความ รูปภาพ ไฟล์ สติกเกอร์ และระบบติดตามสถานะส่งข้อความ</p></div>
-          <div class="mini-conversation" aria-hidden="true"><div class="mini-conversation-row"><span class="mini-face">L</span><span>จาก Linux ถึงเพื่อนทุกคน</span></div><div class="mini-conversation-reply">คุยต่อได้แล้ว! <b>✓✓</b></div></div>
-        </article>
-        <article id="official" class="bento-card bento-official">
-          <div class="card-top"><span class="feature-number">02</span><span class="status ready">มีระบบแล้ว</span></div>
-          <div class="bento-text"><h3>คุยกับ Official Account</h3><p>แสดง Flex และ Rich Message จากบัญชี LINE OA รวมถึง action ที่ไคลเอนต์รองรับ</p></div>
-          <div class="oa-mock" aria-hidden="true"><span class="oa-mark">OA</span><div><b>ข้อความแบบ Flex</b><span>การ์ดและข้อความจากบัญชีทางการ</span><div class="oa-lines"><i></i><i></i><i></i></div></div></div>
-        </article>
-        <article id="calling" class="bento-card bento-calls">
-          <div class="card-top"><span class="feature-number">03</span><span class="status preview">กำลังทดลอง</span></div>
-          <div class="bento-text"><h3>คุยกันด้วยเสียง</h3><p>มีระบบโทรเสียง 1:1 และ Native audio helper ส่วนรับสายและวิดีโอคอลยังต้องทดสอบกับบัญชีจริง</p></div>
-          <div class="call-orb" aria-hidden="true"><div>☎</div><span class="orb-ring"></span></div>
-        </article>
-        <article id="albums" class="bento-card bento-album">
-          <div class="card-top"><span class="feature-number">04</span><span class="status verify">ต้องตรวจสอบจริง</span></div>
-          <div class="bento-text"><h3>Album และ Note</h3><p>มีหน้าดูอัลบั้ม รูปภาพ และจัดการ Note ความพร้อมขึ้นอยู่กับ LINEJS และบริการ LINE</p></div>
-          <div class="album-art" aria-hidden="true"><span></span><span></span><span></span></div>
-        </article>
-        <article id="desktop" class="bento-card bento-native">
-          <div class="card-top"><span class="feature-number">05</span><span class="status ready">มีระบบแล้ว</span></div>
-          <div class="bento-text"><h3>เกิดมาเพื่อ Desktop</h3><p>System Tray, แจ้งเตือน และระบบจับภาพหน้าจอที่เลือก backend ตาม Wayland/X11</p></div>
-          <div class="platform-tags"><span>Wayland</span><span>X11</span><span>Desktop notifications</span></div>
-        </article>
-        <article id="local" class="bento-card bento-local">
-          <div class="card-top"><span class="feature-number">06</span><span class="status ready">มีระบบแล้ว</span></div>
-          <div class="bento-text"><h3>เก็บประวัติในเครื่อง</h3><p>SQLite, sync state, outbox และ credential wallet เมื่อตัวระบบรองรับ ไม่ต้องพึ่งเซิร์ฟเวอร์ข้อความกลางของ Liney Desktop</p></div>
-          <div class="local-art" aria-hidden="true"><span>◈</span><b>LOCAL FIRST</b></div>
-        </article>
-      </div>
-      <p class="fine-print">* สถานะอ้างอิงจากซอร์สของ Liney ไม่ใช่การรับประกันว่าใช้งานได้ครบทุกบัญชีหรือทุกสภาพแวดล้อม Linux <a href="notice.html">อ่านข้อจำกัดก่อนใช้ ↗</a></p>
+  <section class="x-hero"><div class="x-wrap">
+    <p class="x-kicker">Features / สถานะรายฟีเจอร์</p>
+    <h1>ทำอะไรได้ <em>และพร้อมแค่ไหน</em></h1>
+    <p class="x-lede">ทุกรายการมีป้ายสถานะตามหลักฐานจริง ป้ายเขียวคือทดสอบกับบัญชี LINE จริงแล้ว ป้ายอื่นบอกชัดว่าเป็นโค้ดที่ยังไม่ได้พิสูจน์ ฟีเจอร์ทดลอง หรือสิ่งที่ LINE จำกัด</p>
+    <div class="x-legend" aria-label="คำอธิบายป้ายสถานะ">
+      <span><span class="x-chip live">ทดสอบกับบัญชีจริง</span> ใช้งานจริงกับบัญชี LINE สองบัญชีแล้ว</span>
+      <span><span class="x-chip wired">มีในแอป</span> มีโค้ดและหน้าจอ แต่ยังไม่ยืนยันกับ LINE จริงครบ</span>
+      <span><span class="x-chip exp">ทดลอง</span> ใช้ได้บางส่วน อาจไม่เสถียร</span>
+      <span><span class="x-chip blocked">LINE จำกัด</span> LINE ปฏิเสธคำขอจากไคลเอนต์ประเภทนี้</span>
     </div>
-  </section><section class="section feature-detail-section"><div class="container">
- <div class="section-heading"><div><span class="section-index">FEATURE STATUS</span><h2>รู้ก่อนใช้<br><em>ว่าอะไรพร้อมแค่ไหน</em></h2></div><p>คำว่า “มีระบบแล้ว” หมายถึงมีการพัฒนาในซอร์ส ไม่ได้เท่ากับผ่านการทดสอบทุกบัญชีหรือทุกดิสโทร</p></div>
- <div class="feature-status-grid">
-  <article><span class="status ready">มีระบบแล้ว</span><h3>แชตและระบบพื้นฐาน</h3><p>แชตเดี่ยว/กลุ่ม, การส่งสื่อ, ข้อความ OA, การแจ้งเตือน, SQLite และระบบ sync/outbox</p></article>
-  <article><span class="status preview">กำลังทดลอง</span><h3>โทรเสียงและอุปกรณ์</h3><p>โครงสร้างโทร 1:1 และ Native audio มีแล้ว แต่รับสาย/วิดีโอคอลและความเข้ากันได้กับอุปกรณ์ยังต้องทดสอบจริง</p></article>
-  <article><span class="status verify">ต้องตรวจสอบเพิ่มเติม</span><h3>อัลบั้มและ Note</h3><p>มีหน้าจอและระบบเรียกข้อมูล แต่การทำงานจริงยังขึ้นกับ LINEJS และบริการ LINE ที่อาจเปลี่ยนแปลงได้</p></article>
- </div>
-</div></section>
-<section class="section subpage-next"><div class="container subpage-next-inner"><div><span class="section-index">EXPLORE MORE</span><h2>อยากรู้ว่า Liney<br><em>ทำงานยังไง?</em></h2></div><a class="button button-dark" href="technology.html">อ่านเบื้องหลังระบบ ↗</a></div></section>
+  </div></section>
+  <section class="x-section" id="feature-catalog"><div class="x-wrap">
+    <p class="x-kicker">01 / feature-catalog</p>
+    <h2 class="x-title">รายการฟีเจอร์</h2>
+    <div class="x-matrix"><h3>แชตและสื่อ</h3><div class="x-row"><b>ข้อความแชตเดี่ยวและกลุ่ม</b><span class="x-chip live">ทดสอบกับบัญชีจริง</span><p>ส่ง รับ และเก็บประวัติใน SQLite ข้อความที่ส่งออกเข้าคิว outbox ก่อน แล้วค่อยยืนยันผลกับ LINE</p></div><div class="x-row"><b>รูป วิดีโอ เสียง และไฟล์</b><span class="x-chip wired">มีในแอป</span><p>อัปโหลดและดาวน์โหลดผ่าน worker มีแถบความคืบหน้าและยกเลิกได้ จำกัดไฟล์ 25 MB และแนบจากแชร์เครือข่ายได้ภายในโฟลเดอร์ที่อนุญาต</p></div><div class="x-row"><b>ลากไฟล์วางลงหน้าแชต</b><span class="x-chip wired">มีในแอป</span><p>เพิ่มในรุ่น 1.3.16 ยังไม่ผ่านการทดสอบกับแอปจริงแบบครบวงจร</p></div><div class="x-row"><b>สติกเกอร์และอีโมจิ LINE</b><span class="x-chip wired">มีในแอป</span><p>เลือกจาก picker ได้ ส่วนอีโมจิในข้อความที่ได้รับแสดงเป็นรูปตั้งแต่รุ่น 1.3.18</p></div><div class="x-row"><b>ข้อความจาก Official Account</b><span class="x-chip wired">มีในแอป</span><p>แสดง Flex และ Rich Message พร้อม action ที่ไคลเอนต์รองรับ</p></div></div><div class="x-matrix"><h3>เพื่อนและกลุ่ม</h3><div class="x-row"><b>เพิ่มเพื่อน</b><span class="x-chip live">ทดสอบกับบัญชีจริง</span><p>ค้นด้วย LINE ID เบอร์โทร (E.164) หรือลิงก์เชิญ และดูคำขอเป็นเพื่อนที่รออยู่</p></div><div class="x-row"><b>จัดการเพื่อน</b><span class="x-chip live">ทดสอบกับบัญชีจริง</span><p>เปลี่ยนชื่อ ติดดาว ปิดเสียง ซ่อน ลบ บล็อก และปลดบล็อก</p></div><div class="x-row"><b>จัดการกลุ่ม</b><span class="x-chip live">ทดสอบกับบัญชีจริง</span><p>สร้างกลุ่ม ดูสมาชิกและผู้ถูกเชิญ คัดลอกลิงก์เชิญ ลบสมาชิก ยกเลิกคำเชิญ และออกจากกลุ่ม</p></div><div class="x-row"><b>ประกาศกลุ่ม</b><span class="x-chip live">ทดสอบกับบัญชีจริง</span><p>ปักข้อความที่มีอยู่เป็นประกาศ และลบประกาศออกได้</p></div><div class="x-row"><b>ตอบรับหรือปฏิเสธคำเชิญเข้ากลุ่ม</b><span class="x-chip wired">มีในแอป</span><p>อยู่ที่ ตั้งค่า &gt; บริการ LINE</p></div></div><div class="x-matrix"><h3>การโทร</h3><div class="x-row"><b>โทรเสียง 1:1</b><span class="x-chip live">ทดสอบกับบัญชีจริง</span><p>ใช้ LINEJS PLANET และ Opus ผ่านตัวช่วยเสียงเนทีฟ ไมค์หรือลำโพงหายจะปิดเฉพาะปุ่มนั้น ไม่ขวางการเข้าร่วมสาย</p></div><div class="x-row"><b>รับสายเรียกเข้า</b><span class="x-chip exp">ทดลอง</span><p>มีปุ่มรับสายแล้ว แต่ยังต้องทดสอบกับอุปกรณ์และบัญชีเพิ่ม</p></div><div class="x-row"><b>วิดีโอคอลและแชร์หน้าจอ</b><span class="x-chip exp">ทดลอง</span><p>ปิดเป็นค่าเริ่มต้น เปิดที่ ตั้งค่า &gt; การโทร ยังไม่เคยทดสอบกับอุปกรณ์จริงปลายทาง และถ้า LINE ไม่เปิดช่องวิดีโอให้สาย ปุ่มกล้องกับแชร์จอจะใช้ไม่ได้</p></div></div><div class="x-matrix"><h3>บริการอื่นของ LINE</h3><div class="x-row"><b>Voom</b><span class="x-chip blocked">LINE จำกัด</span><p>มีหน้าอ่านฟีดแบบอ่านอย่างเดียว แต่ LINE ปฏิเสธคำขอ Voom จากเซสชันแบบเดสก์ท็อป จึงยังไม่มีข้อมูลให้แสดง</p></div><div class="x-row"><b>เพลงพื้นหลังห้องแชต (BGM)</b><span class="x-chip blocked">LINE จำกัด</span><p>ดูและล้างค่าปัจจุบันได้ แต่การตั้งค่าใหม่ถูก LINE ปฏิเสธสำหรับไคลเอนต์ประเภทนี้</p></div><div class="x-row"><b>Birthday board</b><span class="x-chip wired">มีในแอป</span><p>อ่านรายการได้จริง ส่วนส่งการ์ดและกดไลก์ยังไม่ได้ทดสอบกับ LINE จริง</p></div><div class="x-row"><b>LIFF</b><span class="x-chip wired">มีในแอป</span><p>ขอ token ได้ แต่ไม่แสดงและไม่บันทึก token ลง log ยังไม่เคยทดสอบกับแอป LIFF จริง</p></div><div class="x-row"><b>OpenChat</b><span class="x-chip wired">มีในแอป</span><p>ซิงก์รายการแชต การซ่อนแชต OpenChat ทำได้เฉพาะในเครื่อง เพราะ LINE ไม่มี API ซ่อนระดับแชต</p></div></div><div class="x-matrix"><h3>เดสก์ท็อปและความปลอดภัย</h3><div class="x-row"><b>เข้าสู่ระบบ</b><span class="x-chip live">ทดสอบกับบัญชีจริง</span><p>QR หรืออีเมล พร้อม PIN ยืนยันอุปกรณ์เมื่อ LINE ร้องขอ รหัสผ่านถูกล้างจากหน้าจอทันที และไม่ถูกเก็บใน localStorage ไฟล์เซสชัน หรือ wallet</p></div><div class="x-row"><b>เก็บ credential</b><span class="x-chip wired">มีในแอป</span><p>ใช้ Secret Service หรือ KWallet ถ้าไม่มี wallet จะเป็นโหมดเซสชันเท่านั้น และไม่เขียน refresh token ลงดิสก์</p></div><div class="x-row"><b>System Tray และการแจ้งเตือน</b><span class="x-chip wired">มีในแอป</span><p>ปิดหน้าต่างแล้วย่อลง tray ได้ และแจ้งเตือนผ่านเดสก์ท็อป</p></div><div class="x-row"><b>จับภาพหน้าจอ</b><span class="x-chip wired">มีในแอป</span><p>เลือก backend ตามความสามารถของระบบ: Portal/PipeWire, Wayland หรือ X11</p></div><div class="x-row"><b>ภาษาในแอป</b><span class="x-chip wired">มีในแอป</span><p>ไทย English และ 繁體中文</p></div></div>
+    <p class="x-note"><b>หมายเหตุ:</b> สถานะอ้างอิงจากซอร์สและเอกสาร docs/LINEJS_FEATURE_COVERAGE.md ของโปรเจกต์ ไม่ใช่การรับประกันว่าใช้งานได้กับทุกบัญชีหรือทุกสภาพแวดล้อม Linux และบริการของ LINE อาจเปลี่ยนแปลงได้โดยไม่แจ้งล่วงหน้า</p>
+    <div class="x-actions"><a class="x-btn primary" href="download.html">ดาวน์โหลด <span aria-hidden="true">↓</span></a><a class="x-btn" href="technology.html">ดูเบื้องหลังระบบ <span aria-hidden="true">→</span></a></div>
+  </div></section>
 </main>
 <footer class="site-footer"><div class="container footer-layout"><div class="footer-identity"><a class="brand" href="index.html"><img src="assets/liney-mark.svg" alt=""><span class="brand-name">liney<span class="brand-dot">.</span></span></a><p>LINE on Linux, your way.<br>Independent desktop client by Cytech Team Development.</p></div><div class="footer-column"><b>สำรวจ</b><a href="features.html">ฟีเจอร์</a><a href="technology.html">เบื้องหลังระบบ</a><a href="roadmap.html">Roadmap</a><a href="download.html">ดาวน์โหลด</a><a href="https://github.com/Cytech-Team/Liney" target="_blank" rel="noopener noreferrer">GitHub</a></div><div class="footer-column"><b>ข้อควรรู้</b><a href="notice.html">Safety Notice</a><a href="privacy.html">Privacy</a><a href="terms.html">Terms</a><a href="license.html">TLL-1.0 License</a></div><div class="footer-column"><b>ติดต่อ</b><a data-contact-email href="mailto:namnarak@namnarak.in.th">namnarak@namnarak.in.th</a><a href="https://github.com/Cytech-Team/Liney/issues" target="_blank" rel="noopener noreferrer">GitHub Issues ↗</a></div></div><div class="container footer-bottom"><span>© <span data-current-year></span> Cytech Team Development · ไม่ใช่ผลิตภัณฑ์จาก LINE / LY Corporation</span><span>Made for the penguins.</span></div></footer>
 </body>

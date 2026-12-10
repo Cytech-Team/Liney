@@ -4,9 +4,9 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#f6f7f2">
-  <meta name="description" content="รู้จักสถาปัตยกรรม Liney Desktop: React, Electron, Bun, LINEJS, SQLite, ระบบเสียงและการทำงานบน Linux">
+  <meta name="description" content="รู้จักสถาปัตยกรรม Liney Desktop: React, Electron, Node Worker, LINEJS, SQLite, ระบบเสียงและการทำงานบน Linux">
   <meta property="og:title" content="เบื้องหลังระบบ — Liney">
-  <meta property="og:description" content="รู้จักสถาปัตยกรรม Liney Desktop: React, Electron, Bun, LINEJS, SQLite, ระบบเสียงและการทำงานบน Linux">
+  <meta property="og:description" content="รู้จักสถาปัตยกรรม Liney Desktop: React, Electron, Node Worker, LINEJS, SQLite, ระบบเสียงและการทำงานบน Linux">
   <meta property="og:type" content="website">
   <meta property="og:image" content="https://liney.namnarak.in.th/assets/liney-logo.png">
   <title>เบื้องหลังระบบ — Liney</title>
@@ -14,6 +14,7 @@
   <script src="theme-init.js"></script>
   <link rel="stylesheet" href="styles.css">
   <link rel="stylesheet" href="theme.css">
+  <link rel="stylesheet" href="site.css">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans+Thai:wght@400;500;600;700&display=swap">
@@ -37,19 +38,54 @@
   </div>
 </header>
 <main id="main-content">
-<section class="subpage-hero subpage-tech-hero"><div class="container subpage-hero-layout"><div><span class="section-index">TECHNOLOGY / UNDER THE HOOD</span><h1>ออกแบบแยกส่วน<br><em>สำหรับ Linux จริง</em><span class="headline-period">.</span></h1><p>ดูการทำงานของ Liney Desktop ตั้งแต่หน้าตาไคลเอนต์ไปจนถึง Engine และการจัดเก็บข้อมูลในเครื่อง ไม่ใช่ตัว LINE Official</p><div class="subpage-hero-actions"><a class="button button-dark" href="#how-it-works">ดูสถาปัตยกรรม ↓</a><a class="button button-outline" data-repo-link href="https://github.com/Cytech-Team/Liney">Source Code ↗</a></div></div><div class="technology-hero-art" aria-hidden="true"><span>REACT / ELECTRON</span><i>↓ IPC</i><span>BUN / LINEJS</span><i>↓ LOCAL</i><span>SQLITE</span></div></div></section><section id="how-it-works" class="section architecture-section">
-    <div class="container architecture-layout">
-      <div class="architecture-copy"><span class="section-index">02 / HOW IT WORKS</span><h2>แอปจริง<br>ไม่ใช่แค่ <em>แท็บเว็บ</em></h2><p>UI ใช้ React และ Electron ส่วน LINEJS ทำงานใน Bun/TypeScript sidecar พร้อม SQLite สำหรับเก็บข้อมูลในเครื่อง นี่คือโครงสร้างของ Liney Desktop — ไม่ใช่ LINE Official และไม่ใช่ระบบ relay ข้อความกลาง</p><a data-repo-link href="https://github.com/Cytech-Team/Liney" class="button button-light">เปิดดูซอร์สโค้ด ↗</a></div>
-      <div class="architecture-diagram" aria-label="โครงสร้างการทำงานของ Liney Desktop"><div class="diagram-node"><span>01 / FRONTEND</span><b>Liney Desktop</b><small>React · Electron · Chromium</small></div><div class="diagram-link"><i></i> LOCAL IPC <i></i></div><div class="diagram-node"><span>02 / ENGINE</span><b>Bun + LINEJS</b><small>Sync · SQLite · Native helpers</small></div><div class="diagram-link"><i></i> NETWORK <i></i></div><div class="diagram-node diagram-destination"><span>03 / SERVICES</span><b>LINE services</b><small>ผ่านไคลเอนต์ที่ไม่เป็นทางการ</small></div></div>
+  <section class="x-hero"><div class="x-wrap">
+    <p class="x-kicker">Technology / เบื้องหลังระบบ</p>
+    <h1>แยกส่วน <em>เพื่อซ่อมได้จริง</em></h1>
+    <p class="x-lede">Liney Desktop คือ React UI ที่รันใน Electron ส่วนงานติดต่อ LINE และเก็บข้อมูลอยู่ใน engine แยกต่างหาก นี่ไม่ใช่แอป LINE ทางการและไม่มีระบบ relay ข้อความกลาง</p>
+    <div class="x-actions"><a class="x-btn" href="https://github.com/Cytech-Team/Liney" target="_blank" rel="noopener noreferrer">ดูซอร์สโค้ด <span aria-hidden="true">↗</span></a></div>
+  </div></section>
+  <section class="x-section" id="how-it-works"><div class="x-wrap">
+    <p class="x-kicker">01 / how-it-works</p>
+    <h2 class="x-title">ข้อมูลไหลอย่างไร</h2>
+    <div class="x-flow">
+      <div class="x-node"><small>Renderer</small><h3>React + Chromium</h3><p>เปิดใช้ contextIsolation และ sandbox ไม่มีสิทธิ์ Node ตรง ๆ คุยกับ engine ผ่าน preload bridge ที่เปิดเฉพาะคำสั่งที่จำเป็น</p></div>
+      <div class="x-link">IPC</div>
+      <div class="x-node"><small>Engine</small><h3>Node Worker + LINEJS</h3><p>รันใน Electron โดยไม่มีโปรเซสหรือพอร์ตเพิ่ม LINEJS อยู่หลัง adapter เพื่อให้เปลี่ยนหรือแก้ได้โดยไม่แตะ UI</p></div>
+      <div class="x-link">HTTPS</div>
+      <div class="x-node"><small>Network</small><h3>LINE services</h3><p>เชื่อมต่อโดยตรงจากเครื่องผู้ใช้ผ่านไคลเอนต์ที่ไม่เป็นทางการ</p></div>
     </div>
-  </section><section class="section technology-details"><div class="container"><div class="section-heading"><div><span class="section-index">TECH STACK</span><h2>แต่ละส่วน<br><em>มีหน้าที่ของมัน</em></h2></div><p>นี่คือภาพรวมจากซอร์สของ Desktop การทำงานจริงขึ้นกับเวอร์ชันของ LINEJS และระบบ Linux ที่ติดตั้ง</p></div>
-<div class="technology-detail-grid">
-<article><span>01 / FRONTEND</span><h3>React + Electron</h3><p>หน้าตาและการโต้ตอบใช้เว็บเทคโนโลยี โดยฝังอยู่ใน WebView ของระบบ ทำงานบน Chromium ที่ Electron ฝังมาให้</p></article>
-<article><span>02 / ENGINE</span><h3>Bun + LINEJS</h3><p>Engine ทำหน้าที่เชื่อมต่อและประมวลผลข้อความผ่าน LINEJS พร้อมระบบจัดการงานเบื้องหลัง</p></article>
-<article><span>03 / DATA</span><h3>SQLite + Outbox</h3><p>ฐานข้อมูลและคิวข้อความอยู่ในเครื่องของผู้ใช้ ไม่ได้หมายความว่าข้อมูลที่ LINE ให้บริการจะเก็บในเครื่องทั้งหมด</p></article>
-<article><span>04 / DESKTOP</span><h3>Native helpers</h3><p>ระบบเสียง การแจ้งเตือน และการจับภาพหน้าจอทำงานร่วมกับ Native API และ Wayland/X11 ตามสภาพแวดล้อม</p></article>
-</div></div></section>
-<section class="section subpage-next"><div class="container subpage-next-inner"><div><span class="section-index">NEXT STEPS</span><h2>กำลังพัฒนาอะไร<br><em>ต่อจากนี้?</em></h2></div><a class="button button-dark" href="roadmap.html">ดู Roadmap ↗</a></div></section>
+  </div></section>
+  <section class="x-section"><div class="x-wrap">
+    <p class="x-kicker">02 / การทำงานตอนเริ่มแอป</p>
+    <h2 class="x-title">แคชก่อน เครือข่ายทีหลัง</h2>
+    <ol class="x-timeline">
+      <li><h3>เปิด SQLite และแสดงแชตจากแคช</h3><p>หน้าจอใช้งานได้ทันทีแม้ออฟไลน์ ประวัติที่เก็บไว้ยังอ่านได้</p></li>
+      <li><h3>กู้การเข้าสู่ระบบและเชื่อมต่อ push ในเบื้องหลัง</h3><p>งานเครือข่ายไม่บล็อกหน้าจอเริ่มต้นเมื่อมีข้อมูลในแคชแล้ว</p></li>
+      <li><h3>ซิงก์เฉพาะส่วนที่เปลี่ยน</h3><p>เรียงลำดับ: แชตที่เปิดอยู่ แชตที่ยังไม่อ่าน แชตที่ใช้ล่าสุด แล้วจึงข้อมูลอื่น ซิงก์ทั้งบัญชีเป็นงานบำรุงรักษาที่ผู้ใช้สั่งเอง ไม่ทำตอนเริ่มแอป</p></li>
+      <li><h3>สลับ polling เมื่อ push สะดุด</h3><p>polling เป็นตัวสำรองเท่านั้น และหยุดเมื่อ push กลับมาปกติ</p></li>
+    </ol>
+  </div></section>
+  <section class="x-section"><div class="x-wrap">
+    <p class="x-kicker">03 / ส่วนประกอบ</p>
+    <h2 class="x-title">แต่ละส่วนมีหน้าที่ของมัน</h2>
+    <div class="x-grid">
+      <article class="x-card"><h3>Electron shell</h3><p>หน้าต่าง เมนู tray การแจ้งเตือน และ Worker ที่รัน engine</p></article>
+      <article class="x-card"><h3>SQLite</h3><p>แหล่งข้อมูลหลักของแชตที่แคช พร้อม sync state, outbox และแคชสื่อบนดิสก์ ไม่ได้แปลว่าข้อมูลทั้งหมดของ LINE จะถูกเก็บในเครื่อง</p></article>
+      <article class="x-card"><h3>LINEJS 3.6.13</h3><p>ไลบรารีโปรโตคอลที่ปักเวอร์ชันไว้ อยู่หลัง adapter ตัวเดียว</p></article>
+      <article class="x-card"><h3>ตัวช่วยเนทีฟ</h3><p>เสียง กล้อง keyring และการจับภาพหน้าจอ Wayland/X11 แยกเป็นตัวช่วยเนทีฟ (liney-audio, liney-media, liney-screen) แพ็กเกจรวมตัวช่วยที่ตรวจ checksum แล้ว</p></article>
+      <article class="x-card"><h3>Outbox</h3><p>ข้อความรอส่งถูกบันทึกในเครื่องและแสดงทันที แล้วจึงจับคู่กับผลจาก LINE ถ้าคำขอหมดเวลาจะตรวจก่อนว่าถึง LINE แล้วหรือยัง ก่อนส่งซ้ำ</p></article>
+      <article class="x-card"><h3>แพ็กเกจ</h3><p>AppImage, DEB, RPM และ Flatpak bundle สร้างจาก CI ผู้ใช้ไม่ต้องติดตั้ง Node.js หรือ Bun เอง</p></article>
+    </div>
+  </div></section>
+  <section class="x-section"><div class="x-wrap">
+    <p class="x-kicker">04 / ข้อมูลและความปลอดภัย</p>
+    <h2 class="x-title">ข้อมูลอยู่ที่ไหน</h2>
+    <div class="x-grid two">
+      <article class="x-card"><h3>โฟลเดอร์ข้อมูล</h3><p>แพ็กเกจเสถียรใช้โฟลเดอร์ ~/.local/share/liney แยกจากช่องทาง preview และการรันตอนพัฒนา เพื่อไม่ให้สองรุ่นหมุน token ของ LINE ทับกัน</p></article>
+      <article class="x-card"><h3>สิทธิ์ไฟล์</h3><p>โฟลเดอร์ข้อมูลสร้างด้วยสิทธิ์ 0700 และไฟล์ส่วนตัวเป็น 0600 การล้างประวัติในเครื่องไม่ลบข้อความบน LINE และการออกจากระบบไม่ใช่การล้างประวัติ</p></article>
+    </div>
+    <div class="x-actions"><a class="x-btn" href="roadmap.html">ดู Roadmap <span aria-hidden="true">→</span></a></div>
+  </div></section>
 </main>
 <footer class="site-footer"><div class="container footer-layout"><div class="footer-identity"><a class="brand" href="index.html"><img src="assets/liney-mark.svg" alt=""><span class="brand-name">liney<span class="brand-dot">.</span></span></a><p>LINE on Linux, your way.<br>Independent desktop client by Cytech Team Development.</p></div><div class="footer-column"><b>สำรวจ</b><a href="features.html">ฟีเจอร์</a><a href="technology.html">เบื้องหลังระบบ</a><a href="roadmap.html">Roadmap</a><a href="download.html">ดาวน์โหลด</a><a href="https://github.com/Cytech-Team/Liney" target="_blank" rel="noopener noreferrer">GitHub</a></div><div class="footer-column"><b>ข้อควรรู้</b><a href="notice.html">Safety Notice</a><a href="privacy.html">Privacy</a><a href="terms.html">Terms</a><a href="license.html">TLL-1.0 License</a></div><div class="footer-column"><b>ติดต่อ</b><a data-contact-email href="mailto:namnarak@namnarak.in.th">namnarak@namnarak.in.th</a><a href="https://github.com/Cytech-Team/Liney/issues" target="_blank" rel="noopener noreferrer">GitHub Issues ↗</a></div></div><div class="container footer-bottom"><span>© <span data-current-year></span> Cytech Team Development · ไม่ใช่ผลิตภัณฑ์จาก LINE / LY Corporation</span><span>Made for the penguins.</span></div></footer>
 </body>
