@@ -316,3 +316,20 @@
  .site-nav {gap:.25rem}
  .site-nav a {font-size:.91rem;padding:.8rem 1rem}
 }
+
+/* Language picker + legal translation notice */
+.lang-picker { position: relative; z-index: 65; flex: 0 0 auto; display: inline-flex; align-items: center; margin-left: .25rem; }
+.lang-picker select {
+  appearance: none; font: inherit; font-size: .85rem; cursor: pointer;
+  color: var(--ink); background: var(--paper); border: 1px solid var(--border);
+  border-radius: var(--radius-sm, 8px); padding: .4rem .7rem;
+}
+.lang-picker select:hover { border-color: var(--green-deep); }
+.lang-picker select:focus-visible { outline: 2px solid var(--green-deep); outline-offset: 2px; }
+.visually-hidden { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+.legal-lang-notice {
+  margin: 0 auto 1rem; padding: .75rem 1rem; max-width: 72rem;
+  border: 1px solid var(--border); border-left: 4px solid var(--green-deep);
+  border-radius: var(--radius-sm, 8px); background: var(--paper); color: var(--ink);
+}
+@media (max-width: 900px) { .nav-shell > .lang-picker { order: 1; } }
