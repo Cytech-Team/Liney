@@ -238,6 +238,18 @@ const liveMessageOverlayKeys = new Set<string>();
 // Rooms the user left during this session. The server can keep returning them
 // for a moment, so keep them filtered until the next login.
 const leftChatIds = new Set<string>();
+
+/** Friends the user hid or removed. Persisted locally so cached lists never resurrect them. */
+function filterHiddenFriends<T extends { id?: unknown }>(friends: T[]): T[] {
+  const hidden = new Set(database.listHiddenItems(ACCOUNT_ID, "friend").map((item) => item.id));
+  return hidden.size ? friends.filter((friend) => !hidden.has(String(friend?.id ?? ""))) : friends;
+}
+const E164_PATTERN = /^\+[1-9]\d{6,14}$/;
+function requirePhoneE164(value: unknown): string {
+  const phone = String(value ?? "").trim();
+  if (!E164_PATTERN.test(phone)) throw new Error("phone number must be in international format (E.164)");
+  return phone;
+}
 let preSyncedChats: any[] | null = null;
 let preSyncedFriends: any[] | null = null;
 let preSyncedOpenChats: any[] | null = null;
@@ -2930,12 +2942,13 @@ async function loadFriendsList(persist = true, canPersist: () => boolean = () =>
   const cachedFriends = new Map(
     database.listChats(ACCOUNT_ID, "dm").map((chat) => [chat.id, chat]),
   );
+  const hiddenFriendIds = new Set(database.listHiddenItems(ACCOUNT_ID, "friend").map((item) => item.id));
   const contacts = users.map((user) => {
     const raw = user?.raw ?? {};
     const mid = String(user?.mid ?? raw?.targetUserMid ?? "").trim();
     const contact = raw?.contact ?? raw?.targetProfileDetail ?? raw;
     return { mid, raw, contact };
-  }).filter(({ mid }) => mid.startsWith("u"));
+  }).filter(({ mid }) => mid.startsWith("u") && !hiddenFriendIds.has(mid));
   const friendsByMid = new Map<string, any>();
   for (const { mid, raw, contact } of contacts) {
     // Contact profile endpoints often omit favoriteTime entirely. Treat an
@@ -6600,7 +6613,7 @@ async function handle(request: any) {
     const features = ["talk", "openchat", "media", "asset-proxy", "e2ee", "session-restore", "history-sqlite", "outbox", "talk-read-range", "e2ee-media", "forward"];
     if (callStatus.enabled) features.push("call-audio-1to1");
     if (callStatus.incomingAnswer) features.push("call-audio-incoming");
-    features.push("album-read", "profile-update", "note-list", "note-create", "note-edit", "note-delete", "note-like", "note-comment", "note-image-upload", "group-rename", "group-invite", "group-leave", "friend-rename", "friend-favorite", "friend-mute", "profile-avatar-upload");
+    features.push("album-read", "profile-update", "note-list", "note-create", "note-edit", "note-delete", "note-like", "note-comment", "note-image-upload", "group-rename", "group-invite", "group-leave", "friend-rename", "friend-favorite", "friend-mute", "friend-hide", "friend-remove", "friend-add-by-phone", "profile-avatar-upload");
     emit({
       id,
       ok: true,
@@ -6650,11 +6663,61 @@ async function handle(request: any) {
           const mid = String(params.mid ?? "").trim();
           if (!/^u[a-f0-9]{32}$/i.test(mid)) throw new Error("valid user mid is required");
           await LineJsAdapter.addFriendByMid(client, mid);
+          database.setHiddenItem(ACCOUNT_ID, "friend", mid, false);
           const friends = await loadFriendsList(true);
           const friend = friends.find((item: any) => String(item?.id ?? "") === mid)
             ?? { id: mid, name: "LINE User", kind: "dm", avatarUrl: "" };
           emit({ type: "event.chats.updated", kind: "friends", chats: friends });
           result = friend;
+          break;
+        }
+        case "friend.find_by_phone": {
+          const phone = requirePhoneE164(params.phone);
+          const contact: any = await LineJsAdapter.findContactByPhoneV3(client, phone);
+          const mid = String(contact?.mid ?? "").trim();
+          if (!/^u[a-f0-9]{32}$/i.test(mid)) throw new Error("PHONE_NOT_FOUND");
+          result = {
+            id: mid,
+            name: String(contact?.displayNameOverridden || contact?.displayName || "LINE User"),
+            kind: "dm",
+            avatarUrl: talkProfileImageUrl(mid, contact?.pictureStatus || contact?.picturePath),
+            statusMessage: String(contact?.statusMessage ?? ""),
+          };
+          break;
+        }
+        case "friend.add_by_phone": {
+          const phone = requirePhoneE164(params.phone);
+          const contact: any = await LineJsAdapter.findContactByPhoneV3(client, phone);
+          const mid = String(contact?.mid ?? "").trim();
+          if (!/^u[a-f0-9]{32}$/i.test(mid)) throw new Error("PHONE_NOT_FOUND");
+          await LineJsAdapter.addFriendByMid(client, mid);
+          database.setHiddenItem(ACCOUNT_ID, "friend", mid, false);
+          const friends = await loadFriendsList(true);
+          const friend = friends.find((item: any) => String(item?.id ?? "") === mid) ?? {
+            id: mid,
+            name: String(contact?.displayNameOverridden || contact?.displayName || "LINE User"),
+            kind: "dm",
+            avatarUrl: talkProfileImageUrl(mid, contact?.pictureStatus || contact?.picturePath),
+            statusMessage: String(contact?.statusMessage ?? ""),
+          };
+          emit({ type: "event.chats.updated", kind: "friends", chats: friends });
+          result = friend;
+          break;
+        }
+        case "friend.hide": {
+          const mid = String(params.mid ?? "").trim();
+          const hidden = params.hidden !== false;
+          await LineJsAdapter.setFriendHidden(client, mid, hidden);
+          database.setHiddenItem(ACCOUNT_ID, "friend", mid, hidden);
+          result = { hidden };
+          break;
+        }
+        case "friend.remove": {
+          const mid = String(params.mid ?? "").trim();
+          await LineJsAdapter.removeFriend(client, mid);
+          // Keep the 1:1 history; just stop listing the person as a friend.
+          database.setHiddenItem(ACCOUNT_ID, "friend", mid, true);
+          result = { removed: true };
           break;
         }
         case "friend.rename": result = await LineJsAdapter.renameFriend(client, params.mid, params.name); break;
@@ -6983,12 +7046,12 @@ async function handle(request: any) {
 
     if (method === "friends.list") {
       if (preSyncedFriends) {
-        const synced = preSyncedFriends;
+        const synced = filterHiddenFriends(preSyncedFriends);
         preSyncedFriends = null;
         emit({ id, ok: true, result: synced });
         return;
       }
-      const cached = collapseTalkIdentityAliases(database.listChats(ACCOUNT_ID, "dm"));
+      const cached = filterHiddenFriends(collapseTalkIdentityAliases(database.listChats(ACCOUNT_ID, "dm")));
       if (cached.length) {
         // Cache may contain non-friend dm as well; better to show cache than fail offline
         emit({ id, ok: true, result: cached });
@@ -7037,6 +7100,7 @@ async function handle(request: any) {
       const mid = String(contact?.mid ?? "").trim();
       if (!mid.startsWith("u")) throw new Error("LINE ID นี้ไม่พบผู้ใช้ที่เพิ่มเป็นเพื่อนได้");
       await LineJsAdapter.addFriendByUserId(client, userId);
+      database.setHiddenItem(ACCOUNT_ID, "friend", mid, false);
 
       // Refresh the durable friend cache so the new friend is immediately
       // available to New Chat without restarting Liney.

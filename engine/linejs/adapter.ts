@@ -98,6 +98,8 @@ export const LineJsAdapter = {
   getChatMetadataBatch,
   findContactBySearchIdOrTicketV3,
   addFriendByUserId,
+  findContactByPhoneV3,
+  addFriendByPhone,
   addFriendByMid,
   createTalkChat,
   createSquare,
@@ -302,6 +304,14 @@ export async function getChatMetadataBatch(client: Client, chatMids: string[]): 
 
 export function findContactBySearchIdOrTicketV3(client: LineClient, searchId: string) {
   return (client as any).base.relation.findContactBySearchIdOrTicketV3({ searchId });
+}
+
+export function findContactByPhoneV3(client: LineClient, phone: string) {
+  return (client as any).base.relation.findContactByPhoneV3({ phone });
+}
+
+export function addFriendByPhone(client: LineClient, phone: string) {
+  return (client as any).base.relation.addFriendByPhone({ phone });
 }
 
 export function addFriendByUserId(client: LineClient, userId: string) {
