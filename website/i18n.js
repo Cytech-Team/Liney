@@ -470,7 +470,15 @@
     "โทรเสียง 1:1 ใช้งานได้และทดสอบกับบัญชีจริงแล้ว ส่วนการรับสายและวิดีโอคอลยังเป็นการทดลอง วิดีโอคอลปิดเป็นค่าเริ่มต้นและเปิดได้ที่ ตั้งค่า > การโทร": "1:1 voice calls work and have been tested with real accounts. Answering calls and video calls are still experimental; video calls are off by default and can be turned on in Settings > Calls.",
     "Safety notice และข้อจำกัดสำคัญของ Liney": "Safety notice and key limitations of Liney",
     "Privacy notice ของ Liney — การเชื่อมต่อโดยตรงและการจัดเก็บข้อมูลในเครื่อง": "Liney privacy notice — direct connection and local data storage",
-    "เงื่อนไขการใช้งานซอฟต์แวร์ Liney": "Terms of use for the Liney software"
+    "เงื่อนไขการใช้งานซอฟต์แวร์ Liney": "Terms of use for the Liney software",
+    "มีบน AUR (ผู้ดูแลภายนอก)": "On AUR (third-party maintainer)",
+    "มีแพ็กเกจ liney-bin บน AUR ติดตั้งด้วย yay -S liney-bin ผู้ดูแลแพ็กเกจเป็นผู้ใช้ชื่อ novesce ไม่ได้เผยแพร่โดยทีม Liney และเวอร์ชันอาจตามรุ่นล่าสุดช้ากว่า ตรวจเวอร์ชันที่หน้า AUR ก่อนติดตั้ง": "The liney-bin package is on the AUR; install it with yay -S liney-bin. It is maintained by a user named novesce, not published by the Liney team, and its version may lag behind the latest release. Check the version on the AUR page before installing.",
+    "ไม่ใช่ไฟล์จาก GitHub Release": "Not a file from GitHub Releases",
+    "เปิดหน้า AUR ↗": "Open the AUR page ↗",
+    "ติดตั้งบน Arch / CachyOS ได้ไหม?": "Can I install it on Arch / CachyOS?",
+    "ได้ มีแพ็กเกจ liney-bin บน AUR ติดตั้งด้วย yay -S liney-bin แพ็กเกจนี้ดูแลโดยผู้ใช้ภายนอก ไม่ใช่ทีม Liney จึงอาจตามรุ่นล่าสุดช้ากว่า GitHub Releases หรือใช้ AppImage จาก GitHub Releases แทนก็ได้": "Yes. The liney-bin package is on the AUR; install it with yay -S liney-bin. It is maintained by an outside user, not the Liney team, so it may lag behind GitHub Releases. You can also use the AppImage from GitHub Releases instead.",
+    "แพ็กเกจที่เผยแพร่ตอนนี้เป็น x86_64 ยังไม่มี Windows หรือ macOS และยังไม่มีบน Flathub ส่วนบน AUR มีแพ็กเกจ liney-bin ที่ดูแลโดยผู้ใช้ภายนอก": "The packages published today are x86_64. There is no Windows or macOS version and nothing on Flathub yet. On the AUR there is a liney-bin package maintained by an outside user.",
+    "Flathub และ aarch64 ยังไม่มีแผนที่ยืนยัน ตอนนี้ทีมเผยแพร่เป็นไฟล์ใน GitHub Releases ส่วน AUR มีแพ็กเกจ liney-bin ที่ดูแลโดยผู้ใช้ภายนอก": "Flathub and aarch64 have no confirmed plan. For now the team publishes files on GitHub Releases; the AUR has a liney-bin package maintained by an outside user."
    },
    "zh-TW": {
     "ข้ามไปยังเนื้อหา": "跳到內容",
@@ -939,7 +947,15 @@
     "โทรเสียง 1:1 ใช้งานได้และทดสอบกับบัญชีจริงแล้ว ส่วนการรับสายและวิดีโอคอลยังเป็นการทดลอง วิดีโอคอลปิดเป็นค่าเริ่มต้นและเปิดได้ที่ ตั้งค่า > การโทร": "一對一語音通話可用，且已用真實帳號測試。接聽來電與視訊通話仍在實驗階段；視訊通話預設關閉，可在「設定 > 通話」開啟。",
     "Safety notice และข้อจำกัดสำคัญของ Liney": "Liney 的安全聲明與重要限制",
     "Privacy notice ของ Liney — การเชื่อมต่อโดยตรงและการจัดเก็บข้อมูลในเครื่อง": "Liney 隱私聲明 — 直接連線與本機資料儲存",
-    "เงื่อนไขการใช้งานซอฟต์แวร์ Liney": "Liney 軟體使用條款"
+    "เงื่อนไขการใช้งานซอฟต์แวร์ Liney": "Liney 軟體使用條款",
+    "มีบน AUR (ผู้ดูแลภายนอก)": "已上架 AUR（外部維護者）",
+    "มีแพ็กเกจ liney-bin บน AUR ติดตั้งด้วย yay -S liney-bin ผู้ดูแลแพ็กเกจเป็นผู้ใช้ชื่อ novesce ไม่ได้เผยแพร่โดยทีม Liney และเวอร์ชันอาจตามรุ่นล่าสุดช้ากว่า ตรวจเวอร์ชันที่หน้า AUR ก่อนติดตั้ง": "AUR 上有 liney-bin 套件，可用 yay -S liney-bin 安裝。維護者是名為 novesce 的使用者，並非由 Liney 團隊發佈，版本可能落後於最新版本。安裝前請先在 AUR 頁面確認版本。",
+    "ไม่ใช่ไฟล์จาก GitHub Release": "並非來自 GitHub Release 的檔案",
+    "เปิดหน้า AUR ↗": "開啟 AUR 頁面 ↗",
+    "ติดตั้งบน Arch / CachyOS ได้ไหม?": "可以安裝在 Arch / CachyOS 嗎？",
+    "ได้ มีแพ็กเกจ liney-bin บน AUR ติดตั้งด้วย yay -S liney-bin แพ็กเกจนี้ดูแลโดยผู้ใช้ภายนอก ไม่ใช่ทีม Liney จึงอาจตามรุ่นล่าสุดช้ากว่า GitHub Releases หรือใช้ AppImage จาก GitHub Releases แทนก็ได้": "可以。AUR 上有 liney-bin 套件，可用 yay -S liney-bin 安裝。該套件由外部使用者維護，並非 Liney 團隊，因此可能落後於 GitHub Releases；你也可以改用 GitHub Releases 的 AppImage。",
+    "แพ็กเกจที่เผยแพร่ตอนนี้เป็น x86_64 ยังไม่มี Windows หรือ macOS และยังไม่มีบน Flathub ส่วนบน AUR มีแพ็กเกจ liney-bin ที่ดูแลโดยผู้ใช้ภายนอก": "目前發佈的安裝包為 x86_64。尚無 Windows 或 macOS 版本，Flathub 上也還沒有。AUR 上則有由外部使用者維護的 liney-bin 套件。",
+    "Flathub และ aarch64 ยังไม่มีแผนที่ยืนยัน ตอนนี้ทีมเผยแพร่เป็นไฟล์ใน GitHub Releases ส่วน AUR มีแพ็กเกจ liney-bin ที่ดูแลโดยผู้ใช้ภายนอก": "Flathub 與 aarch64 目前沒有確定的計畫。現階段團隊以 GitHub Releases 上的檔案發佈；AUR 上則有外部使用者維護的 liney-bin 套件。"
    }
   };
   var LANGS = [
