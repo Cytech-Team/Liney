@@ -14,7 +14,7 @@ class Element {
     this.classes=new Set(); this.classList={
       add:(s)=>this.classes.add(s),
       remove:(s)=>this.classes.delete(s),
-      toggle:(s,value)=>{const v=value===undefined?!this.classes.has(s):value; v?this.classes.add(s):this.classes.delete(s);return v;},
+      toggle:(s,value)=>{const v=value===undefined?!this.classes.has(s):value; if(v)this.classes.add(s);else this.classes.delete(s);return v;},
       contains:(s)=>this.classes.has(s)
     };
   }
@@ -31,7 +31,7 @@ class Element {
   focus(){this.focused=true;}
 }
 function createEnvironment(stored, dark=false, blockedStorage=false) {
-  const attrs={};const root=new Element('html');const headMeta=new Element('meta');
+  const root=new Element('html');const headMeta=new Element('meta');
   const shell=new Element('div');shell.classes.add('nav-shell');
   const storage=new Map(stored===null?[]:[['liney.site.theme',stored]]);
   let mediaCallback=null; let matches=dark;

@@ -5,7 +5,7 @@
   try {
     var saved = window.localStorage.getItem(storageKey);
     if (saved === 'light' || saved === 'dark' || saved === 'system') mode = saved;
-  } catch (_) { /* Private browsing or disabled storage */ }
+  } catch { /* Private browsing or disabled storage */ }
   var systemDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
   var resolved = mode === 'system' ? (systemDark ? 'dark' : 'light') : mode;
   document.documentElement.setAttribute('data-theme-preference', mode);

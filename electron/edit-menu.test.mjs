@@ -58,7 +58,7 @@ describe("Electron native Edit menu", () => {
       return prevented;
     };
 
-    for (const [code, action] of [["KeyA", "selectAll"], ["KeyC", "copy"], ["KeyX", "cut"], ["KeyV", "paste"], ["KeyZ", "undo"]]) {
+    for (const code of ["KeyA", "KeyC", "KeyX", "KeyV", "KeyZ"]) {
       expect(send({ type: "keyDown", code, key: "ค", control: true })).toBe(true);
     }
     // Ctrl+Shift+Z and Ctrl+Y are redo; other shifted chords stay native.

@@ -97,7 +97,6 @@ const pending = new Map();
 let quitting = false;
 let tray = null;
 let closeToTray = false;
-let toneTimer = null;
 const updaterConfig = resolveUpdaterConfig({
   isPackaged: app.isPackaged,
   appImagePath: process.env.APPIMAGE,
@@ -430,7 +429,7 @@ async function runDesktopCommand(command,args={}) {
       if (failure) throw new Error(failure);
       return true;
     }
-    case "set_close_to_tray": {      if (Boolean(args.enabled)) {
+    case "set_close_to_tray": {      if (args.enabled) {
         // Never hide the only window unless Electron successfully created a
         // native tray icon. Electron selects the host integration for the
         // current OS/desktop; LINEY does not depend on a KDE-specific API.
