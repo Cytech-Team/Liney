@@ -10,6 +10,12 @@ export function getLocaleTag(language: AppLanguage): string {
 }
 
 const ENGLISH_TRANSLATIONS: Record<string, string> = {
+  "เปิดปุ่มวิดีโอ กล้อง และแชร์หน้าจอในสาย 1:1 ยังไม่ผ่านการทดสอบกับอุปกรณ์จริงครบทุกกรณี": "Enable the video button, camera and screen sharing in 1:1 calls. Not yet tested on every real device.",
+  "วิดีโอจากอีกฝั่ง": "Video from the other side",
+  "ไม่พบกล้อง · สายยังทำงานต่อได้": "No camera found · the call keeps working",
+  "แชร์หน้าจอไม่ได้บนระบบนี้": "Screen sharing isn't available on this system",
+  "เลือกหน้าจอที่จะแชร์": "Choose the screen to share",
+  "หน้าจอ": "Screen",
   "วางไฟล์เพื่อส่ง": "Drop files to send",
   "โฟลเดอร์ส่งไม่ได้ ลากเฉพาะไฟล์": "Folders can't be sent; drag files only",
   "ปักหมุดข้อความล่าสุดเป็นประกาศ": "Pin the latest message as an announcement",
@@ -997,6 +1003,12 @@ const ENGLISH_TRANSLATIONS: Record<string, string> = {
 };
 
 const ZH_TW_TRANSLATIONS: Record<string, string> = {
+  "เปิดปุ่มวิดีโอ กล้อง และแชร์หน้าจอในสาย 1:1 ยังไม่ผ่านการทดสอบกับอุปกรณ์จริงครบทุกกรณี": "在 1:1 通話中啟用視訊按鈕、相機與螢幕分享。尚未在所有實際裝置上測試。",
+  "วิดีโอจากอีกฝั่ง": "對方的視訊畫面",
+  "ไม่พบกล้อง · สายยังทำงานต่อได้": "找不到相機 · 通話仍可繼續",
+  "แชร์หน้าจอไม่ได้บนระบบนี้": "此系統無法分享螢幕",
+  "เลือกหน้าจอที่จะแชร์": "選擇要分享的螢幕",
+  "หน้าจอ": "螢幕",
   "วางไฟล์เพื่อส่ง": "放開以傳送檔案",
   "โฟลเดอร์ส่งไม่ได้ ลากเฉพาะไฟล์": "無法傳送資料夾，請只拖曳檔案",
   "ปักหมุดข้อความล่าสุดเป็นประกาศ": "將最新訊息置頂為公告",
