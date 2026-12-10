@@ -655,7 +655,7 @@
     var trail = source.match(/\s*$/)[0];
     var translated = lead + hit + trail;
     originalText.set(node, { thai: source, translated: translated });
-    node.nodeValue = translated;
+    if (node.nodeValue !== translated) node.nodeValue = translated;
   }
 
   function translateAttributes(element) {
@@ -674,7 +674,7 @@
       if (hit === null) return;
       stored[name] = { thai: source, translated: hit };
       originalAttr.set(element, stored);
-      element.setAttribute(name, hit);
+      if (value !== hit) element.setAttribute(name, hit);
     });
   }
 
@@ -707,6 +707,7 @@
       if (select) select.value = current;
       document.documentElement.setAttribute("data-site-locale", info ? info.locale : "th-TH");
     } finally {
+      if (observer) observer.takeRecords();
       applying = false;
     }
   }
@@ -776,7 +777,11 @@
           else if (record.type === "attributes") translateAttributes(record.target);
           else record.addedNodes.forEach(function (node) { walk(node); });
         });
-      } finally { applying = false; }
+      } finally {
+        // Drop the records our own writes produced, otherwise they re-trigger this callback forever.
+        observer.takeRecords();
+        applying = false;
+      }
     });
     observer.observe(document.documentElement, {
       subtree: true, childList: true, characterData: true,
