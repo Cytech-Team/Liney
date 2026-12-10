@@ -343,6 +343,10 @@ export async function readVoomFeed(client: Client, postLimit: unknown) {
   const limit = Math.max(1, Math.min(Number(postLimit ?? 10) || 10, 50));
   return unwrapRestResponse(await (client as any).voom.feed({ postLimit: limit }));
 }
+/** Voom timeline status (read-only); useful to tell "no Voom on this account" from a broken feed endpoint. */
+export async function readVoomStatus(client: Client) {
+  return unwrapRestResponse(await (client as any).voom.timelineStatus());
+}
 /** Birthday board for a home id: resolves the board id, then lists its cards. */
 export async function readBirthdayBoard(client: Client, homeId: unknown) {
   const id = typeof homeId === "string" ? homeId.trim() : "";

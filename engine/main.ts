@@ -6688,6 +6688,7 @@ async function handle(request: any) {
         case "account.follow": result = await LineJsAdapter.followAccount(client, params.mid, params.follow); break;
         case "chat.bgm.get": result = await LineJsAdapter.getChatBgm(client, params.chatId); break;
         case "chat.bgm.set": result = await LineJsAdapter.setChatBgm(client, params.chatId, params.info ?? null); break;
+        case "voom.status": result = await LineJsAdapter.readVoomStatus(client); break;
         case "voom.feed": result = await LineJsAdapter.readVoomFeed(client, params.postLimit); break;
         case "birthday.action": result = await LineJsAdapter.birthdayBoardAction(client, params.action, params); break;
         case "birthday.board": result = await LineJsAdapter.readBirthdayBoard(client, params.homeId); break;
