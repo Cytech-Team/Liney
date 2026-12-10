@@ -2,6 +2,11 @@
 (function () {
   "use strict";
 
+  function L(thai, vars) {
+    return typeof window.lineyT === "function" ? window.lineyT(thai, vars) : String(thai).replace(/\{(\w+)\}/g, function (m, k) { return vars && k in vars ? vars[k] : m; });
+  }
+
+  var state = "";
   var repository = "Cytech-Team/Liney";
   var latestUrl = "https://github.com/" + repository + "/releases/latest";
   var apiUrl = "https://api.github.com/repos/" + repository + "/releases/latest";
@@ -86,7 +91,7 @@
         });
       });
       option.disabled = Boolean(release && !exists);
-      option.textContent = option.dataset.originalLabel + (release && !exists ? " · ยังไม่มีไฟล์ในรุ่นนี้" : "");
+      option.textContent = option.dataset.originalLabel + (release && !exists ? " " + L("· ยังไม่มีไฟล์ในรุ่นนี้") : "");
       if (release && exists && supportedArchitectures.indexOf(option.value) !== -1) available.push(option.value);
     });
 
@@ -97,13 +102,13 @@
     var hint = document.getElementById("release-arch-hint");
     if (hint) {
       if (!release) {
-        hint.textContent = "ตรวจสอบสถาปัตยกรรมด้วยคำสั่ง uname -m";
+        hint.textContent = L("ตรวจสอบสถาปัตยกรรมด้วยคำสั่ง uname -m");
       } else if (available.length === 1) {
-        hint.textContent = "Release " + release.tag_name + " มีไฟล์สำหรับ " + available[0] + " เท่านั้น";
+        hint.textContent = L("Release {tag} มีไฟล์สำหรับ {arch} เท่านั้น", { tag: release.tag_name, arch: available[0] });
       } else if (available.length > 1) {
-        hint.textContent = "เลือกสถาปัตยกรรมที่ตรงกับผล uname -m และตรวจไฟล์ที่พร้อมดาวน์โหลดด้านล่าง";
+        hint.textContent = L("เลือกสถาปัตยกรรมที่ตรงกับผล uname -m และตรวจไฟล์ที่พร้อมดาวน์โหลดด้านล่าง");
       } else {
-        hint.textContent = "ยังไม่พบไฟล์ติดตั้งที่รองรับใน Release นี้";
+        hint.textContent = L("ยังไม่พบไฟล์ติดตั้งที่รองรับใน Release นี้");
       }
     }
   }
@@ -122,19 +127,19 @@
 
       if (asset) {
         link.href = asset.browser_download_url;
-        link.textContent = "ดาวน์โหลด ↓";
+        link.textContent = L("ดาวน์โหลด ↓");
         link.setAttribute("download", asset.name);
-        link.setAttribute("aria-label", "ดาวน์โหลด " + asset.name + " จาก GitHub");
+        link.setAttribute("aria-label", L("ดาวน์โหลด {name} จาก GitHub", { name: asset.name }));
         link.classList.remove("is-disabled");
         size.textContent = toSize(asset.size) + " · " + getArch();
         card.classList.remove("package-unavailable");
       } else {
         link.href = release ? release.html_url : latestUrl;
-        link.textContent = release ? "ดูไฟล์ทั้งหมด ↗" : "ตรวจสอบบน GitHub ↗";
+        link.textContent = release ? L("ดูไฟล์ทั้งหมด ↗") : L("ตรวจสอบบน GitHub ↗");
         link.removeAttribute("download");
-        link.setAttribute("aria-label", type + " — เปิดหน้า GitHub Releases");
+        link.setAttribute("aria-label", L("{type} — เปิดหน้า GitHub Releases", { type: type }));
         card.classList.toggle("package-unavailable", Boolean(release));
-        size.textContent = release ? "ไม่มีไฟล์ " + getArch() + " ใน Release นี้" : "กำลังรอข้อมูลจาก GitHub";
+        size.textContent = release ? L("ไม่มีไฟล์ {arch} ใน Release นี้", { arch: getArch() }) : L("กำลังรอข้อมูลจาก GitHub");
       }
       link.target = "_blank";
       link.rel = "noopener noreferrer";
@@ -144,12 +149,12 @@
   function installCommand(type) {
     var asset = findAsset(type, getArch());
     if (release && !asset) {
-      return "# Release " + release.tag_name + " ไม่มีไฟล์ " + type + " สำหรับ " + getArch() +
-        "\n# เลือกแพ็กเกจที่มีปุ่มดาวน์โหลด หรือเปิด GitHub Releases เพื่อตรวจสอบ";
+      return L("# Release {tag} ไม่มีไฟล์ {type} สำหรับ {arch}", { tag: release.tag_name, type: type, arch: getArch() }) +
+        "\n" + L("# เลือกแพ็กเกจที่มีปุ่มดาวน์โหลด หรือเปิด GitHub Releases เพื่อตรวจสอบ");
     }
     if (!asset) {
-      return "# ยังดึงข้อมูลชื่อไฟล์จาก GitHub ไม่สำเร็จ" +
-        "\n# เปิด GitHub Releases ดาวน์โหลดไฟล์ก่อน แล้วกลับมาเลือกแพ็กเกจอีกครั้ง";
+      return L("# ยังดึงข้อมูลชื่อไฟล์จาก GitHub ไม่สำเร็จ") +
+        "\n" + L("# เปิด GitHub Releases ดาวน์โหลดไฟล์ก่อน แล้วกลับมาเลือกแพ็กเกจอีกครั้ง");
     }
 
     var filename = asset.name;
@@ -163,7 +168,7 @@
       case "flatpak":
         return "cd ~/Downloads\nflatpak install --user ./" + filename + "\nflatpak run com.cyoriasmp.liney";
       default:
-        return "# ไม่มีคำสั่งติดตั้งสำหรับแพ็กเกจนี้";
+        return L("# ไม่มีคำสั่งติดตั้งสำหรับแพ็กเกจนี้");
     }
   }
 
@@ -173,7 +178,7 @@
     code.textContent = installCommand(installTab);
     var detail = installation[installTab];
     document.getElementById("install-terminal-label").textContent = detail.title;
-    document.getElementById("install-description").textContent = detail.description;
+    document.getElementById("install-description").textContent = L(detail.description);
     document.querySelectorAll("[data-install-tab]").forEach(function (button) {
       var selected = button.dataset.installTab === installTab;
       button.classList.toggle("selected", selected);
@@ -199,13 +204,13 @@
   if (copy) copy.addEventListener("click", function () {
     var command = document.getElementById("install-command").textContent;
     if (!navigator.clipboard || !navigator.clipboard.writeText) {
-      copy.textContent = "เลือกข้อความแล้วคัดลอก";
+      copy.textContent = L("เลือกข้อความแล้วคัดลอก");
       return;
     }
     navigator.clipboard.writeText(command).then(function () {
-      copy.textContent = "คัดลอกแล้ว ✓";
+      copy.textContent = L("คัดลอกแล้ว ✓");
     }).catch(function () {
-      copy.textContent = "เลือกข้อความแล้วคัดลอก";
+      copy.textContent = L("เลือกข้อความแล้วคัดลอก");
     });
   });
 
@@ -220,23 +225,44 @@
     setText("[data-release-version]", data.tag_name);
     var date = new Date(data.published_at);
     if (!Number.isNaN(date.getTime())) {
-      setText("[data-release-date]", "เผยแพร่ " + new Intl.DateTimeFormat("th-TH", { dateStyle: "medium" }).format(date));
+      setText("[data-release-date]", L("เผยแพร่ {date}", { date: new Intl.DateTimeFormat(typeof window.lineyLocale === "function" ? window.lineyLocale() : "th-TH", { dateStyle: "medium" }).format(date) }));
     }
     document.querySelectorAll("[data-release-link]").forEach(function (link) {
       link.href = data.html_url;
       link.target = "_blank";
       link.rel = "noopener noreferrer";
     });
-    setText("#release-sync-state", "ตรวจสอบรายชื่อไฟล์จาก GitHub Release แล้ว");
+    state = "ok";
+    renderState();
     render();
   }
 
   function failGracefully() {
-    setText("[data-release-version]", "ดูรุ่นล่าสุดบน GitHub");
-    setText("#release-sync-state", "ไม่สามารถตรวจสอบข้อมูล Release อัตโนมัติ");
-    setText("[data-release-date]", "เปิด GitHub Releases เพื่อดูเวอร์ชันและไฟล์ที่เผยแพร่จริง");
+    state = "fail";
+    renderState();
     render();
   }
+
+  function renderState() {
+    if (state === "ok") {
+      setText("#release-sync-state", L("ตรวจสอบรายชื่อไฟล์จาก GitHub Release แล้ว"));
+    } else if (state === "fail") {
+      setText("[data-release-version]", L("ดูรุ่นล่าสุดบน GitHub"));
+      setText("#release-sync-state", L("ไม่สามารถตรวจสอบข้อมูล Release อัตโนมัติ"));
+      setText("[data-release-date]", L("เปิด GitHub Releases เพื่อดูเวอร์ชันและไฟล์ที่เผยแพร่จริง"));
+    }
+  }
+
+  document.addEventListener("liney:langchange", function () {
+    renderState();
+    if (release) {
+      var date = new Date(release.published_at);
+      if (!Number.isNaN(date.getTime())) {
+        setText("[data-release-date]", L("เผยแพร่ {date}", { date: new Intl.DateTimeFormat(typeof window.lineyLocale === "function" ? window.lineyLocale() : "th-TH", { dateStyle: "medium" }).format(date) }));
+      }
+    }
+    render();
+  });
 
   if (typeof fetch === "function") {
     fetch(apiUrl, { headers: { "Accept": "application/vnd.github+json" } })
