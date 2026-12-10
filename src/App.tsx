@@ -93,6 +93,7 @@ import { isLikelyBotChat } from "./lib/chat-bot";
 import { shouldNotifyMessage } from "./lib/notification-policy";
 import { LineServicesSettings } from "./components/LineServicesSettings";
 import { defaultDialCode, normalizePhoneE164 } from "./lib/phone";
+import { parseInlineEmoji, type InlineEmoji } from "./lib/inline-emoji";
 import { buildMentionMetadata, mentionQueryAt, parseMessageMentions, type MentionCandidate, type MentionOption, type MessageMention } from "./lib/mentions";
 import { pendingNotificationJump } from "./lib/notification-jump";
 import { MarketingSite, type MarketingView } from "./marketing/MarketingSite";
@@ -6388,6 +6389,7 @@ function Conversation({
               const fileState = fileOpenState[message.id];
               const attachmentExpired = attachmentExpiresAt(message) > 0 && Date.now() > attachmentExpiresAt(message);
               const mentions = messageMentions(message);
+              const inlineEmoji = parseInlineEmoji(message.text, message.raw);
               return (
               <div
                 key={`message-wrap-${message.id}`}
@@ -6502,7 +6504,7 @@ function Conversation({
                                    onOpenProfile(systemActorMid, message.senderName, message.senderAvatarUrl);
                                  }
                                : undefined}
-                           ><MessageTextWithLinks text={mentions.length ? message.text! : td(message.text!)} mentions={mentions} onMentionClick={(mid, name) => onOpenProfile(mid, name)} /></div>
+                           ><MessageTextWithLinks text={mentions.length || inlineEmoji.length ? message.text! : td(message.text!)} mentions={mentions} emoji={inlineEmoji} onMentionClick={(mid, name) => onOpenProfile(mid, name)} /></div>
                          ) : null}
                           {showMessageText && message.status !== "sending" ? <LinkPreviewFor text={message.text!} /> : null}
                           {message.contentType === 14 && !message.rich ? (
@@ -7094,10 +7096,12 @@ function openMessageLink(event: React.MouseEvent<HTMLAnchorElement>, href: strin
 function MessageTextWithLinks({
   text,
   mentions = [],
+  emoji = [],
   onMentionClick,
 }: {
   text: string;
   mentions?: MessageMention[];
+  emoji?: InlineEmoji[];
   onMentionClick?: (mid: string, name: string) => void;
 }) {
   const source = String(text || "");
@@ -7131,9 +7135,27 @@ function MessageTextWithLinks({
   };
 
   let cursor = 0;
-  for (const mention of mentions) {
+  const segments = [
+    ...mentions.map((mention) => ({ ...mention, emoji: undefined as InlineEmoji | undefined })),
+    ...emoji.map((item) => ({ start: item.start, end: item.end, mid: undefined, emoji: item })),
+  ].sort((left, right) => left.start - right.start);
+  for (const mention of segments) {
     if (mention.start < cursor || mention.end > source.length) continue;
     if (mention.start > cursor) pushLinks(source.slice(cursor, mention.start), `t${cursor}`);
+    if (mention.emoji) {
+      nodes.push(
+        <img
+          key={`e${mention.start}`}
+          className="message-inline-emoji"
+          src={lineEmojiUrl(mention.emoji)}
+          alt={source.slice(mention.start, mention.end)}
+          loading="lazy"
+          draggable={false}
+        />,
+      );
+      cursor = mention.end;
+      continue;
+    }
     const label = source.slice(mention.start, mention.end);
     const clickable = Boolean(mention.mid && onMentionClick);
     nodes.push(
