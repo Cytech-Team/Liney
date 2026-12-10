@@ -20,6 +20,23 @@ export function collectTexts(value: unknown, limit = 20, out: string[] = [], dep
   return out;
 }
 
+/** Finds board cards (objects with a card id) in a loose REST payload. */
+export function collectCards(value: unknown, limit = 20, out: Array<{ cardId: string; text: string }> = [], depth = 0): Array<{ cardId: string; text: string }> {
+  if (out.length >= limit || depth > 8 || value === null || typeof value !== "object") return out;
+  if (Array.isArray(value)) {
+    for (const item of value) collectCards(item, limit, out, depth + 1);
+    return out;
+  }
+  const record = value as Record<string, unknown>;
+  const cardId = typeof record.cardId === "string" ? record.cardId : "";
+  if (cardId && !out.some((card) => card.cardId === cardId)) {
+    out.push({ cardId, text: collectTexts(record, 1)[0] ?? cardId });
+  } else {
+    for (const item of Object.values(record)) collectCards(item, limit, out, depth + 1);
+  }
+  return out;
+}
+
 type Invitation = { chatId: string; name: string };
 
 export function LineServicesSettings() {
@@ -29,7 +46,7 @@ export function LineServicesSettings() {
   const [invites, setInvites] = useState<Invitation[] | null>(null);
   const [voomTexts, setVoomTexts] = useState<string[] | null>(null);
   const [homeId, setHomeId] = useState("");
-  const [birthday, setBirthday] = useState<{ boardId: string; texts: string[] } | null>(null);
+  const [birthday, setBirthday] = useState<{ boardId: string; texts: string[]; cards: Array<{ cardId: string; text: string }> } | null>(null);
   const [cardMid, setCardMid] = useState("");
   const [cardText, setCardText] = useState("");
   const [liffId, setLiffId] = useState("");
@@ -101,12 +118,19 @@ export function LineServicesSettings() {
         <input value={homeId} onChange={(event) => setHomeId(event.target.value)} placeholder="Home ID" aria-label="Home ID" />
         <button className="primary-button" type="button" disabled={!homeId.trim() || Boolean(busy)} onClick={() => void run("birthday", async () => {
           const result = await lineyEngine.request<{ boardId: string; cards: unknown }>("birthday.board", { homeId: homeId.trim() }, 45_000);
-          setBirthday({ boardId: result?.boardId ?? "", texts: collectTexts(result?.cards) });
+          setBirthday({ boardId: result?.boardId ?? "", texts: collectTexts(result?.cards), cards: collectCards(result?.cards) });
         })}>{spin("birthday")} {t("โหลดบอร์ด")}</button>
       </div>
       {birthday ? <>
         <p>Board: {birthday.boardId || "—"}</p>
-        <ul>{birthday.texts.map((text, index) => <li key={index}>{text}</li>)}</ul>
+        {birthday.cards.length ? <ul>{birthday.cards.map((card) => <li key={card.cardId}>
+          {card.text}{" "}
+          {[["like", t("ไลก์")], ["unlike", t("เลิกไลก์")], ["delete_card", t("ลบการ์ด")]].map(([action, label]) => <button key={action} className="secondary-button" type="button" disabled={Boolean(busy)} onClick={() => void run(`${action}-${card.cardId}`, async () => {
+            if (action === "delete_card" && !window.confirm(t("ลบการ์ดนี้ใช่หรือไม่?"))) return;
+            await lineyEngine.request("birthday.action", { action, boardId: birthday.boardId, cardId: card.cardId }, 30_000);
+            if (action === "delete_card") setBirthday((current) => current && { ...current, cards: current.cards.filter((item) => item.cardId !== card.cardId) });
+          })}>{label}</button>)}
+        </li>)}</ul> : <ul>{birthday.texts.map((text, index) => <li key={index}>{text}</li>)}</ul>}
         <div className="new-chat-input-row">
           {[["celebrate", t("ร่วมอวยพร")], ["cancel_celebration", t("ยกเลิกอวยพร")]].map(([action, label]) => <button key={action} className="secondary-button" type="button" disabled={!birthday.boardId || Boolean(busy)} onClick={() => void run(action, async () => {
             await lineyEngine.request("birthday.action", { action, boardId: birthday.boardId }, 30_000);

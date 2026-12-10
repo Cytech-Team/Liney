@@ -10,6 +10,10 @@ export function getLocaleTag(language: AppLanguage): string {
 }
 
 const ENGLISH_TRANSLATIONS: Record<string, string> = {
+  "ไลก์": "Like",
+  "เลิกไลก์": "Unlike",
+  "ลบการ์ด": "Delete card",
+  "ลบการ์ดนี้ใช่หรือไม่?": "Delete this card?",
   "ร่วมอวยพร": "Celebrate",
   "ยกเลิกอวยพร": "Cancel celebration",
   "ข้อความอวยพร": "Greeting text",
@@ -990,6 +994,10 @@ const ENGLISH_TRANSLATIONS: Record<string, string> = {
 };
 
 const ZH_TW_TRANSLATIONS: Record<string, string> = {
+  "ไลก์": "讚",
+  "เลิกไลก์": "收回讚",
+  "ลบการ์ด": "刪除卡片",
+  "ลบการ์ดนี้ใช่หรือไม่?": "要刪除此卡片嗎?",
   "ร่วมอวยพร": "一起祝福",
   "ยกเลิกอวยพร": "取消祝福",
   "ข้อความอวยพร": "祝福內容",
