@@ -122,6 +122,20 @@ flowchart LR
   microphone, speaker, and screen-share availability are isolated capabilities:
   missing hardware disables only that control and does not block joining a call.
 
+- Friends and chats: add friends by LINE ID, phone number (E.164) or invite
+  link; review friend requests; rename, favorite, mute, hide, remove, block and
+  unblock friends; hide or mute individual chats locally (a hidden chat returns
+  when a newer message arrives).
+- Groups: create groups, copy the invite link, list members and invitees, kick
+  members, cancel invitations, accept or decline pending invitations, and pin
+  an existing message as the group announcement.
+- Stickers: a "Recent" pack, and the picker can stay open while sending.
+- Settings > LINE services: pending invitations, official-account follow,
+  read-only Voom feed and Birthday board (celebrate, card, like, delete), and
+  LIFF token issuing.
+- Media attach accepts files on network shares, removable media and symlinked
+  home directories under the configured allowed roots (25 MB limit).
+
 The application reports capabilities enabled by the running engine and keeps
 the `liveValidated` flag separate for real two-account verification. A
 feature that is not implemented is shown as disabled rather than as a mock
@@ -251,7 +265,15 @@ media.preview       media.send        chat.markRead
 call.start          call.accept       call.reject
 call.end            call.setMuted      call.status
 call.devices        call.setOutput
+friends.list        friend.find_by_phone  friend.add_by_phone  friend.requests
+friend.hide         friend.remove        friend.block        friend.unblock
+group.members       group.kick           group.invite_link   group.join_by_link
+group.announce      group.announcements  group.unannounce    chat.set_hidden
+chat.set_muted      sticker.recently_used
 ```
+
+`docs/LINEJS_FEATURE_COVERAGE.md` lists every LINEJS capability, whether it is
+wired and exposed in the UI, and what has been verified against LINE.
 
 ## Checks
 
@@ -336,6 +358,12 @@ capabilities: no camera means no local camera feed, no microphone means silence
 from the local side, no speaker means no local playback, and an unavailable
 screen-capture environment disables only screen sharing. Group calls and
 LiveTalk are not advertised.
+
+Some LINEJS features are wired but refused by LINE for desktop-type sessions:
+Voom feed and status answer HTTP 500, following official accounts is reported
+as terminated, and setting a chat background music returns "Client not
+capable". Birthday-board card actions and LIFF with a real app have only been
+checked against mocks. These limits come from LINE, not from Liney.
 
 ## Relationship with LINE and future cooperation
 
