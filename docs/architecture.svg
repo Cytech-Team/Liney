@@ -1,48 +1,65 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1200" height="760" viewBox="0 0 1200 760" role="img" aria-labelledby="title desc">
-  <title id="title">Liney architecture</title>
-  <desc id="desc">Liney desktop UI communicates with the local engine over versioned JSONL IPC. The engine connects to local SQLite, credential storage, media workers, Linux desktop integration, and LINE services through LINEJS.</desc>
-  <defs>
-    <style>
-      text{font-family:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;fill:#e8eef0}
-      .muted{fill:#a9b8bd;font-size:16px}.heading{font-size:22px;font-weight:700}.label{font-size:18px;font-weight:600}
-      .device{fill:#142b2b;stroke:#3b7770;stroke-width:2}.node{fill:#203b3a;stroke:#62b9a8;stroke-width:2}
-      .service{fill:#202d40;stroke:#739bd0;stroke-width:2}.external{fill:#392d22;stroke:#d49b54;stroke-width:2}
-      .line{stroke:#9ccfc4;stroke-width:3;fill:none;stroke-linecap:round;stroke-linejoin:round}
-      .arrow{fill:#9ccfc4}.tag{font-size:15px;fill:#c5d8d5}
-    </style>
-    <marker id="arrow" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto"><path d="M0 0 L10 5 L0 10 Z" class="arrow"/></marker>
-    <marker id="arrowBoth" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 Z" class="arrow"/></marker>
-  </defs>
-  <rect width="1200" height="760" rx="24" fill="#10191d"/>
-  <text x="48" y="55" font-size="28" font-weight="750">Liney application architecture</text>
-  <rect x="42" y="88" width="1116" height="610" rx="22" class="device"/>
-  <text x="72" y="128" class="heading">User's Linux device</text>
-  <rect x="88" y="170" width="390" height="132" rx="16" class="node"/>
-  <text x="283" y="218" text-anchor="middle" class="heading">Desktop UI</text>
-  <text x="283" y="253" text-anchor="middle" class="muted">React + Electron (Chromium)</text>
-  <rect x="718" y="170" width="390" height="132" rx="16" class="node"/>
-  <text x="913" y="218" text-anchor="middle" class="heading">Liney Engine</text>
-  <text x="913" y="253" text-anchor="middle" class="muted">Bun + TypeScript</text>
-  <path d="M478 236 H718" class="line" marker-start="url(#arrowBoth)" marker-end="url(#arrow)"/>
-  <text x="598" y="208" text-anchor="middle" class="tag">Versioned JSONL IPC</text>
-  <text x="598" y="260" text-anchor="middle" class="tag">Requests · Responses · Events</text>
-  <text x="72" y="365" class="heading">Local services and data</text>
-  <rect x="78" y="397" width="235" height="112" rx="14" class="service"/>
-  <text x="195" y="440" text-anchor="middle" class="label">SQLite</text><text x="195" y="472" text-anchor="middle" class="muted">History · Sync state</text>
-  <rect x="337" y="397" width="235" height="112" rx="14" class="service"/>
-  <text x="454" y="440" text-anchor="middle" class="label">Credential wallet</text><text x="454" y="472" text-anchor="middle" class="muted">Secret Service / KWallet</text>
-  <rect x="596" y="397" width="235" height="112" rx="14" class="service"/>
-  <text x="713" y="440" text-anchor="middle" class="label">Media workers</text><text x="713" y="472" text-anchor="middle" class="muted">Audio · Camera · Screen</text>
-  <rect x="855" y="397" width="235" height="112" rx="14" class="service"/>
-  <text x="972" y="440" text-anchor="middle" class="label">Linux integration</text><text x="972" y="472" text-anchor="middle" class="muted">Tray · Notifications</text>
-  <path d="M913 302 V350 H195 V397" class="line" marker-end="url(#arrow)"/>
-  <path d="M913 350 H454 V397" class="line" marker-end="url(#arrow)"/>
-  <path d="M913 350 H713 V397" class="line" marker-end="url(#arrow)"/>
-  <path d="M283 302 V350 H972 V397" class="line" marker-end="url(#arrow)"/>
-  <text x="72" y="574" class="heading">External service</text>
-  <rect x="718" y="590" width="390" height="78" rx="14" class="external"/>
-  <text x="913" y="621" text-anchor="middle" class="label">LINE services</text>
-  <text x="913" y="648" text-anchor="middle" class="muted">Authentication · Sync · Messaging</text>
-  <path d="M913 302 V590" class="line" marker-start="url(#arrowBoth)" marker-end="url(#arrow)"/>
-  <text x="930" y="548" class="tag">LINEJS adapter</text>
+<title id="title">Liney application architecture</title>
+<desc id="desc">The React and Electron desktop UI communicates with the Bun and TypeScript engine using versioned JSONL IPC. The engine uses SQLite, the system credential wallet, media workers, Linux desktop integration, and LINE services through LINEJS.</desc>
+<defs>
+<style>
+text{font-family:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;fill:#e8eef0}
+.title{font-size:30px;font-weight:750}.section{font-size:19px;font-weight:700}.name{font-size:18px;font-weight:650}.sub{font-size:14px;fill:#b7c7ca}.edge{font-size:14px;fill:#c9d8d8}
+.device{fill:#142523;stroke:#427d73;stroke-width:2}.app{fill:#203d39;stroke:#70c3ad;stroke-width:2}.local{fill:#202e42;stroke:#82a6d7;stroke-width:2}.remote{fill:#3a3023;stroke:#d7a45c;stroke-width:2}
+.link{fill:none;stroke:#a9d8ca;stroke-width:3;stroke-linecap:round;stroke-linejoin:round}.arrow{fill:#a9d8ca}
+</style>
+<marker id="arr" markerWidth="9" markerHeight="9" refX="7" refY="4.5" orient="auto"><path d="M0 0L9 4.5L0 9Z" class="arrow"/></marker>
+<marker id="arrStart" markerWidth="9" markerHeight="9" refX="2" refY="4.5" orient="auto"><path d="M9 0L0 4.5L9 9Z" class="arrow"/></marker>
+</defs>
+<rect width="1200" height="760" rx="24" fill="#101719"/>
+<text x="48" y="55" class="title">Liney application architecture</text>
+<rect x="40" y="88" width="1120" height="624" rx="22" class="device"/>
+<text x="70" y="128" class="section">User's Linux device</text>
+
+<rect x="90" y="166" width="390" height="126" rx="16" class="app"/>
+<text x="285" y="211" text-anchor="middle" class="section">Desktop UI</text>
+<text x="285" y="244" text-anchor="middle" class="sub">React + Electron (Chromium)</text>
+
+<rect x="720" y="166" width="390" height="126" rx="16" class="app"/>
+<text x="915" y="211" text-anchor="middle" class="section">Liney Engine</text>
+<text x="915" y="244" text-anchor="middle" class="sub">Bun + TypeScript</text>
+
+<path d="M480 218H720" class="link" marker-start="url(#arrStart)" marker-end="url(#arr)"/>
+<rect x="515" y="178" width="170" height="28" rx="8" fill="#142523"/>
+<text x="600" y="197" text-anchor="middle" class="edge">Versioned JSONL IPC</text>
+<text x="600" y="248" text-anchor="middle" class="sub">Requests · Responses · Events</text>
+
+<text x="70" y="354" class="section">Local services used by the application</text>
+<path d="M915 292V382" class="link"/>
+<path d="M190 382H1010" class="link"/>
+<path d="M190 382V424M463 382V424M736 382V424M1009 382V424" class="link" marker-end="url(#arr)"/>
+
+<rect x="78" y="424" width="224" height="112" rx="14" class="local"/>
+<text x="190" y="465" text-anchor="middle" class="name">SQLite</text>
+<text x="190" y="495" text-anchor="middle" class="sub">Message history</text>
+<text x="190" y="515" text-anchor="middle" class="sub">Sync state</text>
+
+<rect x="351" y="424" width="224" height="112" rx="14" class="local"/>
+<text x="463" y="465" text-anchor="middle" class="name">Credential wallet</text>
+<text x="463" y="495" text-anchor="middle" class="sub">Secret Service</text>
+<text x="463" y="515" text-anchor="middle" class="sub">KWallet</text>
+
+<rect x="624" y="424" width="224" height="112" rx="14" class="local"/>
+<text x="736" y="465" text-anchor="middle" class="name">Media workers</text>
+<text x="736" y="495" text-anchor="middle" class="sub">Audio · Camera</text>
+<text x="736" y="515" text-anchor="middle" class="sub">Screen capture</text>
+
+<rect x="897" y="424" width="224" height="112" rx="14" class="local"/>
+<text x="1009" y="465" text-anchor="middle" class="name">Linux integration</text>
+<text x="1009" y="495" text-anchor="middle" class="sub">System tray</text>
+<text x="1009" y="515" text-anchor="middle" class="sub">Desktop notifications</text>
+<path d="M285 292V330H1009V424" class="link" marker-end="url(#arr)"/>
+<text x="635" y="320" text-anchor="middle" class="edge">Desktop integration</text>
+
+<rect x="720" y="594" width="390" height="82" rx="14" class="remote"/>
+<text x="915" y="627" text-anchor="middle" class="name">LINE services</text>
+<text x="915" y="653" text-anchor="middle" class="sub">Authentication · Sync · Messaging</text>
+<path d="M915 292V594" class="link" marker-start="url(#arrStart)" marker-end="url(#arr)"/>
+<rect x="928" y="548" width="140" height="28" rx="8" fill="#142523"/>
+<text x="998" y="567" text-anchor="middle" class="edge">LINEJS adapter</text>
 </svg>
