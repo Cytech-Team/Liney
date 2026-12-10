@@ -56,9 +56,16 @@ export async function leaveGroup(client: Client, roomId: string) {
   }
   // LINEJS's high-level Chat.leave() omits reqSeq, which LINE rejects. The
   // official LINEJS CLI builds the same request with a fresh sequence number.
-  await base.talk.deleteSelfFromChat({
-    request: { chatMid, reqSeq: await base.getReqseq() },
-  });
+  try {
+    await base.talk.deleteSelfFromChat({
+      request: { chatMid, reqSeq: await base.getReqseq() },
+    });
+  } catch (error) {
+    // LINE answers EMPTY_GROUP when the group no longer has members (everyone else left, or we were removed):
+    // there is nothing left to leave, so let the caller forget the stale local room (seen live).
+    if (/EMPTY_GROUP/.test(String((error as Error)?.message ?? error))) return { left: true, alreadyGone: true };
+    throw error;
+  }
   return { left: true };
 }
 function squareMemberRevision(value: unknown): number | bigint {
