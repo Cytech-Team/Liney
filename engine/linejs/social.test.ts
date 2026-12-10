@@ -86,6 +86,13 @@ describe("LINE group and friend commands", () => {
     expect(calls[3].args).toEqual([mid]);
     await expect(inviteGroupFriends(client, chatId, [])).rejects.toThrow();
   });
+  test("leaving a group LINE reports as empty counts as already left", async () => {
+    const { client } = fakeClient();
+    (client as any).base.talk.deleteSelfFromChat = async () => { throw new Error('deleteSelfFromChat(/S4) -> {"code":"EMPTY_GROUP","reason":"empty group"}'); };
+    expect(await leaveGroup(client, chatId)).toEqual({ left: true, alreadyGone: true });
+    (client as any).base.talk.deleteSelfFromChat = async () => { throw new Error("boom"); };
+    await expect(leaveGroup(client, chatId)).rejects.toThrow("boom");
+  });
   test("leaving a group uses reqSeq and accepts legacy rooms", async () => {
     const { client, calls } = fakeClient();
     await leaveGroup(client, chatId);
