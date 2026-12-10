@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { requireTalkGroupMid, requireTalkChatMid, requireFriendMid, renameGroup, inviteGroupFriends, leaveGroup, leaveSquareChat, renameFriend, setFriendFavorite, setFriendMuted, setFriendHidden, removeFriend, setTalkChatHidden, setTalkChatMuted, blockFriend, unblockFriend, kickGroupMembers, issueGroupInviteLink, joinGroupByTicket, createChatAnnouncement, removeChatAnnouncement } from "./social";
+import { requireTalkGroupMid, requireTalkChatMid, requireFriendMid, renameGroup, inviteGroupFriends, leaveGroup, leaveSquareChat, renameFriend, setFriendFavorite, setFriendMuted, setFriendHidden, removeFriend, setTalkChatHidden, setTalkChatMuted, blockFriend, unblockFriend, kickGroupMembers, issueGroupInviteLink, joinGroupByTicket, createChatAnnouncement, removeChatAnnouncement, listGroupMembers, listFriendRequests, followAccount, setChatBgm, issueLiffToken } from "./social";
 
 const chatId = `c${"a".repeat(32)}`;
 const mid = `u${"b".repeat(32)}`;
@@ -24,6 +24,11 @@ function fakeClient() {
         acceptChatInvitationByTicket: async (value: unknown) => { calls.push({ method: "acceptChatInvitationByTicket", args: value }); },
         createChatRoomAnnouncement: async (value: unknown) => { calls.push({ method: "createChatRoomAnnouncement", args: value }); },
         removeChatRoomAnnouncement: async (value: unknown) => { calls.push({ method: "removeChatRoomAnnouncement", args: value }); },
+        getChat: async (value: unknown) => { calls.push({ method: "getChat", args: value }); return { extra: { groupExtra: { creator: mid, memberMids: { [mid]: 1 }, inviteeMids: {}, preventedJoinByTicket: true } } }; },
+        getFriendRequests: async (value: unknown) => { calls.push({ method: "getFriendRequests", args: value }); return [{ mid, displayName: "A", timestamp: 5 }]; },
+        follow: async (value: unknown) => { calls.push({ method: "follow", args: value }); },
+        unfollow: async (value: unknown) => { calls.push({ method: "unfollow", args: value }); },
+        updateChatRoomBGM: async (value: unknown) => { calls.push({ method: "updateChatRoomBGM", args: value }); return { ok: true }; },
         updateContactSetting: async (value: unknown) => {
           calls.push({ method: "updateContactSetting", args: value });
         },
@@ -173,5 +178,18 @@ describe("LINE group and friend commands", () => {
     await removeChatAnnouncement(client, chatId, "77");
     expect((last().args as any).announcementSeq).toBe("77");
     await expect(removeChatAnnouncement(client, chatId, "x")).rejects.toThrow();
+  });
+  test("members, friend requests, follow, BGM and LIFF wrappers", async () => {
+    const { client, calls } = fakeClient();
+    expect(await listGroupMembers(client, chatId)).toEqual({ creator: mid, members: [mid], invitees: [], inviteLinkEnabled: false });
+    expect((await listFriendRequests(client, "OUTGOING"))[0]).toMatchObject({ mid, name: "A", direction: "OUTGOING" });
+    await followAccount(client, mid, true);
+    await followAccount(client, mid, false);
+    expect(calls.filter((c) => c.method === "follow" || c.method === "unfollow")).toHaveLength(2);
+    await setChatBgm(client, chatId, null);
+    expect(calls[calls.length - 1].args).toEqual({ reqSeq: 42, chatRoomMid: chatId, chatRoomBGMInfo: "" });
+    (client as any).liff = { getToken: async () => "tok" };
+    expect(await issueLiffToken(client, "1234567890-AbCdEfGh")).toEqual({ issued: true });
+    await expect(issueLiffToken(client, "nope")).rejects.toThrow();
   });
 });

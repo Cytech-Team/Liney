@@ -279,3 +279,76 @@ export async function removeChatAnnouncement(client: Client, chatId: string, seq
   });
   return { removed: true };
 }
+
+// ---- Members, friend requests, Official Account follow, BGM, and the REST-backed LINE services ----
+export async function listGroupMembers(client: Client, chatId: string) {
+  const chatMid = requireTalkGroupMid(chatId);
+  const chat = await talkOf(client).getChat({ chatMid, withInvitees: true, withMembers: true });
+  const extra = chat?.extra?.groupExtra ?? {};
+  const mids = (record: unknown) => Object.keys((record && typeof record === "object" ? record : {}) as Record<string, unknown>);
+  return {
+    creator: String(extra.creator ?? ""),
+    members: mids(extra.memberMids),
+    invitees: mids(extra.inviteeMids),
+    inviteLinkEnabled: !extra.preventedJoinByTicket,
+  };
+}
+
+export async function listFriendRequests(client: Client, direction: unknown) {
+  const dir = direction === "OUTGOING" ? "OUTGOING" : "INCOMING";
+  const list = await talkOf(client).getFriendRequests({ direction: dir, lastSeenSeqId: 0 });
+  return (Array.isArray(list) ? list : []).map((item: any) => ({
+    mid: String(item?.mid ?? ""),
+    name: String(item?.displayName ?? ""),
+    picturePath: String(item?.picturePath ?? ""),
+    timestamp: Number(item?.timestamp ?? 0),
+    direction: dir,
+  }));
+}
+
+export async function followAccount(client: Client, mid: unknown, follow: unknown) {
+  if (typeof follow !== "boolean") throw new TypeError("follow must be boolean");
+  if (typeof mid !== "string" || !/^[ub][a-f0-9]{32}$/i.test(mid)) throw new TypeError("A LINE account MID is required");
+  const talk = talkOf(client);
+  if (follow) await talk.follow({ followRequest: { followMid: { mid, eMid: "" } } });
+  else await talk.unfollow({ unfollowRequest: { followMid: { mid, eMid: "" } } });
+  return { following: follow };
+}
+
+export async function getChatBgm(client: Client, chatId: string) {
+  const chatMid = requireTalkChatMid(chatId);
+  const res = await talkOf(client).getChatRoomBGMs({ chatRoomMids: [chatMid], syncReason: "UNSPECIFIED" });
+  return { bgm: res?.[chatMid] ?? null };
+}
+export async function setChatBgm(client: Client, chatId: string, info: unknown) {
+  if (info !== null && (typeof info !== "string" || info.length > 2000)) throw new TypeError("Invalid BGM info");
+  const bgm = await talkOf(client).updateChatRoomBGM({
+    reqSeq: await nextReqSeq(client),
+    chatRoomMid: requireTalkChatMid(chatId),
+    chatRoomBGMInfo: info ?? "",
+  });
+  return { bgm: bgm ?? null };
+}
+
+/** Voom (timeline) feed. Read-only; the channel token is minted inside LINEJS. */
+export async function readVoomFeed(client: Client, postLimit: unknown) {
+  const limit = Math.max(1, Math.min(Number(postLimit ?? 10) || 10, 50));
+  return (client as any).voom.feed({ postLimit: limit });
+}
+/** Birthday board for a home id: resolves the board id, then lists its cards. */
+export async function readBirthdayBoard(client: Client, homeId: unknown) {
+  const id = typeof homeId === "string" ? homeId.trim() : "";
+  if (!id || id.length > 64) throw new TypeError("A home id is required");
+  const board = (client as any).birthdayBoard;
+  const boardInfo = await board.getBoardId(id);
+  const boardId = String((boardInfo as any)?.data?.boardId ?? (boardInfo as any)?.boardId ?? "");
+  const cards = boardId ? await board.listCards({ boardId }) : null;
+  return { boardId, board: boardInfo, cards };
+}
+/** Issues a LIFF access token for a LIFF app (optionally scoped to a chat). */
+export async function issueLiffToken(client: Client, liffId: unknown, chatMid?: unknown) {
+  const id = typeof liffId === "string" ? liffId.trim() : "";
+  if (!/^[0-9]{6,12}-[A-Za-z0-9]{6,16}$/.test(id)) throw new TypeError("A valid LIFF id is required");
+  const token = await (client as any).liff.getToken({ liffId: id, chatMid: typeof chatMid === "string" ? chatMid : undefined });
+  return { issued: Boolean(token) };
+}
