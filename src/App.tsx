@@ -13,6 +13,7 @@ import {
   Archive,
   Bell,
   BellOff,
+  Clock,
   EyeOff,
   UserMinus,
   Bot,
@@ -235,6 +236,7 @@ type CallHardwareStatus = {
 };
 type ProfileResult = { displayName?: string; mid?: string; pictureStatus?: string; statusMessage?: string };
 type ClientIdentityResult = { displayName?: string; modelName?: string; systemName?: string; platform?: string; channel?: string; device?: string };
+const RECENT_STICKER_PACK_ID = "__recent__";
 type RecentSticker = { packageId: string; stickerId: string; version: string; option?: string; owned: boolean };
 type RecentEmoji = { productId: string; sticonId: string; version: string; resourceType: string; owned: boolean };
 
@@ -5429,6 +5431,9 @@ function Conversation({
   const [pickerTab, setPickerTab] = useState<"sticker" | "emoji">("sticker");
   const [recentStickers, setRecentStickers] = useState<RecentSticker[]>([]);
   const [recentEmoji, setRecentEmoji] = useState<RecentEmoji[]>([]);
+  const [usedStickers, setUsedStickers] = useState<RecentSticker[]>([]);
+  const [sentFlashKey, setSentFlashKey] = useState("");
+  const stickerPickerRef = useRef<HTMLDivElement>(null);
   const [ownedEmoji, setOwnedEmoji] = useState<RecentEmoji[]>([]);
   const [stickerPickerLoading, setStickerPickerLoading] = useState(false);
   const [selectedStickerPackId, setSelectedStickerPackId] = useState<string | null>(null);
@@ -5752,9 +5757,11 @@ function Conversation({
       lineyEngine.request<RecentSticker[]>("sticker.catalog", {}, 45_000),
       lineyEngine.request<RecentEmoji[]>("emoji.catalog", {}, 45_000),
       lineyEngine.request<RecentEmoji[]>("emoji.recent", { limit: 72 }),
+      lineyEngine.request<RecentSticker[]>("sticker.recently_used", { limit: 36 }, 10_000),
     ])
-      .then(([stickers, catalog, emoji]) => {
+      .then(([stickers, catalog, emoji, used]) => {
         if (!cancelled) {
+          setUsedStickers(used.status === "fulfilled" && Array.isArray(used.value) ? used.value : []);
           // A failure to load one collection must not hide the others.
           setRecentStickers(stickers.status === "fulfilled" && Array.isArray(stickers.value) ? stickers.value : []);
           setOwnedEmoji(catalog.status === "fulfilled" && Array.isArray(catalog.value) ? catalog.value : []);
@@ -5774,8 +5781,37 @@ function Conversation({
       group.push(sticker);
       grouped.set(sticker.packageId, group);
     }
-    return [...grouped.entries()];
-  }, [recentStickers]);
+    const packs = [...grouped.entries()];
+    // "Recent" is a synthetic first pack; it is selected by default and the
+    // picker falls back to the first real pack while it is empty.
+    return usedStickers.length ? [[RECENT_STICKER_PACK_ID, usedStickers] as [string, RecentSticker[]], ...packs] : packs;
+  }, [recentStickers, usedStickers]);
+
+  // Keep the picker open between sends; close it on Escape or an outside click.
+  useEffect(() => {
+    if (!stickerPickerOpen) return;
+    const onKey = (event: KeyboardEvent) => { if (event.key === "Escape") setStickerPickerOpen(false); };
+    const onPointer = (event: PointerEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (stickerPickerRef.current?.contains(target as Node) || target?.closest("[data-sticker-toggle]")) return;
+      setStickerPickerOpen(false);
+    };
+    document.addEventListener("keydown", onKey);
+    document.addEventListener("pointerdown", onPointer);
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      document.removeEventListener("pointerdown", onPointer);
+    };
+  }, [stickerPickerOpen]);
+
+  function sendFromPicker(key: string, send: () => void | Promise<void>, remember?: RecentSticker) {
+    setSentFlashKey(key);
+    window.setTimeout(() => setSentFlashKey((current) => current === key ? "" : current), 700);
+    if (remember) {
+      setUsedStickers((current) => [remember, ...current.filter((item) => !(item.packageId === remember.packageId && item.stickerId === remember.stickerId))].slice(0, 36));
+    }
+    void send();
+  }
 
   const emojiPacks = useMemo(() => {
     const grouped = new Map<string, RecentEmoji[]>();
@@ -6601,6 +6637,7 @@ function Conversation({
           />
           <button
             className={`plain-icon ${stickerPickerOpen ? "active" : ""}`}
+            data-sticker-toggle
             disabled={!canSend}
             type="button"
             title={t("สติกเกอร์และ LINE Emoji")}
@@ -6730,12 +6767,12 @@ function Conversation({
           </div>
         ) : null}
         {stickerPickerOpen ? (
-          <div className="sticker-picker" role="dialog" aria-label={t("เลือกสติกเกอร์หรือ LINE Emoji")}>
+          <div className="sticker-picker" ref={stickerPickerRef} role="dialog" aria-label={t("เลือกสติกเกอร์หรือ LINE Emoji")}>
             <div className="sticker-picker-title"><strong>{t("สติกเกอร์ของคุณ")}</strong><button type="button" title={t("ปิด")} onClick={() => setStickerPickerOpen(false)}><X size={15} /></button></div>
             <div className="sticker-picker-tabs"><button className={pickerTab === "sticker" ? "active" : ""} type="button" onClick={() => setPickerTab("sticker")}>{t("สติกเกอร์")}</button><button className={pickerTab === "emoji" ? "active" : ""} type="button" onClick={() => setPickerTab("emoji")}>LINE Emoji</button></div>
             {stickerPickerLoading ? <div className="sticker-picker-empty">{t("กำลังโหลดคลัง…")}</div> : null}
             {!stickerPickerLoading && pickerTab === "sticker" && stickerPacks.length === 0 ? <div className="sticker-picker-empty">{t("ไม่พบสติกเกอร์ที่บัญชีนี้เป็นเจ้าของ")}</div> : null}
-            {!stickerPickerLoading && pickerTab === "sticker" && selectedStickerPack ? <div className="sticker-chooser"><section className="sticker-pack-page"><div className="sticker-pack-label"><span>{t("แพ็ก #{{id}}", { id: selectedStickerPack[0] })}</span><small>{t("{{count}} ตัว · ของคุณ", { count: selectedStickerPack[1].length })}</small></div><div className="sticker-picker-grid">{selectedStickerPack[1].map((sticker) => { const src = `https://stickershop.line-scdn.net/stickershop/v1/sticker/${encodeURIComponent(sticker.stickerId)}/android/${sticker.option === "A" ? "sticker_animation.png" : "sticker.png"}`; return <button key={`${sticker.packageId}:${sticker.stickerId}`} type="button" title={t("ส่งสติกเกอร์ของคุณ")} onClick={() => { setStickerPickerOpen(false); void onSendSticker(sticker); }}><StickerImage src={src} className="sticker-picker-image" fallback={<span className="sticker-picker-unavailable">{t("ไม่พร้อม")}</span>} /></button>; })}</div></section><div className="sticker-pack-tabs" role="tablist" aria-label={t("แพ็กสติกเกอร์")}>{stickerPacks.map(([packageId, stickers]) => { const first = stickers[0]; const fallback = first ? <StickerImage src={`https://stickershop.line-scdn.net/stickershop/v1/sticker/${encodeURIComponent(first.stickerId)}/android/${first.option === "A" ? "sticker_animation.png" : "sticker.png"}`} className="sticker-pack-tab-image" fallback={<span className="sticker-picker-unavailable">{t("ไม่พร้อม")}</span>} /> : <span className="sticker-picker-unavailable">{t("ไม่พร้อม")}</span>; return <button key={packageId} className={packageId === selectedStickerPack[0] ? "active" : ""} role="tab" aria-selected={packageId === selectedStickerPack[0]} type="button" title={`แพ็ก #${packageId}`} onClick={() => setSelectedStickerPackId(packageId)}><StickerPackCover packageId={packageId} fallback={fallback} /></button>; })}</div></div> : null}
+            {!stickerPickerLoading && pickerTab === "sticker" && selectedStickerPack ? <div className="sticker-chooser"><section className="sticker-pack-page"><div className="sticker-pack-label"><span>{selectedStickerPack[0] === RECENT_STICKER_PACK_ID ? t("ล่าสุด") : t("แพ็ก #{{id}}", { id: selectedStickerPack[0] })}</span><small>{selectedStickerPack[0] === RECENT_STICKER_PACK_ID ? t("{{count}} ตัว", { count: selectedStickerPack[1].length }) : t("{{count}} ตัว · ของคุณ", { count: selectedStickerPack[1].length })}</small></div><div className="sticker-picker-grid">{selectedStickerPack[1].map((sticker) => { const src = `https://stickershop.line-scdn.net/stickershop/v1/sticker/${encodeURIComponent(sticker.stickerId)}/android/${sticker.option === "A" ? "sticker_animation.png" : "sticker.png"}`; const stickerKey = `${sticker.packageId}:${sticker.stickerId}`; return <button key={stickerKey} type="button" className={sentFlashKey === stickerKey ? "sent-flash" : ""} title={t("ส่งสติกเกอร์ของคุณ")} onClick={() => sendFromPicker(stickerKey, () => onSendSticker(sticker), sticker)}><StickerImage src={src} className="sticker-picker-image" fallback={<span className="sticker-picker-unavailable">{t("ไม่พร้อม")}</span>} /></button>; })}</div></section><div className="sticker-pack-tabs" role="tablist" aria-label={t("แพ็กสติกเกอร์")}>{stickerPacks.map(([packageId, stickers]) => { const first = stickers[0]; const fallback = first ? <StickerImage src={`https://stickershop.line-scdn.net/stickershop/v1/sticker/${encodeURIComponent(first.stickerId)}/android/${first.option === "A" ? "sticker_animation.png" : "sticker.png"}`} className="sticker-pack-tab-image" fallback={<span className="sticker-picker-unavailable">{t("ไม่พร้อม")}</span>} /> : <span className="sticker-picker-unavailable">{t("ไม่พร้อม")}</span>; if (packageId === RECENT_STICKER_PACK_ID) return <button key={packageId} className={packageId === selectedStickerPack[0] ? "active" : ""} role="tab" aria-selected={packageId === selectedStickerPack[0]} type="button" title={t("ล่าสุด")} onClick={() => setSelectedStickerPackId(packageId)}><Clock size={18} /></button>; return <button key={packageId} className={packageId === selectedStickerPack[0] ? "active" : ""} role="tab" aria-selected={packageId === selectedStickerPack[0]} type="button" title={`แพ็ก #${packageId}`} onClick={() => setSelectedStickerPackId(packageId)}><StickerPackCover packageId={packageId} fallback={fallback} /></button>; })}</div></div> : null}
             {!stickerPickerLoading && pickerTab === "emoji" ? <div className="sticker-chooser">
               <section className="sticker-pack-page">
                 {activeEmojiPackId === BASIC_EMOJI_PACK_ID || !selectedEmojiPack ? <>
@@ -6743,7 +6780,7 @@ function Conversation({
                   <div className="sticker-picker-grid emoji-picker-grid basic-emoji-grid">{BASIC_EMOJI.map((emoji) => <button key={emoji} type="button" title={t("แทรก emoji")} onClick={() => onInsertText(emoji)}><span className="basic-emoji-glyph">{emoji}</span></button>)}</div>
                 </> : <>
                   <div className="sticker-pack-label"><span>LINE Emoji #{selectedEmojiPack[0]}</span><small>{selectedEmojiPack[1].some((item) => item.owned) ? t("ของคุณ") : t("พบในแชต")}</small></div>
-                  <div className="sticker-picker-grid emoji-picker-grid">{selectedEmojiPack[1].map((item) => { const src = lineEmojiUrl(item); return <button key={`${item.productId}:${item.sticonId}`} type="button" title={`ส่ง LINE Emoji · ${item.owned ? t("ของคุณ") : t("พบในแชต")}`} onClick={() => { setStickerPickerOpen(false); void onSendEmoji(item); }}><img src={src} alt="LINE Emoji" loading="lazy" referrerPolicy="no-referrer" /></button>; })}</div>
+                  <div className="sticker-picker-grid emoji-picker-grid">{selectedEmojiPack[1].map((item) => { const src = lineEmojiUrl(item); return <button key={`${item.productId}:${item.sticonId}`} type="button" className={sentFlashKey === `e:${item.productId}:${item.sticonId}` ? "sent-flash" : ""} title={`ส่ง LINE Emoji · ${item.owned ? t("ของคุณ") : t("พบในแชต")}`} onClick={() => sendFromPicker(`e:${item.productId}:${item.sticonId}`, () => onSendEmoji(item))}><img src={src} alt="LINE Emoji" loading="lazy" referrerPolicy="no-referrer" /></button>; })}</div>
                 </>}
               </section>
               {emojiPackTabs}

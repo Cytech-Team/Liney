@@ -7842,6 +7842,12 @@ async function handle(request: any) {
       return;
     }
 
+    if (method === "sticker.recently_used") {
+      const limit = Math.max(1, Math.min(Number(request?.params?.limit ?? 36), 60));
+      emit({ id, ok: true, result: database.listRecentStickers(ACCOUNT_ID, limit) });
+      return;
+    }
+
     if (method === "sticker.recent") {
       // Preserve compatibility with older Liney clients.
       const limit = Math.max(1, Math.min(Number(request?.params?.limit ?? 240), 1_000));

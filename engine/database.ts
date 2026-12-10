@@ -1387,9 +1387,10 @@ export class LineyDatabase {
       WHERE account_id = ? AND content_type = 7
       ORDER BY created_time DESC, id DESC
       LIMIT ?
-    `).all(accountId, Math.max(1, Math.min(limit * 4, 200))) as Array<{ raw_json?: unknown; is_mine?: unknown }>;
+    `).all(accountId, Math.max(1, Math.min(limit * 8, 800))) as Array<{ raw_json?: unknown; is_mine?: unknown }>;
     const seen = new Set<string>();
-    const result: Array<{ packageId: string; stickerId: string; version: string; option?: string; owned: boolean }> = [];
+    const sent: Array<{ packageId: string; stickerId: string; version: string; option?: string; owned: boolean }> = [];
+    const received: typeof sent = [];
     for (const row of rows) {
       const raw = fromMessageJson(row.raw_json) as { contentMetadata?: unknown } | undefined;
       const metadata = raw?.contentMetadata;
@@ -1403,16 +1404,17 @@ export class LineyDatabase {
       const key = `${packageId}:${stickerId}`;
       if (seen.has(key)) continue;
       seen.add(key);
-      result.push({
+      (row.is_mine ? sent : received).push({
         packageId,
         stickerId,
         version: String(values.STKVER ?? "1").trim() || "1",
         ...(String(values.STKOPT ?? "").trim() ? { option: String(values.STKOPT).trim() } : {}),
         owned: Boolean(row.is_mine),
       });
-      if (result.length >= limit) break;
+      if (sent.length >= limit) break;
     }
-    return result;
+    // Stickers the account sent come first (newest first); received ones only fill the rest.
+    return [...sent, ...received].slice(0, limit);
   }
 
   listRecentEmoji(accountId: string, limit = 72): Array<{ productId: string; sticonId: string; version: string; resourceType: string; owned: boolean }> {
