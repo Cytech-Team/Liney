@@ -6,8 +6,9 @@ invites lists, session restore, phone lookup (V3 answers "API method not capable
 cancel invitation, kick, group mute/hide, BGM get, announcements create/list/remove (LINE pins an *existing* message, and
 group messages are E2EE so the pinned text comes from the caller), group leave, Birthday board read (`code: 0 "success"`).
 Not working / unverified: Voom is blocked for desktop-login sessions: every Voom/Home REST call (feed, tab status, home profile; Android/iOS-style headers and all three channels tried, two different accounts) answers HTTP 500 and `issueChannelToken` for the newer home channel answers `WEBVIEW_NOT_ALLOWED`, so `voom.feed`/`voom.status` cannot work from this client type; `account.follow` is refused by LINE
-("Follow service has been terminated"); add-by-phone, join-by-link, friend remove, BGM set, LIFF with a real app and
-Birthday card actions were not exercised live and rest on mock-client tests. Response shapes for populated Voom /
+("Follow service has been terminated"); `chat.bgm.set` is refused for this client type
+(`INCOMPATIBLE_APP_VERSION` / "Client not capable"). Also verified live: friend remove, add by phone (re-adds the friend),
+invite-link join. LIFF with a real app and Birthday card actions were not exercised live and rest on mock-client tests. Response shapes for populated Voom /
 Birthday board data are still unknown.
 
 Compared against `@evex/linejs` 3.6.13 (`Namnarak/linejs` fork is identical). "Wired" means an engine RPC
