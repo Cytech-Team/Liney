@@ -12,16 +12,16 @@ exists behind `LineJsAdapter`; "UI" means the React app exposes it.
 | Chat hide | `talk.setChatHiddenStatus` | Wired (best effort) + local `hidden_items`, UI |
 | Group mute | `talk.updateChat(NOTIFICATION_SETTING)` | Wired (best effort) + local flag, UI |
 | Group members / kick / cancel invite | `talk.getChat`, `deleteOtherFromChat`, `cancelChatInvitation` | Wired, UI (group manage modal) |
-| Accept / reject a group invitation | `acceptChatInvitation`, `rejectChatInvitation` | Wired RPC `group.invitation`; no UI (Liney does not list pending invitations yet) |
+| Accept / reject a group invitation | `getAllChatMids`, `acceptChatInvitation`, `rejectChatInvitation` | Wired, UI (Settings → LINE services) |
 | Invite link / join by link | `reissueChatTicket`, `findChatByTicket`, `acceptChatInvitationByTicket` | Wired, UI (manage modal; Add friend tab "join by link") |
 | Chat announcements | `talk.*ChatRoomAnnouncement(s)` | Wired, UI (group manage modal) |
 | Blocked list | `getBlockedContactIds` | Wired, UI (friend manage modal) |
 | Friend requests | `talk.getFriendRequests` | Wired, UI (Add friend tab "friend requests", accept = add by MID) |
-| Follow / unfollow accounts | `talk.follow/unfollow` | Wired RPC `account.follow`; no UI |
-| Chat room BGM | `getChatRoomBGMs`, `updateChatRoomBGM` | Wired RPCs `chat.bgm.get/set`; no UI (the info string is opaque LINE MUSIC data) |
-| Voom feed | `client.voom.feed` | Wired RPC `voom.feed` (read-only); no UI |
-| Birthday board | `client.birthdayBoard.*` | Wired RPC `birthday.board` (read-only: board id + cards); no UI |
-| LIFF | `client.liff.getToken` | Wired RPC `liff.token` (reports only whether a token was issued); no UI |
+| Follow / unfollow accounts | `talk.follow/unfollow` | Wired, UI (friend manage modal and Settings → LINE services) |
+| Chat room BGM | `getChatRoomBGMs`, `updateChatRoomBGM` | Wired, UI shows/clears the current BGM (setting one needs LINE MUSIC ids, which are opaque) |
+| Voom feed | `client.voom.feed` | Wired, read-only UI (Settings → LINE services) |
+| Birthday board | `client.birthdayBoard.*` | Wired, read-only UI (Settings → LINE services); create/delete/like cards not exposed |
+| LIFF | `client.liff.getToken` | Wired, UI reports whether a token was issued; the token itself is never shown or logged |
 | Chat-level hide on LINE for OpenChat | none | Local only |
 
 Everything marked "best effort" falls back to local state if LINE rejects the call. None of the new

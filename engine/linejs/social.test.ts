@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { requireTalkGroupMid, requireTalkChatMid, requireFriendMid, renameGroup, inviteGroupFriends, leaveGroup, leaveSquareChat, renameFriend, setFriendFavorite, setFriendMuted, setFriendHidden, removeFriend, setTalkChatHidden, setTalkChatMuted, blockFriend, unblockFriend, kickGroupMembers, issueGroupInviteLink, joinGroupByTicket, createChatAnnouncement, removeChatAnnouncement, listGroupMembers, listFriendRequests, followAccount, setChatBgm, issueLiffToken } from "./social";
+import { requireTalkGroupMid, requireTalkChatMid, requireFriendMid, renameGroup, inviteGroupFriends, leaveGroup, leaveSquareChat, renameFriend, setFriendFavorite, setFriendMuted, setFriendHidden, removeFriend, setTalkChatHidden, setTalkChatMuted, blockFriend, unblockFriend, kickGroupMembers, issueGroupInviteLink, joinGroupByTicket, createChatAnnouncement, removeChatAnnouncement, listGroupMembers, listFriendRequests, followAccount, setChatBgm, issueLiffToken, listPendingGroupInvitations } from "./social";
 
 const chatId = `c${"a".repeat(32)}`;
 const mid = `u${"b".repeat(32)}`;
@@ -29,6 +29,8 @@ function fakeClient() {
         follow: async (value: unknown) => { calls.push({ method: "follow", args: value }); },
         unfollow: async (value: unknown) => { calls.push({ method: "unfollow", args: value }); },
         updateChatRoomBGM: async (value: unknown) => { calls.push({ method: "updateChatRoomBGM", args: value }); return { ok: true }; },
+        getAllChatMids: async (value: unknown) => { calls.push({ method: "getAllChatMids", args: value }); return { invitedChatMids: [chatId] }; },
+        getChats: async (value: unknown) => { calls.push({ method: "getChats", args: value }); return { chats: [{ chatMid: chatId, chatName: "Inv" }] }; },
         updateContactSetting: async (value: unknown) => {
           calls.push({ method: "updateContactSetting", args: value });
         },
@@ -191,5 +193,9 @@ describe("LINE group and friend commands", () => {
     (client as any).liff = { getToken: async () => "tok" };
     expect(await issueLiffToken(client, "1234567890-AbCdEfGh")).toEqual({ issued: true });
     await expect(issueLiffToken(client, "nope")).rejects.toThrow();
+  });
+  test("lists pending group invitations", async () => {
+    const { client } = fakeClient();
+    expect(await listPendingGroupInvitations(client)).toEqual([{ chatId, name: "Inv" }]);
   });
 });

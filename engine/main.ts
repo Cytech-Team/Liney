@@ -6613,7 +6613,7 @@ async function handle(request: any) {
     const features = ["talk", "openchat", "media", "asset-proxy", "e2ee", "session-restore", "history-sqlite", "outbox", "talk-read-range", "e2ee-media", "forward"];
     if (callStatus.enabled) features.push("call-audio-1to1");
     if (callStatus.incomingAnswer) features.push("call-audio-incoming");
-    features.push("album-read", "profile-update", "note-list", "note-create", "note-edit", "note-delete", "note-like", "note-comment", "note-image-upload", "group-rename", "group-invite", "group-leave", "friend-rename", "friend-favorite", "friend-mute", "friend-hide", "friend-remove", "friend-add-by-phone", "chat-hide", "chat-mute", "friend-block", "group-kick", "group-invite-link", "group-join-by-link", "group-announcements", "chat-hide-server", "group-members", "friend-requests", "account-follow", "chat-bgm", "voom-feed", "birthday-board", "liff-token", "profile-avatar-upload");
+    features.push("album-read", "profile-update", "note-list", "note-create", "note-edit", "note-delete", "note-like", "note-comment", "note-image-upload", "group-rename", "group-invite", "group-leave", "friend-rename", "friend-favorite", "friend-mute", "friend-hide", "friend-remove", "friend-add-by-phone", "chat-hide", "chat-mute", "friend-block", "group-kick", "group-invite-link", "group-join-by-link", "group-announcements", "chat-hide-server", "group-members", "friend-requests", "account-follow", "chat-bgm", "voom-feed", "birthday-board", "liff-token", "group-pending-invites", "profile-avatar-upload");
     emit({
       id,
       ok: true,
@@ -6682,6 +6682,7 @@ async function handle(request: any) {
         case "group.announcements": result = { items: await LineJsAdapter.listChatAnnouncements(client, params.chatId) }; break;
         case "group.announce": result = await LineJsAdapter.createChatAnnouncement(client, params.chatId, params.text); break;
         case "group.unannounce": result = await LineJsAdapter.removeChatAnnouncement(client, params.chatId, params.seq); break;
+        case "group.pending_invites": result = { items: await LineJsAdapter.listPendingGroupInvitations(client) }; break;
         case "group.members": result = await LineJsAdapter.listGroupMembers(client, params.chatId); break;
         case "friend.requests": result = { items: await LineJsAdapter.listFriendRequests(client, params.direction) }; break;
         case "account.follow": result = await LineJsAdapter.followAccount(client, params.mid, params.follow); break;

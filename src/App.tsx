@@ -90,6 +90,7 @@ import { notificationAvatarUrl, prepareNotificationArtwork } from "./lib/notific
 import { chooseCallOutput } from "./lib/call-output";
 import { isLikelyBotChat } from "./lib/chat-bot";
 import { shouldNotifyMessage } from "./lib/notification-policy";
+import { LineServicesSettings } from "./components/LineServicesSettings";
 import { defaultDialCode, normalizePhoneE164 } from "./lib/phone";
 import { buildMentionMetadata, mentionQueryAt, parseMessageMentions, type MentionCandidate, type MentionOption, type MessageMention } from "./lib/mentions";
 import { pendingNotificationJump } from "./lib/notification-jump";
@@ -7875,6 +7876,7 @@ function SettingsModal({ initialTab, themeMode, dark, settings, callAvailable, o
       { id: "รูปภาพ", name: "รูปภาพและสื่อ", icon: Image, description: "การดูรูป ดาวน์โหลดสื่อ และการจัดเก็บแคช" },
       { id: "โทร", name: "การโทร", icon: Phone, description: "สถานะการโทรและความสามารถที่รองรับ" },
       { id: "เพื่อน", name: "เพื่อน", icon: UserPlus, description: "ตรวจสอบรายชื่อเพื่อนและการซิงก์" },
+      { id: "บริการ LINE", name: "บริการ LINE", icon: Sparkles, description: "คำเชิญกลุ่ม ติดตามบัญชี Voom บอร์ดวันเกิด และ LIFF" },
       { id: "OpenChat", name: "OpenChat", icon: Sparkles, description: "จัดการการแสดงผลและข้อมูลห้อง OpenChat" },
     ] },
     { title: "ระบบ", pages: [
@@ -7938,6 +7940,7 @@ function SettingsModal({ initialTab, themeMode, dark, settings, callAvailable, o
           {tab === "รูปภาพ" && <MediaSettings settings={settings} onSetting={onSetting} />}
           {tab === "โทร" && <CallSettings available={callAvailable} />}
           {tab === "เพื่อน" && <div className="settings-scroll"><FriendSyncDiagnostics /></div>}
+          {tab === "บริการ LINE" && <LineServicesSettings />}
           {tab === "ขั้นสูง" && <AdvancedSettings onClearHistory={onClearHistory} onFullSync={onFullSync} />}
           {tab === "นักพัฒนา" && <DeveloperSettings settings={settings} onSetting={onSetting} />}
           {tab === "เกี่ยวกับ" && <AboutSettings />}

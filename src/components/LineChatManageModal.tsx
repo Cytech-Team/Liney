@@ -72,6 +72,13 @@ export function LineChatManageModal({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [room.id, isGroup]);
 
+  const [bgm, setBgm] = useState<unknown>(null);
+  useEffect(() => {
+    void lineyEngine.request<{ bgm?: unknown }>("chat.bgm.get", { chatId: room.id }, 20_000)
+      .then(result => setBgm(result?.bgm ?? null))
+      .catch(() => setBgm(null));
+  }, [room.id]);
+
   async function copyInviteLink() {
     if (busy) return;
     setBusy(true);
@@ -191,6 +198,9 @@ export function LineChatManageModal({
               <div><h3>{t("ลิงก์เชิญและประกาศ")}</h3><p>{t("สร้างลิงก์ให้คนเข้ากลุ่ม และปักประกาศไว้ด้านบนของแชต")}</p></div>
               <Megaphone size={18}/>
             </div>
+            {bgm ? <div className="liney-manage-action-grid">
+              <button type="button" disabled={busy} onClick={() => void request("chat.bgm.set", { chatId: room.id, info: null }).then(() => setBgm(null))}><X size={18}/><span>{t("ล้างเพลงประกอบห้อง (BGM)")}</span><ChevronRight size={17}/></button>
+            </div> : null}
             <div className="liney-manage-action-grid">
               <button type="button" disabled={busy} onClick={() => void copyInviteLink()}><Link2 size={19}/><span>{t("สร้างและคัดลอกลิงก์เชิญ")}</span><ChevronRight size={17}/></button>
             </div>
@@ -227,6 +237,10 @@ export function LineChatManageModal({
             <button type="button" disabled={busy} onClick={() => void request("friend.mute", { mid: room.id, muted: false })}><Bell size={19}/><span>{t("เปิดเสียงแจ้งเตือน")}</span><ChevronRight size={17}/></button>
             <button type="button" disabled={busy} onClick={() => { if (window.confirm(t("บล็อก “{{name}}” ใช่หรือไม่?", { name: room.name }))) void request("friend.block", { mid: room.id }); }}><Ban size={19}/><span>{t("บล็อก")}</span><ChevronRight size={17}/></button>
             <button type="button" disabled={busy} onClick={() => void request("friend.unblock", { mid: room.id }).then(loadBlocked)}><Check size={18}/><span>{t("เลิกบล็อก")}</span><ChevronRight size={17}/></button>
+          </div>
+          <div className="liney-manage-action-grid">
+            <button type="button" disabled={busy} onClick={() => void request("account.follow", { mid: room.id, follow: true })}><UserRoundPlus size={19}/><span>{t("ติดตามบัญชีนี้")}</span><ChevronRight size={17}/></button>
+            <button type="button" disabled={busy} onClick={() => void request("account.follow", { mid: room.id, follow: false })}><X size={18}/><span>{t("เลิกติดตามบัญชีนี้")}</span><ChevronRight size={17}/></button>
           </div>
           {blocked.length > 0 ? <>
             <p className="liney-manage-caption">{t("รายชื่อที่บล็อกไว้ ({{count}})", { count: blocked.length })}</p>

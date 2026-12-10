@@ -352,3 +352,16 @@ export async function issueLiffToken(client: Client, liffId: unknown, chatMid?: 
   const token = await (client as any).liff.getToken({ liffId: id, chatMid: typeof chatMid === "string" ? chatMid : undefined });
   return { issued: Boolean(token) };
 }
+
+/** Group invitations waiting for this account to accept or reject. */
+export async function listPendingGroupInvitations(client: Client) {
+  const talk = talkOf(client);
+  const res = await talk.getAllChatMids({ request: { withMemberChats: false, withInvitedChats: true }, syncReason: "UNSPECIFIED" });
+  const mids: string[] = (Array.isArray(res?.invitedChatMids) ? res.invitedChatMids : []).filter((mid: unknown) => typeof mid === "string").slice(0, 100);
+  if (!mids.length) return [];
+  const chats = await talk.getChats({ chatMids: mids, withMembers: false, withInvitees: false });
+  return (Array.isArray(chats?.chats) ? chats.chats : []).map((chat: any) => ({
+    chatId: String(chat?.chatMid ?? ""),
+    name: String(chat?.chatName ?? ""),
+  })).filter((item: { chatId: string }) => item.chatId);
+}
