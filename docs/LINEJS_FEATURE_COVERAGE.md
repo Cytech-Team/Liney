@@ -37,3 +37,11 @@ exists behind `LineJsAdapter`; "UI" means the React app exposes it.
 
 Everything marked "best effort" falls back to local state if LINE rejects the call. None of the new
 server calls have been exercised against a live account.
+
+## Video calls (status as of 1.3.15)
+
+Audio 1:1 calls are wired end to end. Video is deliberately not exposed in the UI yet:
+
+- Engine: `call.start` (kind `VIDEO`), `call.setVideo`, `call.setScreenShare` and `call.screenTargets` exist, with a camera capture helper and an H.264 receive path. None of it has been validated against a real second device in this project's live tests.
+- UI: the three video entry points (chat header, profile modal, "accept as video") are disabled with "video calls are not supported in this version". The in-call video UI (remote frame, camera toggle, screen-share picker) is not rendered; the state for it is tracked in `src/App.tsx` but never displayed.
+- Why: nothing in the UI should advertise a feature that was not verified end to end with two real accounts. Re-enabling needs the in-call controls built and a live video test; see issue #50.
