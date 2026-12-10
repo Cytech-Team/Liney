@@ -78,6 +78,15 @@
 .x-note { border: 1px solid var(--border); border-left: 4px solid var(--green-deep); border-radius: .8rem; background: var(--paper); padding: 1rem 1.2rem; color: var(--muted); font-size: .95rem; }
 .x-note b { color: var(--ink); }
 
+/* Spacing and shape scale: 8px controls, 12px cards, soft elevation, 44px+ touch targets. */
+.x-btn { min-height: 48px; justify-content: center; border-radius: .5rem; }
+.x-card, .x-matrix { border-radius: .75rem; box-shadow: 0 2px 8px rgba(23,37,31,.08); }
+.x-note { border-radius: .5rem; }
+.x-title, .x-hero h1, .x-card h3 { font-weight: 700; }
+.x-title, .x-hero h1 { line-height: 1.25; }
+.site-nav a, .theme-trigger, .lang-picker select { min-height: 44px; }
+:root[data-theme="dark"] .x-card, :root[data-theme="dark"] .x-matrix { box-shadow: 0 2px 8px rgba(0,0,0,.32); }
+
 @media (max-width: 900px) {
   .x-hero-grid, .x-grid, .x-grid.two { grid-template-columns: 1fr; }
   .x-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }

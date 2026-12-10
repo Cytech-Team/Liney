@@ -11,7 +11,7 @@
   --green-soft: #def9e8;
   --border: #dce6dc;
   --shadow: 0 22px 65px rgba(23,37,31,.085);
-  font-family: "Noto Sans Thai", Inter, "Segoe UI", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+  font-family: "Noto Sans Thai", Inter, "Segoe UI", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Noto Sans TC", "Noto Sans JP", "Noto Sans KR", sans-serif;
   font-synthesis: none;
   font-optical-sizing: auto;
   -webkit-font-smoothing: antialiased;
