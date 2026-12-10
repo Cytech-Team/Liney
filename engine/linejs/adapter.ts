@@ -99,7 +99,7 @@ export const LineJsAdapter = {
   findContactBySearchIdOrTicketV3,
   addFriendByUserId,
   findContactByPhoneV3,
-  addFriendByPhone,
+  addFriendByPhoneResolved,
   addFriendByMid,
   createTalkChat,
   createSquare,
@@ -310,8 +310,14 @@ export function findContactByPhoneV3(client: LineClient, phone: string) {
   return (client as any).base.relation.findContactByPhoneV3({ phone });
 }
 
-export function addFriendByPhone(client: LineClient, phone: string) {
-  return (client as any).base.relation.addFriendByPhone({ phone });
+/** Adds a contact that was already resolved from a phone number, with the official client's tracking metadata. */
+export function addFriendByPhoneResolved(client: LineClient, mid: string, phone: string) {
+  return (client as any).base.relation.addFriendByMid({
+    mid,
+    reference: '{"screen":"friendAdd:phoneSearch","spec":"native"}',
+    trackingMetaType: 2,
+    trackingMetaHint: phone,
+  });
 }
 
 export function addFriendByUserId(client: LineClient, userId: string) {

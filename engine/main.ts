@@ -6690,7 +6690,7 @@ async function handle(request: any) {
           const contact: any = await LineJsAdapter.findContactByPhoneV3(client, phone);
           const mid = String(contact?.mid ?? "").trim();
           if (!/^u[a-f0-9]{32}$/i.test(mid)) throw new Error("PHONE_NOT_FOUND");
-          await LineJsAdapter.addFriendByMid(client, mid);
+          await LineJsAdapter.addFriendByPhoneResolved(client, mid, phone);
           database.setHiddenItem(ACCOUNT_ID, "friend", mid, false);
           const friends = await loadFriendsList(true);
           const friend = friends.find((item: any) => String(item?.id ?? "") === mid) ?? {
