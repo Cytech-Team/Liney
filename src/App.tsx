@@ -4224,6 +4224,7 @@ function MainApp() {
             onAddFriend={addFriendByLineId}
             onFindByPhone={findFriendByPhone}
             onAddByPhone={addFriendByPhone}
+            onAddByMid={addFriendByMid}
             onCreateGroup={createGroupChat}
             onCreateOpenChat={createOpenChatRoom}
             onClose={() => setNewChatOpen(false)}
@@ -7485,6 +7486,7 @@ function NewChatModal({
   onAddFriend,
   onFindByPhone,
   onAddByPhone,
+  onAddByMid,
   onCreateGroup,
   onCreateOpenChat,
   onClose,
@@ -7494,6 +7496,7 @@ function NewChatModal({
   onAddFriend: (userId: string) => Promise<Chat>;
   onFindByPhone: (phone: string) => Promise<Chat>;
   onAddByPhone: (phone: string) => Promise<Chat>;
+  onAddByMid: (mid: string) => Promise<Chat>;
   onCreateGroup: (name: string, memberMids: string[]) => Promise<Chat>;
   onCreateOpenChat: (name: string, description: string, searchable: boolean) => Promise<Chat>;
   onClose: () => void;
@@ -7502,7 +7505,9 @@ function NewChatModal({
   const [tab, setTab] = useState<NewChatTab>("chat");
   const [search, setSearch] = useState("");
   const [lineId, setLineId] = useState("");
-  const [addMode, setAddMode] = useState<"id" | "phone">("id");
+  const [addMode, setAddMode] = useState<"id" | "phone" | "requests" | "link">("id");
+  const [requests, setRequests] = useState<Array<{ mid: string; name: string; direction: string }> | null>(null);
+  const [joinLink, setJoinLink] = useState("");
   const [phoneInput, setPhoneInput] = useState("");
   const [phoneFound, setPhoneFound] = useState<{ phone: string; friend: Chat } | null>(null);
   const normalizedPhone = useMemo(() => normalizePhoneE164(phoneInput, defaultDialCode(language)), [phoneInput, language]);
@@ -7537,6 +7542,50 @@ function NewChatModal({
       const friend = await onAddFriend(value);
       setLineId("");
       onStartChat(friend);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : String(reason));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const loadRequests = async () => {
+    setError("");
+    try {
+      const incoming = await lineyEngine.request<{ items?: Array<{ mid: string; name: string; direction: string }> }>("friend.requests", { direction: "INCOMING" }, 20_000);
+      setRequests(incoming?.items ?? []);
+    } catch (reason) {
+      setRequests([]);
+      setError(reason instanceof Error ? reason.message : String(reason));
+    }
+  };
+
+  const acceptRequest = async (mid: string) => {
+    if (busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      const friend = await onAddByMid(mid);
+      setRequests((current) => (current ?? []).filter((item) => item.mid !== mid));
+      onStartChat(friend);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : String(reason));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const joinByLink = async () => {
+    const link = joinLink.trim();
+    if (!link || busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      const joined = await lineyEngine.request<{ chatId: string; name: string }>("group.join_by_link", { link }, 45_000);
+      setJoinLink("");
+      setError("");
+      window.alert(t("เข้าร่วมกลุ่ม “{{name}}” แล้ว", { name: joined?.name || joined?.chatId }));
+      onClose();
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : String(reason));
     } finally {
@@ -7646,6 +7695,8 @@ function NewChatModal({
             <div className="new-chat-tabs new-chat-subtabs" role="tablist">
               <button type="button" className={addMode === "id" ? "active" : ""} onClick={() => { setAddMode("id"); setError(""); }}>LINE ID</button>
               <button type="button" className={addMode === "phone" ? "active" : ""} onClick={() => { setAddMode("phone"); setError(""); }}>{t("เบอร์โทรศัพท์")}</button>
+              <button type="button" className={addMode === "requests" ? "active" : ""} onClick={() => { setAddMode("requests"); void loadRequests(); }}>{t("คำขอเป็นเพื่อน")}</button>
+              <button type="button" className={addMode === "link" ? "active" : ""} onClick={() => { setAddMode("link"); setError(""); }}>{t("เข้ากลุ่มด้วยลิงก์")}</button>
             </div>
             {addMode === "id" ? (
               <>
@@ -7668,6 +7719,25 @@ function NewChatModal({
                 </label>
                 <div className="new-chat-note"><Info size={14}/><span>{t("บัญชีที่ปิดการค้นหาด้วย LINE ID จะค้นหาไม่พบตามข้อจำกัดของ LINE")}</span></div>
               </>
+            ) : addMode === "requests" ? (
+              <div className="new-chat-friends">
+                {requests === null ? <div className="new-chat-empty"><LoaderCircle className="spin" size={22}/></div>
+                  : requests.length === 0 ? <div className="new-chat-empty"><UserPlus size={22}/><strong>{t("ไม่มีคำขอเป็นเพื่อน")}</strong></div>
+                  : requests.map((item) => (
+                    <div className="new-chat-friend" key={item.mid}>
+                      <span className="new-chat-friend-copy"><strong>{item.name || "LINE User"}</strong></span>
+                      <button className="primary-button" type="button" onClick={() => void acceptRequest(item.mid)} disabled={busy}><UserPlus size={15}/> {t("รับเป็นเพื่อน")}</button>
+                    </div>
+                  ))}
+              </div>
+            ) : addMode === "link" ? (
+              <label className="new-chat-field">
+                <span>{t("ลิงก์เชิญกลุ่ม")}</span>
+                <div className="new-chat-input-row">
+                  <input value={joinLink} onChange={(event) => setJoinLink(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") void joinByLink(); }} placeholder="https://line.me/R/ti/g/…" autoFocus disabled={busy} />
+                  <button className="primary-button" type="button" onClick={() => void joinByLink()} disabled={!joinLink.trim() || busy}>{busy ? <LoaderCircle className="spin" size={15}/> : <Users size={15}/>} {t("เข้าร่วม")}</button>
+                </div>
+              </label>
             ) : (
               <>
                 <div className="new-chat-hero"><UserPlus size={24}/><div><strong>{t("เพิ่มเพื่อนด้วยเบอร์โทรศัพท์")}</strong><span>{t("ค้นหาเบอร์โทร ตรวจสอบว่าเป็นคนที่ต้องการ แล้วจึงเพิ่มเป็นเพื่อน")}</span></div></div>

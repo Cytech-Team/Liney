@@ -10,6 +10,20 @@ export function getLocaleTag(language: AppLanguage): string {
 }
 
 const ENGLISH_TRANSLATIONS: Record<string, string> = {
+  "สมาชิกในกลุ่ม": "Group members",
+  "เตะสมาชิกหรือยกเลิกคำเชิญ (ต้องมีสิทธิ์ในกลุ่ม)": "Remove members or cancel invitations (requires permission in the group).",
+  "เตะออกจากกลุ่ม": "Remove from group",
+  "เตะ “{{name}}” ออกจากกลุ่มใช่หรือไม่?": "Remove “{{name}}” from the group?",
+  "ยกเลิกคำเชิญ": "Cancel invitation",
+  "รอตอบรับ": "pending",
+  "รายชื่อที่บล็อกไว้ ({{count}})": "Blocked contacts ({{count}})",
+  "คำขอเป็นเพื่อน": "Friend requests",
+  "เข้ากลุ่มด้วยลิงก์": "Join by link",
+  "ไม่มีคำขอเป็นเพื่อน": "No friend requests",
+  "รับเป็นเพื่อน": "Accept",
+  "ลิงก์เชิญกลุ่ม": "Group invite link",
+  "เข้าร่วม": "Join",
+  "เข้าร่วมกลุ่ม “{{name}}” แล้ว": "Joined “{{name}}”",
   "ลิงก์เชิญและประกาศ": "Invite link & announcements",
   "สร้างลิงก์ให้คนเข้ากลุ่ม และปักประกาศไว้ด้านบนของแชต": "Create a link for joining the group and pin an announcement at the top of the chat.",
   "สร้างและคัดลอกลิงก์เชิญ": "Create and copy invite link",
@@ -949,6 +963,20 @@ const ENGLISH_TRANSLATIONS: Record<string, string> = {
 };
 
 const ZH_TW_TRANSLATIONS: Record<string, string> = {
+  "สมาชิกในกลุ่ม": "群組成員",
+  "เตะสมาชิกหรือยกเลิกคำเชิญ (ต้องมีสิทธิ์ในกลุ่ม)": "移除成員或取消邀請(需要群組權限)",
+  "เตะออกจากกลุ่ม": "移出群組",
+  "เตะ “{{name}}” ออกจากกลุ่มใช่หรือไม่?": "要將「{{name}}」移出群組嗎?",
+  "ยกเลิกคำเชิญ": "取消邀請",
+  "รอตอบรับ": "等待回應",
+  "รายชื่อที่บล็อกไว้ ({{count}})": "已封鎖名單 ({{count}})",
+  "คำขอเป็นเพื่อน": "好友邀請",
+  "เข้ากลุ่มด้วยลิงก์": "用連結加入群組",
+  "ไม่มีคำขอเป็นเพื่อน": "沒有好友邀請",
+  "รับเป็นเพื่อน": "接受",
+  "ลิงก์เชิญกลุ่ม": "群組邀請連結",
+  "เข้าร่วม": "加入",
+  "เข้าร่วมกลุ่ม “{{name}}” แล้ว": "已加入「{{name}}」",
   "ลิงก์เชิญและประกาศ": "邀請連結與公告",
   "สร้างลิงก์ให้คนเข้ากลุ่ม และปักประกาศไว้ด้านบนของแชต": "建立加入群組的連結,並在聊天頂端置頂公告",
   "สร้างและคัดลอกลิงก์เชิญ": "建立並複製邀請連結",

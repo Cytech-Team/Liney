@@ -11,13 +11,17 @@ exists behind `LineJsAdapter`; "UI" means the React app exposes it.
 | Add friend by ID / MID / phone | `relation.*` | Wired, UI |
 | Chat hide | `talk.setChatHiddenStatus` | Wired (best effort) + local `hidden_items`, UI |
 | Group mute | `talk.updateChat(NOTIFICATION_SETTING)` | Wired (best effort) + local flag, UI |
-| Group kick / cancel invite / accept / reject invite | `talk.deleteOtherFromChat`, `cancelChatInvitation`, `acceptChatInvitation`, `rejectChatInvitation` | Wired RPCs (`group.kick`, `group.cancel_invite`, `group.invitation`); no UI yet (needs a member list) |
-| Invite link / join by link | `talk.reissueChatTicket`, `findChatByTicket`, `acceptChatInvitationByTicket` | Wired; invite link UI in group manage modal; join-by-link has no UI yet |
+| Group members / kick / cancel invite | `talk.getChat`, `deleteOtherFromChat`, `cancelChatInvitation` | Wired, UI (group manage modal) |
+| Accept / reject a group invitation | `acceptChatInvitation`, `rejectChatInvitation` | Wired RPC `group.invitation`; no UI (Liney does not list pending invitations yet) |
+| Invite link / join by link | `reissueChatTicket`, `findChatByTicket`, `acceptChatInvitationByTicket` | Wired, UI (manage modal; Add friend tab "join by link") |
 | Chat announcements | `talk.*ChatRoomAnnouncement(s)` | Wired, UI (group manage modal) |
-| Chat room BGM | `Chat.getBgm/setBgm` | Not wired |
-| Friend requests list | `talk.getFriendRequests` | Not wired |
-| Follow / unfollow Official Accounts | `talk.follow/unfollow` | Not wired |
-| Voom feed, Birthday board, LIFF | `Voom`, `BirthdayBoard`, `Liff` | Not wired |
+| Blocked list | `getBlockedContactIds` | Wired, UI (friend manage modal) |
+| Friend requests | `talk.getFriendRequests` | Wired, UI (Add friend tab "friend requests", accept = add by MID) |
+| Follow / unfollow accounts | `talk.follow/unfollow` | Wired RPC `account.follow`; no UI |
+| Chat room BGM | `getChatRoomBGMs`, `updateChatRoomBGM` | Wired RPCs `chat.bgm.get/set`; no UI (the info string is opaque LINE MUSIC data) |
+| Voom feed | `client.voom.feed` | Wired RPC `voom.feed` (read-only); no UI |
+| Birthday board | `client.birthdayBoard.*` | Wired RPC `birthday.board` (read-only: board id + cards); no UI |
+| LIFF | `client.liff.getToken` | Wired RPC `liff.token` (reports only whether a token was issued); no UI |
 | Chat-level hide on LINE for OpenChat | none | Local only |
 
 Everything marked "best effort" falls back to local state if LINE rejects the call. None of the new
