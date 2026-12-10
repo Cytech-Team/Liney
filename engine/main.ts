@@ -7667,7 +7667,7 @@ async function handle(request: any) {
       const createdAt = Number(request?.params?.createdAt ?? Date.now());
       const relatedMessageId = String(request?.params?.relatedMessageId ?? "").trim() || undefined;
       const contentMetadata = mentionContentMetadata(request?.params?.contentMetadata);
-      if (!chatId || !text) throw new Error("chatId and text are required");
+      if (!chatId || !text.trim()) throw new Error("chatId and text are required");
       if (database.getOutbox(ACCOUNT_ID, localId)) throw new Error("a message with this localId already exists");
       const record: OutboxRecord = {
         localId,
