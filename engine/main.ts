@@ -642,7 +642,14 @@ function errorInfo(error: unknown): { code: string; message: string; retryable: 
           : /protocol version/i.test(message)
             ? "PROTOCOL_VERSION_UNSUPPORTED"
             : "ENGINE_ERROR";
-  return { code, message, retryable: isRetryableError(error) };
+  return { code, message: friendlyLineReason(message), retryable: isRetryableError(error) };
+}
+/** LINE answers some refusals with an opaque `{code, reason}`; give those a readable explanation (seen live). */
+function friendlyLineReason(message: string): string {
+  if (message.includes("ABUSE_BLOCK")) return "LINE ปิดกั้นคำขอนี้ชั่วคราว (ใช้บ่อยเกินไป) ลองใหม่ภายหลัง";
+  if (message.includes("INCOMPATIBLE_APP_VERSION")) return "LINE ไม่รองรับฟีเจอร์นี้สำหรับแอปเดสก์ท็อป";
+  if (message.includes("WEBVIEW_NOT_ALLOWED")) return "LINE ไม่อนุญาตบริการนี้สำหรับแอปเดสก์ท็อป";
+  return message;
 }
 const mediaWorker = new MediaWorker(
   (event) => emit(event),
