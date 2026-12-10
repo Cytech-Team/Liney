@@ -331,7 +331,10 @@ GitHub Actions builds and publishes Linux x86_64 packages through
 
 The workflow currently publishes x86_64 artifacts only. No portable TAR.GZ is
 produced. The Flatpak bundle is a self-hosted download, not a Flathub listing,
-and PKGBUILD files in this repository are not AUR listings.
+and PKGBUILD files in this repository are not AUR listings. A `liney-bin`
+package exists on the AUR; novesce publishes it on the team's behalf because AUR
+is closed to new account registrations, so its version may lag behind GitHub
+Releases.
 
 Preview and stable builds use separate application identities and data
 directories, so they can be installed side by side. AppImage builds update

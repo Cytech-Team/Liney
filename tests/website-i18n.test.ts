@@ -21,3 +21,27 @@ test("translations are non-empty, keep placeholders and contain no Thai", () => 
     }
   }
 });
+
+const THAI = /[฀-๿]/;
+const normalize = (text: string) => text.replace(/\s+/g, " ").trim();
+const decode = (text: string) => text.replace(/&gt;/g, ">").replace(/&lt;/g, "<").replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#39;/g, "'");
+
+test("every Thai string on the translated pages has an English and Traditional Chinese entry", () => {
+  const legal = new Set(["privacy.html", "terms.html", "license.html", "notice.html"]);
+  const pages = ["index", "features", "technology", "roadmap", "download", "404", "privacy", "terms", "license", "notice"];
+  const missing: string[] = [];
+  for (const page of pages) {
+    let html = readFileSync(new URL(`../website/${page}.html`, import.meta.url), "utf8");
+    html = html.replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>/g, "");
+    // Legal bodies stay Thai on purpose; only their header, footer and meta are translated.
+    if (legal.has(`${page}.html`)) html = html.replace(/<main[\s\S]*?<\/main>/, "");
+    const found: string[] = [];
+    for (const match of html.matchAll(/\b(?:aria-label|alt|title|content)="([^"]*)"/g)) found.push(match[1]);
+    for (const match of html.matchAll(/>([^<]+)</g)) found.push(match[1]);
+    for (const raw of found) {
+      const text = normalize(decode(raw));
+      if (THAI.test(text) && !(text in data.en)) missing.push(`${page}: ${text.slice(0, 60)}`);
+    }
+  }
+  expect(missing).toEqual([]);
+});

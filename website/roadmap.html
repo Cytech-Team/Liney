@@ -14,6 +14,7 @@
   <script src="theme-init.js"></script>
   <link rel="stylesheet" href="styles.css">
   <link rel="stylesheet" href="theme.css">
+  <link rel="stylesheet" href="site.css">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans+Thai:wght@400;500;600;700&display=swap">
@@ -37,22 +38,42 @@
   </div>
 </header>
 <main id="main-content">
-<section class="subpage-hero subpage-roadmap-hero"><div class="container subpage-hero-layout"><div><span class="section-index">ROADMAP / WHERE WE'RE GOING</span><h1>ทำทีละอย่าง<br><em>ให้มันดีจริง</em><span class="headline-period">.</span></h1><p>พื้นที่รวบรวมทิศทางการพัฒนาของ Liney อย่างชัดเจน ระหว่างสิ่งที่กำลังโฟกัสกับไอเดียที่ยังไม่ได้ตกลงหรือประกาศเปิดตัว</p><div class="subpage-hero-actions"><a class="button button-dark" href="#roadmap">ดูแผนพัฒนา ↓</a><a class="button button-outline" href="https://github.com/Cytech-Team/Liney/issues" target="_blank" rel="noopener noreferrer">เสนอความคิดเห็น ↗</a></div></div><div class="roadmap-hero-art" aria-hidden="true"><span class="roadmap-phase">NOW <strong>LINUX</strong></span><i>→</i><span class="roadmap-phase phase-future">LATER? <strong>IDEAS</strong></span></div></div></section><section id="roadmap" class="section roadmap-section">
-    <div class="container">
-      <div class="section-heading"><div><span class="section-index">04 / WHAT'S NEXT</span><h2>ของดีต้องค่อย ๆ<br><em>ทำให้มันดีจริง</em></h2></div><p>Liney ยังอยู่ระหว่างพัฒนา เราแยกระหว่างสิ่งที่ทำอยู่ กับสิ่งที่เป็นเพียงไอเดียจากชุมชนให้ชัดเจน</p></div>
-      <div class="roadmap-list">
-        <article><span class="roadmap-count">01</span><div><h3>Linux stability</h3><p>การซิงก์ที่เชื่อถือได้ ประสิทธิภาพ การโทร และรายละเอียด UX</p></div><span class="status ready">โฟกัสตอนนี้</span></article>
-        <article><span class="roadmap-count">02</span><div><h3>Liney Lite</h3><p>แนวคิดเวอร์ชันเน้น Chat, Calls และ Albums ยังไม่มีรุ่นที่เปิดให้ใช้งาน</p></div><span class="status idea">กำลังพิจารณา</span></article>
-        <article><span class="roadmap-count">03</span><div><h3>Windows &amp; macOS</h3><p>ยังไม่มีแผนพอร์ตตอนนี้ อาจทบทวนหากมีความต้องการจากชุมชนเพียงพอ</p></div><span class="status idea">ยังไม่กำหนด</span></article>
-      </div>
+  <section class="x-hero"><div class="x-wrap">
+    <p class="x-kicker">Roadmap / ทิศทางการพัฒนา</p>
+    <h1>ทำทีละอย่าง <em>ให้ดีจริง</em></h1>
+    <p class="x-lede">แยกสิ่งที่ปล่อยแล้ว สิ่งที่รอพิสูจน์ และไอเดียที่ยังไม่ตกลงออกจากกันอย่างชัดเจน ทิศทางเปลี่ยนได้ตามปัญหาที่พบจริงและสิ่งที่ LINE อนุญาต ไม่ใช่คำสัญญา</p>
+  </div></section>
+  <section class="x-section" id="roadmap-list"><div class="x-wrap">
+    <p class="x-kicker">01 / roadmap-list</p>
+    <h2 class="x-title">ปล่อยแล้วล่าสุด</h2>
+    <ol class="x-timeline">
+      <li><h3>1.3.18 <span class="x-chip live">ปล่อยแล้ว</span></h3><p>อีโมจิ LINE ในข้อความที่ได้รับแสดงเป็นรูปแทนข้อความ เช่น (pleading Moon)</p></li>
+      <li><h3>1.3.17 <span class="x-chip live">ปล่อยแล้ว</span></h3><p>ปุ่มกล้องและแชร์จอปิดเมื่อสายไม่มีช่องวิดีโอ และแสดงข้อความที่อ่านรู้เรื่องแทน error ดิบ</p></li>
+      <li><h3>1.3.16 <span class="x-chip live">ปล่อยแล้ว</span></h3><p>ลากไฟล์วางลงหน้าแชต และวิดีโอคอลแบบทดลองที่ต้องเปิดเองในตั้งค่า</p></li>
+      <li><h3>1.3.15 <span class="x-chip live">ปล่อยแล้ว</span></h3><p>แก้การออกจากกลุ่มที่ว่างเปล่า ซึ่งเคยแจ้ง error ทั้งที่ออกสำเร็จแล้ว</p></li>
+      <li><h3>1.3.14 <span class="x-chip live">ปล่อยแล้ว</span></h3><p>เพิ่มการจัดการเพื่อนและกลุ่มจาก LINEJS เป็นชุดใหญ่ เช่น บล็อก ประกาศกลุ่ม ลิงก์เชิญ และบริการใน ตั้งค่า &gt; บริการ LINE</p></li>
+    </ol>
+  </div></section>
+  <section class="x-section"><div class="x-wrap">
+    <p class="x-kicker">02 / ต่อไป</p>
+    <h2 class="x-title">กำลังโฟกัส</h2>
+    <ol class="x-timeline">
+      <li class="next"><h3>พิสูจน์วิดีโอคอลกับอุปกรณ์จริง <span class="x-chip exp">รอข้อมูล</span></h3><p>ตอนนี้ยังเป็นการทดลองที่ปิดเป็นค่าเริ่มต้น ต้องรอผลทดสอบจริงก่อนเปิดเป็นค่าปกติ ติดตามที่ issue #50</p></li>
+      <li class="next"><h3>ตรวจการลากวางไฟล์ในแอปจริง <span class="x-chip exp">รอข้อมูล</span></h3><p>ยังไม่ได้ทดสอบครบทุกเดสก์ท็อปและทุกชนิดไฟล์ ติดตามที่ issue #51</p></li>
+      <li class="next"><h3>เสถียรภาพบน Linux <span class="x-chip wired">ต่อเนื่อง</span></h3><p>การซิงก์ที่เชื่อถือได้ การใช้ CPU และหน่วยความจำตอนว่าง และรายละเอียด UX</p></li>
+    </ol>
+  </div></section>
+  <section class="x-section"><div class="x-wrap">
+    <p class="x-kicker">03 / ไอเดีย</p>
+    <h2 class="x-title">ยังไม่ตกลง และไม่มีกำหนด</h2>
+    <div class="x-grid">
+      <article class="x-card"><h3>Liney Lite</h3><p>แนวคิดเวอร์ชันเรียบง่ายที่เน้นแชต โทร และอัลบั้ม ยังไม่เริ่มเป็นเวอร์ชันแยก</p></article>
+      <article class="x-card"><h3>แพ็กเกจเพิ่มเติม</h3><p>Flathub และ aarch64 ยังไม่มีแผนที่ยืนยัน ตอนนี้ทีมเผยแพร่เป็นไฟล์ใน GitHub Releases ส่วน AUR มีแพ็กเกจ liney-bin ที่ novesce เผยแพร่ให้ทีม</p></article>
+      <article class="x-card"><h3>Windows และ macOS</h3><p>มีแอปทางการอยู่แล้ว จึงไม่ใช่ลำดับแรก อาจทบทวนหากมีความต้องการมากพอ</p></article>
     </div>
-  </section><section class="section roadmap-notes"><div class="container"><div class="section-heading"><div><span class="section-index">THE PLAN</span><h2>รับฟังชุมชน<br><em>แต่ไม่ใช่คำสัญญา</em></h2></div><p>ทิศทางอาจเปลี่ยนได้ตามปัญหาที่พบจริง ความพร้อมของเทคโนโลยี และความต้องการจากผู้ใช้งาน</p></div>
-<div class="roadmap-note-grid">
-<article><span class="status ready">เป้าหมายหลัก</span><h3>Linux First</h3><p>เพิ่มเสถียรภาพและแก้จุดติดขัดก่อนเพิ่มภาระดูแลระบบอื่น ๆ</p></article>
-<article><span class="status idea">แนวคิดเท่านั้น</span><h3>Liney Lite</h3><p>แชต โทร และอัลบั้มในรูปแบบที่เรียบง่ายขึ้น ยังไม่ได้เริ่มเป็นเวอร์ชันแยก และไม่มีวันที่เปิดตัว</p></article>
-<article><span class="status idea">ยังไม่มีแผนพอร์ต</span><h3>Windows / macOS</h3><p>มีแอปทางการในแพลตฟอร์มเหล่านั้นอยู่แล้ว จึงยังไม่ใช่ลำดับแรก อาจทบทวนหากได้รับคำขอจำนวนมาก</p></article>
-</div><div class="roadmap-feedback"><div><strong>อยากเสนออะไรให้ Liney?</strong><p>เปิด GitHub Issue เพื่อแจ้งปัญหา แชร์ไอเดีย หรือบอกความต้องการได้ — ข้อเสนอไม่ใช่คำสั่งงานหรือการรับประกันว่าจะพัฒนาตาม</p></div><a href="https://github.com/Cytech-Team/Liney/issues" target="_blank" rel="noopener noreferrer" class="button button-dark">ส่ง Feedback ↗</a></div>
-</div></section>
+    <p class="x-note"><b>อยากเสนออะไร?</b> เปิด GitHub Issue เพื่อแจ้งปัญหาหรือแชร์ไอเดียได้ ข้อเสนอไม่ใช่คำสั่งงานหรือการรับประกันว่าจะพัฒนาตาม</p>
+    <div class="x-actions"><a class="x-btn primary" href="https://github.com/Cytech-Team/Liney/issues" target="_blank" rel="noopener noreferrer">ส่ง Feedback <span aria-hidden="true">↗</span></a></div>
+  </div></section>
 </main>
 <footer class="site-footer"><div class="container footer-layout"><div class="footer-identity"><a class="brand" href="index.html"><img src="assets/liney-mark.svg" alt=""><span class="brand-name">liney<span class="brand-dot">.</span></span></a><p>LINE on Linux, your way.<br>Independent desktop client by Cytech Team Development.</p></div><div class="footer-column"><b>สำรวจ</b><a href="features.html">ฟีเจอร์</a><a href="technology.html">เบื้องหลังระบบ</a><a href="roadmap.html">Roadmap</a><a href="download.html">ดาวน์โหลด</a><a href="https://github.com/Cytech-Team/Liney" target="_blank" rel="noopener noreferrer">GitHub</a></div><div class="footer-column"><b>ข้อควรรู้</b><a href="notice.html">Safety Notice</a><a href="privacy.html">Privacy</a><a href="terms.html">Terms</a><a href="license.html">TLL-1.0 License</a></div><div class="footer-column"><b>ติดต่อ</b><a data-contact-email href="mailto:namnarak@namnarak.in.th">namnarak@namnarak.in.th</a><a href="https://github.com/Cytech-Team/Liney/issues" target="_blank" rel="noopener noreferrer">GitHub Issues ↗</a></div></div><div class="container footer-bottom"><span>© <span data-current-year></span> Cytech Team Development · ไม่ใช่ผลิตภัณฑ์จาก LINE / LY Corporation</span><span>Made for the penguins.</span></div></footer>
 </body>
