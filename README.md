@@ -15,6 +15,7 @@
 
 <p>
   <a href="#current-implementation"><img src="https://img.shields.io/badge/Status-In_Development-2C7A5B?style=flat-square" alt="Status: In development"></a>
+  <a href="https://github.com/Cytech-Team/Liney/releases/latest"><img src="https://img.shields.io/github/v/release/Cytech-Team/Liney?style=flat-square&amp;color=26BF75&amp;label=release" alt="Latest release"></a>
   <a href="#license"><img src="https://img.shields.io/badge/License-TLL--1.0-26BF75?style=flat-square" alt="License: TLL-1.0"></a>
   <a href="#license"><img src="https://img.shields.io/badge/Source-Available-23383A?style=flat-square" alt="Source available; TLL-1.0 license"></a>
   <a href="#build-and-release"><img src="https://img.shields.io/badge/Packages-AppImage_%7C_DEB_%7C_RPM_%7C_Flatpak-23383A?style=flat-square" alt="Packages: AppImage, DEB, RPM and Flatpak"></a>
@@ -38,11 +39,12 @@
 
 ---
 
-Liney is an independent Linux desktop client for LINE. The UI is built with
-React + Electron (Chromium), the protocol engine is a standalone TypeScript/Bun
-sidecar, and it uses SQLite + LINEJS. The application connects to LINE
-directly from the user's device; Liney does not operate a relay server or
-collect messages through a central backend.
+Liney is an independent Linux desktop client for LINE. The UI is React running
+inside Electron (Chromium); the protocol engine is TypeScript, built with Bun
+and run as a worker in the Electron main process. Local state lives in SQLite,
+and LINE traffic goes through LINEJS. The application connects to LINE directly
+from the user's device; Liney does not operate a relay server or collect
+messages through a central backend.
 
 Liney is developed and maintained under **Cytech Team Development**.
 
@@ -85,7 +87,10 @@ automation framework.
 
 ![Liney application architecture](docs/architecture.svg)
 
-<sub>The desktop UI communicates with the local engine over versioned JSONL IPC. The engine coordinates local storage, credential access and media workers, and connects to LINE through the LINEJS adapter.</sub>
+<sub>The React + Electron desktop UI talks to the Bun-built TypeScript engine over
+versioned JSONL IPC. The engine owns SQLite state, credential-wallet access,
+media workers and Linux desktop integration, and connects to LINE through the
+LINEJS adapter. See <a href="docs/ARCHITECTURE.md">docs/ARCHITECTURE.md</a>.</sub>
 
 ## Current implementation
 
@@ -141,10 +146,13 @@ Liney has no central message relay. Authentication and message data stay on
 the local device unless LINE itself or a user-selected external service is
 involved.
 
-The default data directory is:
+Data directories are separated by release channel so two builds never rotate
+the same LINE token:
 
 ```text
-~/.local/share/liney/
+~/.local/share/liney                    # stable packages
+~/.local/share/liney-electron-preview   # preview packages
+~/.local/share/liney-electron-dev       # unpackaged development runs
 ```
 
 The engine creates the directory with mode `0700` and private files with mode
@@ -172,11 +180,14 @@ archives.
 
 ## Development requirements
 
-Building Liney from source requires Bun 1.4+, Node.js 22+, Bun 1.4+, and the Linux libraries used to
-compile the optional native capability sidecars. These are source-build
-requirements, not a requirement that every runtime feature be present.
+Building Liney from source requires Node.js 22+, Bun 1.4+ (CI pins 1.4.4), and
+the Linux libraries needed by Electron and the optional native helpers. Source
+builds currently target Linux x86_64. Prebuilt packages do not need Node.js or
+Bun.
 
-Liney follows a **standalone-first, system-aware** runtime model:
+Liney follows a **prebuilt-helper, system-aware** runtime model. Native helpers
+are staged during packaging from pinned, checksum-verified release assets; they
+are not compiled on the build host:
 
 - `liney-media` owns camera capture/encoding and system keyring integration.
 - `liney-audio` owns microphone, speaker, resampling, and call tones.
@@ -189,6 +200,9 @@ Liney follows a **standalone-first, system-aware** runtime model:
   compositing, and desktop/monitor/window/region targets.
 - `liney-engine` owns LINEJS, call transport, storage, sync, and capability
   fallback behavior.
+
+Native helper staging currently supports x86_64 only; packaging fails on other
+architectures instead of shipping mismatched binaries.
 
 The main application does not require GStreamer, FFmpeg, `pw-cat`, `grim`,
 `slurp`, or `secret-tool`. Audio follows the user's system-default input/output.
@@ -209,25 +223,38 @@ Start the desktop app (React + Electron):
 
 ```sh
 bun install
-bun run doctor    # source-build checks + non-failing runtime capability report
-bun run dev       # static WebView; ไม่เปิด localhost/web server
-bun run dev:web   # optional Vite HMR development server
+bun run doctor          # checks Node, npm, Bun, file and patchelf
+bun run engine:build    # bundle the engine worker
+bun run electron:web    # build the renderer into dist/
+bun run dev             # launch Electron; loads local files, no localhost server
 ```
 
-Build a release bundle:
+Optional development extras:
 
 ```sh
-bun run build
+bun run electron:helpers   # stage checksum-verified native helpers (x86_64)
+bun run dev:web            # Vite HMR server on http://localhost:5173
+LINEY_ELECTRON_DEV_URL=http://localhost:5173 bun run dev
 ```
 
-The internals stay cleanly separated: `src/` (React UI) talks to the
-`liney-engine` sidecar over versioned JSONL, and the engine owns all LINEJS,
-SQLite, sync, and media logic.
+Build distributable packages:
+
+```sh
+bun run build                    # preview AppImage, DEB and RPM
+bun run electron:build:stable    # stable AppImage, DEB and RPM
+bun run build:flatpak            # Flatpak bundle (run after a package build)
+```
+
+The internals stay cleanly separated: `src/` (React UI) talks to the engine
+worker only through the Electron preload bridge and versioned JSONL RPC, and
+the engine owns all LINEJS, SQLite, sync, and media logic.
 
 ## Web experience vs. public website
 
 The main public product website is the static site under [website/](website/),
-deployed through Cloudflare Pages at https://liney.namnarak.in.th.
+served through Cloudflare Pages at https://liney.namnarak.in.th. The same static
+build is also published to GitHub Pages at
+https://cytech-team.github.io/Liney/ by `.github/workflows/github-pages.yml`.
 It includes product information, downloads and the current development status.
 
 The React / Vite frontend under src/ powers the desktop app; browser builds
@@ -240,8 +267,10 @@ For the public website build and deploy instructions, see
 
 ## Engine RPC
 
-The engine communicates over JSON Lines. Every request and response uses
-protocol version `1` and a caller-owned request ID.
+The engine speaks a versioned JSONL RPC. Under Electron the same
+request/response/event schema travels over the worker message port; the stdio
+transport remains available for tests and headless runs. Every request and
+response uses protocol version `1` and a caller-owned request ID.
 
 ```json
 {"id":"req-1","version":1,"method":"message.list","params":{"chatId":"..."}}
@@ -255,15 +284,20 @@ Core methods include:
 auth.qr.start       auth.password.start  auth.restore       auth.logout
 sync.start          sync.cancel       sync.status       chat.list
 message.list        message.send      message.retry
+message.react       message.unsend    message.forward      message.read_state
 media.preview       media.send        chat.markRead
 call.start          call.accept       call.reject
 call.end            call.setMuted      call.status
 call.devices        call.setOutput
 friends.list        friend.find_by_phone  friend.add_by_phone  friend.requests
 friend.hide         friend.remove        friend.block        friend.unblock
+friend.rename       friend.favorite      friend.mute
 group.members       group.kick           group.invite_link   group.join_by_link
 group.announce      group.announcements  group.unannounce    chat.set_hidden
 chat.set_muted      sticker.recently_used
+account.follow      voom.status          voom.feed           birthday.board
+birthday.action     liff.token           call.history        capabilities
+auth.reconnect      asset.preview        link.preview
 ```
 
 `docs/LINEJS_FEATURE_COVERAGE.md` lists every LINEJS capability, whether it is
@@ -276,7 +310,7 @@ Run the automated checks from the project root:
 ```sh
 bun test
 bun run lint
-bun run build
+bun run verify:release   # full gate: doctor, website, tests, lint, engine + renderer builds
 ```
 
 The repository includes unit tests for storage migration, SQLite behavior,
@@ -285,28 +319,42 @@ and the engine RPC contract.
 
 ## Build and release
 
-The release workflow builds the engine sidecar and React + Electron desktop app,
-then packages AppImage, DEB, RPM and portable TAR.GZ for x86_64 and aarch64.
-It also builds a Flatpak bundle for x86_64. Artifacts and SHA-256 checksums are
-attached to a published GitHub Release when its version tag passes all jobs.
-An uploaded .flatpak bundle does not mean the project is listed on Flathub;
-PKGBUILD files in this repository are not AUR listings.
+GitHub Actions builds and publishes Linux x86_64 packages through
+`.github/workflows/release.yml`:
+
+1. A release gate runs the source tests, lint, website build, engine bundle and
+   renderer production build.
+2. AppImage, DEB and RPM are built, then smoke-tested on a virtual display.
+3. A Flatpak bundle is built from the DEB.
+4. Assets are attached to the GitHub Release for a `v*` tag. Exactly
+   `vMAJOR.MINOR.PATCH` is treated as stable; other tags are prereleases.
+
+The workflow currently publishes x86_64 artifacts only. No portable TAR.GZ is
+produced. The Flatpak bundle is a self-hosted download, not a Flathub listing,
+and PKGBUILD files in this repository are not AUR listings.
+
+Preview and stable builds use separate application identities and data
+directories, so they can be installed side by side. AppImage builds update
+through `electron-updater` and the release feed; DEB, RPM and Flatpak update
+through the system package manager.
 
 Local helpers:
 
 ```sh
-npm run electron:dev  # Electron desktop app
-npm run web:dev       # Vite renderer only
-bun run build          # release .deb + AppImage (also builds the sidecar)
-bun run build:deb      # Debian package only
-bun run build:appimage # AppImage only
-bun run web:build      # frontend only
-bun run engine:build   # compile and stage the engine sidecar
+npm run electron:dev              # launch Electron from an existing build
+npm run electron:build:preview    # preview AppImage, DEB and RPM
+npm run electron:build:stable     # stable AppImage, DEB and RPM
+npm run build:flatpak             # Flatpak from the preview DEB (run after build)
+npm run web:dev                   # Vite renderer only
+npm run web:build                 # renderer only
+npm run engine:build              # bundle the engine worker
+npm run electron:helpers          # stage native helpers (x86_64)
+bun run release:local             # local AppImage + DEB + SHA256SUMS
 ```
 
 Release bundles must never contain credentials or a user's session.
 
-## Public website / Cloudflare Pages
+## Public website
 
 The public landing page, current feature status and download guide are in
 [website/](website/). The published site is
@@ -314,7 +362,8 @@ The public landing page, current feature status and download guide are in
 this repository's **actual published GitHub Release assets**.
 
 - [Download and installation](https://liney.namnarak.in.th/download.html)
-  presents AppImage, DEB, RPM, Flatpak and TAR.GZ per architecture.
+  discovers the AppImage, DEB, RPM and Flatpak assets that are actually
+  published for the selected architecture.
 - [Safety Notice](website/notice.html), [Privacy](website/privacy.html),
   [Terms](website/terms.html) and [License](website/license.html).
 - The site uses the public GitHub releases/latest API to find uploaded files,
@@ -323,7 +372,8 @@ this repository's **actual published GitHub Release assets**.
   released editions or promised features.
 
 Cloudflare Pages builds production on the master branch from the `website/`
-root using `node build.mjs` and serves `website/dist`.
+root using `node build.mjs` and serves `website/dist`; the GitHub Pages workflow
+publishes the same build as a mirror.
 The build fingerprints stylesheet and JavaScript assets to prevent HTML/CSS
 version skew from Cloudflare or browser caches. See [website/README.md](website/README.md).
 The website is informational only; it does not process LINE sessions.
@@ -405,13 +455,13 @@ Validated Linux release artifacts are generated with:
 bun run release:local
 ```
 
-This runs the source-build/capability doctor, unit tests, lint, and Electron packaging, then writes
-versioned AppImage, Debian, RPM, portable tarball, and SHA-256 checksum files to
-`release/`. The portable tarball includes `install-user.sh` for a per-user install.
+This runs the unit tests and lint, builds the preview AppImage and DEB, then
+writes them with a `SHA256SUMS` file to `release/`. It does not build RPM or
+Flatpak; use `npm run build:rpm` or `npm run build:flatpak` for those.
 
-Tags matching the application version (for example `v0.1.4`) run the same release
-gate in GitHub Actions on x86_64 and aarch64 and attach the verified artifacts to
-the GitHub Release automatically.
+Tags matching the application version (for example `v1.3.14`) run the release
+gate in GitHub Actions on x86_64 and attach the verified artifacts to the
+GitHub Release automatically.
 
 ## Development & Update Cycle
 
