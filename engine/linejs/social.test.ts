@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { requireTalkGroupMid, requireTalkChatMid, requireFriendMid, renameGroup, inviteGroupFriends, leaveGroup, leaveSquareChat, renameFriend, setFriendFavorite, setFriendMuted } from "./social";
+import { requireTalkGroupMid, requireTalkChatMid, requireFriendMid, renameGroup, inviteGroupFriends, leaveGroup, leaveSquareChat, renameFriend, setFriendFavorite, setFriendMuted, setFriendHidden, removeFriend } from "./social";
 
 const chatId = `c${"a".repeat(32)}`;
 const mid = `u${"b".repeat(32)}`;
@@ -13,6 +13,9 @@ function fakeClient() {
         return 42;
       },
       talk: {
+        updateContactSetting: async (value: unknown) => {
+          calls.push({ method: "updateContactSetting", args: value });
+        },
         deleteSelfFromChat: async (value: unknown) => {
           calls.push({ method: "deleteSelfFromChat", args: value });
         },
@@ -115,12 +118,24 @@ describe("LINE group and friend commands", () => {
     client.base.square.getSquareChat = async () => ({ squareChatMember: {} });
     await expect(leaveSquareChat(client, `m${"d".repeat(32)}`)).rejects.toThrow("revision");
   });
-  test("friend rename, favorite and mute call LINEJS service", async () => {
+  test("friend settings use updateContactSetting without a contact lookup", async () => {
     const { client, calls } = fakeClient();
-    await renameFriend(client, mid, "Buddy");
+    await renameFriend(client, mid, " Buddy ");
+    await renameFriend(client, mid, null);
     await setFriendFavorite(client, mid, true);
     await setFriendMuted(client, mid, false);
-    expect(calls.map((entry) => entry.method)).toEqual(["getUser", "rename", "getUser", "favorite", "getUser", "mute"]);
+    await setFriendHidden(client, mid, true);
+    await removeFriend(client, mid);
+    const writes = calls.filter((entry) => entry.method === "updateContactSetting").map((entry) => entry.args);
+    expect(writes).toEqual([
+      { reqSeq: 42, mid, flag: "CONTACT_SETTING_DISPLAY_NAME_OVERRIDE", value: "Buddy" },
+      { reqSeq: 42, mid, flag: "CONTACT_SETTING_DISPLAY_NAME_OVERRIDE", value: "" },
+      { reqSeq: 42, mid, flag: "CONTACT_SETTING_FAVORITE", value: "true" },
+      { reqSeq: 42, mid, flag: "CONTACT_SETTING_NOTIFICATION_DISABLE", value: "false" },
+      { reqSeq: 42, mid, flag: "CONTACT_SETTING_CONTACT_HIDE", value: "true" },
+      { reqSeq: 42, mid, flag: "CONTACT_SETTING_DELETE", value: "true" },
+    ]);
+    expect(calls.some((entry) => entry.method === "getUser")).toBe(false);
     await expect(setFriendFavorite(client, mid, "true")).rejects.toThrow();
   });
 });

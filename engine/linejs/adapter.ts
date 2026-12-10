@@ -8,7 +8,7 @@ import { isTransientAuthFailure } from "../auth-errors";
 import { retryTransient } from "../retry";
 import { listLineAlbums, listLineAlbumPhotos, previewLineAlbumCover, previewLineAlbumPhoto } from "./albums";
 import { listNotes, getNote, createNote, updateNote, deleteNote, likeNote, commentNote } from "./notes";
-import { renameGroup, inviteGroupFriends, leaveGroup, leaveSquareChat, renameFriend, setFriendFavorite, setFriendMuted } from "./social";
+import { renameGroup, inviteGroupFriends, leaveGroup, leaveSquareChat, renameFriend, setFriendFavorite, setFriendMuted, setFriendHidden, removeFriend } from "./social";
 import { uploadProfileAvatar } from "./profile-media";
 import { loginWithAuthToken, loginWithPassword, loginWithQR, Client as LineJsRuntimeClient, SquareMessage, TalkMessage, User as LineJsUser, type Client } from "@evex/linejs";
 import { BaseClient } from "@evex/linejs/base";
@@ -75,6 +75,8 @@ export const LineJsAdapter = {
   renameFriend,
   setFriendFavorite,
   setFriendMuted,
+  setFriendHidden,
+  removeFriend,
   uploadProfileAvatar,
   loginWithQR,
   loginWithBrandedQR,

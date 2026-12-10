@@ -101,21 +101,42 @@ export async function leaveSquareChat(client: Client, roomId: string) {
   }
   throw new Error("LINE did not accept the OpenChat membership revision");
 }
+/**
+ * Contact settings are written with a single updateContactSetting call. We do
+ * not look the contact up first: client.getUser() uses getContactsV3, which
+ * LINE now rejects ("API method not capable"), and the MID is already validated.
+ */
+type ContactSettingFlag =
+  | "CONTACT_SETTING_DISPLAY_NAME_OVERRIDE"
+  | "CONTACT_SETTING_FAVORITE"
+  | "CONTACT_SETTING_NOTIFICATION_DISABLE"
+  | "CONTACT_SETTING_CONTACT_HIDE"
+  | "CONTACT_SETTING_DELETE";
+async function updateContactSetting(client: Client, mid: string, flag: ContactSettingFlag, value: string) {
+  const base = (client as any).base;
+  await base.talk.updateContactSetting({ reqSeq: await base.getReqseq(), mid, flag, value });
+}
 export async function renameFriend(client: Client, friendId: string, name: string | null) {
   if (name !== null && (typeof name !== "string" || name.length > 100)) throw new TypeError("Invalid friend display name");
-  const friend = await client.getUser(requireFriendMid(friendId));
-  await friend.rename(name === null ? null : name.trim());
+  await updateContactSetting(client, requireFriendMid(friendId), "CONTACT_SETTING_DISPLAY_NAME_OVERRIDE", name === null ? "" : name.trim());
   return { renamed: true };
 }
 export async function setFriendFavorite(client: Client, friendId: string, favorite: unknown) {
   if (typeof favorite !== "boolean") throw new TypeError("favorite must be boolean");
-  const friend = await client.getUser(requireFriendMid(friendId));
-  await friend.setFavorite(favorite);
+  await updateContactSetting(client, requireFriendMid(friendId), "CONTACT_SETTING_FAVORITE", String(favorite));
   return { favorite };
 }
 export async function setFriendMuted(client: Client, friendId: string, muted: unknown) {
   if (typeof muted !== "boolean") throw new TypeError("muted must be boolean");
-  const friend = await client.getUser(requireFriendMid(friendId));
-  await friend.setNotificationDisabled(muted);
+  await updateContactSetting(client, requireFriendMid(friendId), "CONTACT_SETTING_NOTIFICATION_DISABLE", String(muted));
   return { muted };
+}
+export async function setFriendHidden(client: Client, friendId: string, hidden: unknown) {
+  if (typeof hidden !== "boolean") throw new TypeError("hidden must be boolean");
+  await updateContactSetting(client, requireFriendMid(friendId), "CONTACT_SETTING_CONTACT_HIDE", String(hidden));
+  return { hidden };
+}
+export async function removeFriend(client: Client, friendId: string) {
+  await updateContactSetting(client, requireFriendMid(friendId), "CONTACT_SETTING_DELETE", "true");
+  return { removed: true };
 }
