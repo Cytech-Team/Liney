@@ -382,6 +382,7 @@ publishes the same build as a mirror.
 The build fingerprints stylesheet and JavaScript assets to prevent HTML/CSS
 version skew from Cloudflare or browser caches. See [website/README.md](website/README.md).
 The website is informational only; it does not process LINE sessions.
+Never enter LINE credentials on a mirror or untrusted download page.
 
 The Terms and Privacy pages are project drafts, not legal advice. Review them
 for the applicable jurisdiction before treating them as binding legal documents.
