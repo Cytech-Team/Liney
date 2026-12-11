@@ -1,5 +1,7 @@
 <div align="center">
 
+> **Disclaimer:** Liney uses **LINEJS**, an unofficial implementation of LINE's protocol. It is not an official LINE client or protocol implementation. Compatibility may be incomplete or unstable, and experimental features are not guaranteed to work.
+
 <img src="public/liney-logo.png" alt="Liney — a penguin hugging a chat bubble" width="370">
 
 <h1>Liney</h1>
@@ -380,7 +382,6 @@ publishes the same build as a mirror.
 The build fingerprints stylesheet and JavaScript assets to prevent HTML/CSS
 version skew from Cloudflare or browser caches. See [website/README.md](website/README.md).
 The website is informational only; it does not process LINE sessions.
-Never enter LINE credentials on a mirror or untrusted download page.
 
 The Terms and Privacy pages are project drafts, not legal advice. Review them
 for the applicable jurisdiction before treating them as binding legal documents.
