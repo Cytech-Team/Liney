@@ -54,20 +54,29 @@ body:
   - type: input
     id: version
     attributes:
-      label: Liney version
-      description: Which version are you using?
-      placeholder: "e.g. v0.1.4"
+      label: Liney version where the issue was found
+      description: Which Liney version were you using when you encountered the issue?
+      placeholder: "e.g. v1.3.20"
     validations:
       required: true
 
   - type: input
-    id: os
+    id: distro
     attributes:
-      label: Operating system
-      description: Include the OS name and version.
-      placeholder: "e.g. Lubuntu 24.04"
+      label: Linux distribution
+      description: Which Linux distribution are you using? Include its version if known.
+      placeholder: "e.g. Bazzite 43, NixOS 25.11, Ubuntu 24.04"
     validations:
       required: true
+
+  - type: input
+    id: date_found
+    attributes:
+      label: Date encountered
+      description: When did you first encounter this issue? Use YYYY-MM-DD.
+      placeholder: "YYYY-MM-DD"
+    validations:
+      required: false
 
   - type: textarea
     id: logs
