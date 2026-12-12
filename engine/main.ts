@@ -99,6 +99,7 @@ import { chatEventMids, chatEventText, parseChatEvent } from "./chat-event";
 import { isLikelyBotChat } from "../src/lib/chat-bot";
 import { richAssetAuthHeaders } from "./rich-asset";
 import { callHistoryPreview, parseCallHistory } from "./call-history";
+import { previewEmojiFromRaw } from "./preview-emoji";
 import { canonicalTalkOperationType, isLineServiceChatOperation } from "./talk-operation";
 import { talkReadStateForMessages } from "./talk-read-state";
 import { normalizeJsonValue } from "./serialization";
@@ -2425,6 +2426,8 @@ async function normalizeTalkChat(chat: any, box: any, historyState = talkMessage
     }
   }
 
+  // The sidebar draws these images instead of the placeholder text.
+  const previewEmoji = rawLast ? previewEmojiFromRaw(preview, rawLast) : [];
   let avatarUrl = cdnUrl(chat?.raw?.picturePath);
   if (isDm) {
     const pictureVersion = talkProfileImageVersion(chat?.raw?.pictureStatus, chat?.raw?.picturePath);
@@ -2469,6 +2472,7 @@ async function normalizeTalkChat(chat: any, box: any, historyState = talkMessage
     isOfficialAccount,
     avatarUrl,
     preview,
+    ...(previewEmoji.length ? { previewEmoji } : {}),
     unread: Number(box?.unreadCount ?? 0),
     lastMessageTime: historyState === "new" ? 0 : talkBoxLastTime(box),
     favoriteTimestamp,
@@ -3124,12 +3128,15 @@ async function loadOpenChatList(persist = true, canPersist: () => boolean = () =
     }
     const last = status?.lastMessage?.message;
     if (last) rememberMessageMedia(last, true);
+    const preview = compactPreview(last?.text, last?.contentType, last);
+    const previewEmoji = last ? previewEmojiFromRaw(preview, last) : [];
     result.push({
       id: String(chat.mid),
       name: String(chat.name || "OpenChat"),
       kind: "openchat",
       avatarUrl: cdnUrl(chat?.raw?.chatImageObsHash),
-      preview: compactPreview(last?.text, last?.contentType, last),
+      preview,
+      ...(previewEmoji.length ? { previewEmoji } : {}),
       unread: Number(status?.otherStatus?.unreadMessageCount ?? 0),
       memberCount: Number(status?.otherStatus?.memberCount ?? 0),
       lastMessageTime: Number(last?.createdTime ?? 0),

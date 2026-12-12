@@ -1,9 +1,13 @@
+import type { InlineEmoji } from "../lib/inline-emoji";
+
 export type ChatKind = "dm" | "group" | "openchat";
 
 export type Chat = {
   id: string;
   name: string;
   subtitle: string;
+  /** LINE emoji that make up the whole preview, drawn instead of the text. */
+  previewEmoji?: InlineEmoji[];
   time: string;
   unread?: number;
   kind: ChatKind;

@@ -40,6 +40,35 @@ describe("LineyDatabase", () => {
     expect(db.restoreFlexPreviewsFromHistory(accountId)).toBe(0);
   });
 
+  test("attaches the emoji a preview is made of and ignores hidden newer messages", () => {
+    const root = mkdtempSync(join(tmpdir(), "liney-preview-emoji-test-"));
+    const db = new LineyDatabase(join(root, "liney.sqlite"));
+    const accountId = "test";
+    const product = "670e0cce840a8236ddd4ee4c";
+    const text = "(pleading Moon)";
+    const emojiRaw = { contentMetadata: { REPLACE: JSON.stringify({ sticon: { resources: [
+      { S: 0, E: text.length, productId: product, sticonId: "163", version: 1, resourceType: "STATIC" },
+    ] } }) } };
+    db.upsertChat(accountId, { id: "emoji", kind: "dm", name: "emoji", preview: text });
+    db.upsertChat(accountId, { id: "text", kind: "dm", name: "text", preview: "hello" });
+    db.upsertMessage(accountId, {
+      id: "m-emoji", chatId: "emoji", kind: "dm", text, contentType: 0, isMine: false,
+      createdTime: 200, raw: emojiRaw,
+    });
+    const byId = new Map(db.listChats(accountId).map((chat) => [chat.id, chat]));
+    expect(byId.get("emoji")?.previewEmoji).toEqual([
+      { start: 0, end: text.length, productId: product, sticonId: "163", resourceType: "STATIC" },
+    ]);
+    expect(byId.get("text")?.previewEmoji).toBeUndefined();
+
+    db.upsertMessage(accountId, {
+      id: "m-hidden", chatId: "emoji", kind: "dm", text: "ข้อความล่าสุดที่ซ่อน", contentType: 0,
+      isMine: false, createdTime: 300,
+    });
+    db.hideMessageForMe(accountId, "emoji", "dm", "m-hidden");
+    expect(db.listChats(accountId).find((chat) => chat.id === "emoji")?.previewEmoji?.length).toBe(1);
+  });
+
   test("a placeholder 1:1 name is repaired from the peer's incoming message, never from our own", () => {
     const root = mkdtempSync(join(tmpdir(), "liney-peer-name-test-"));
     const db = new LineyDatabase(join(root, "liney.sqlite"));

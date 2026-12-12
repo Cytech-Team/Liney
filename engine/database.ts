@@ -4,6 +4,7 @@ import { dirname } from "node:path";
 import { ensurePrivateDirectory } from "./secure-storage";
 import { normalizeJsonValue, parseJsonValue } from "./serialization";
 import { flexAltText } from "./flex";
+import { previewEmojiFromRaw, type PreviewEmoji } from "./preview-emoji";
 
 export type ChatKind = "dm" | "group" | "openchat";
 export type ChatHistoryState = "available" | "new" | "unavailable";
@@ -15,6 +16,8 @@ export type DatabaseChat = {
   name: string;
   avatarUrl?: string;
   preview?: string;
+  /** LINE emoji that make up the whole preview, so the sidebar can draw them. */
+  previewEmoji?: PreviewEmoji[];
   unread?: number;
   lastMessageTime?: number;
   memberCount?: number;
@@ -622,7 +625,7 @@ export class LineyDatabase {
     const rows = (kind
       ? this.db.query("SELECT * FROM chats WHERE account_id = ? AND kind = ? ORDER BY pinned DESC, last_message_time DESC").all(accountId, kind)
       : this.db.query("SELECT * FROM chats WHERE account_id = ? ORDER BY pinned DESC, last_message_time DESC").all(accountId)) as Record<string, unknown>[];
-    return rows.map((row) => ({
+    const chats = rows.map((row) => ({
       id: String(row.chat_id),
       kind: String(row.kind) as ChatKind,
       name: String(row.name),
@@ -639,6 +642,36 @@ export class LineyDatabase {
       historyState: (["available", "new", "unavailable"].includes(String(row.history_state)) ? String(row.history_state) : "available") as ChatHistoryState,
       raw: fromJson(row.raw_json),
     }));
+    return this.attachPreviewEmoji(accountId, chats);
+  }
+
+  /**
+   * Sidebar previews keep their text, but a LINE emoji preview needs the
+   * sticon ids from the newest message payload. Only chats whose preview could
+   * be an emoji placeholder are joined, so a normal list stays one query.
+   */
+  private attachPreviewEmoji(accountId: string, chats: DatabaseChat[]): DatabaseChat[] {
+    const candidates = chats.filter((chat) => chat.preview?.includes("("));
+    if (!candidates.length) return chats;
+    const rows = this.db.query([
+      "SELECT c.chat_id AS chat_id, m.raw_json AS raw_json",
+      "FROM chats c",
+      "JOIN messages m ON m.account_id = c.account_id AND m.chat_id = c.chat_id",
+      "  AND m.id = (SELECT latest.id FROM messages latest",
+      "    WHERE latest.account_id = c.account_id AND latest.chat_id = c.chat_id",
+      "      AND NOT EXISTS (SELECT 1 FROM hidden_messages h",
+      "        WHERE h.account_id = latest.account_id AND h.chat_id = latest.chat_id",
+      "          AND h.kind = latest.kind AND h.message_id = latest.id)",
+      "    ORDER BY latest.created_time DESC, latest.id DESC LIMIT 1)",
+      "WHERE c.account_id = ? AND c.preview LIKE '%(%'",
+    ].join("\n")).all(accountId) as Array<{ chat_id?: unknown; raw_json?: unknown }>;
+    if (!rows.length) return chats;
+    const rawByChat = new Map(rows.map((row) => [String(row.chat_id ?? ""), fromJson(row.raw_json)]));
+    return chats.map((chat) => {
+      if (!rawByChat.has(chat.id)) return chat;
+      const emoji = previewEmojiFromRaw(chat.preview, rawByChat.get(chat.id));
+      return emoji.length ? { ...chat, previewEmoji: emoji } : chat;
+    });
   }
 
   /** Repair legacy sidebar previews without touching messages, read counts or timestamps. */
@@ -738,7 +771,7 @@ export class LineyDatabase {
             )
           ORDER BY c.pinned DESC, c.last_message_time DESC
         `).all(accountId)) as Record<string, unknown>[];
-    return rows.map((row) => ({
+    const chats = rows.map((row) => ({
       id: String(row.chat_id),
       kind: String(row.kind) as ChatKind,
       name: String(row.name),
@@ -757,6 +790,7 @@ export class LineyDatabase {
         : (["available", "new", "unavailable"].includes(String(row.history_state)) ? String(row.history_state) : "new") as ChatHistoryState,
       raw: fromJson(row.raw_json),
     }));
+    return this.attachPreviewEmoji(accountId, chats);
   }
 
   upsertMessage(accountId: string, message: DatabaseMessage, serverId?: string): void {

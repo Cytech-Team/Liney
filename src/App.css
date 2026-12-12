@@ -135,6 +135,7 @@ button { border: 0; background: none; cursor: pointer; }
 .chat-title-line strong { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 750; }
 .chat-title-line time { flex: 0 0 auto; color: var(--subtle); font-size: 10px; }
 .chat-preview { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 11px; }
+.chat-preview-emoji { width: 18px; height: 18px; display: inline-block; object-fit: contain; vertical-align: -4px; }
 .unread-badge { min-width: 19px; height: 19px; padding: 0 5px; display: grid; place-items: center; border-radius: 99px; background: var(--green); color: #fff; font-size: 9px; font-weight: 800; box-shadow: 0 4px 10px rgba(32,201,110,.25); }
 .empty-list { color: var(--subtle); text-align: center; font-size: 12px; padding: 38px 12px; }
 

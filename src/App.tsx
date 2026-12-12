@@ -97,6 +97,7 @@ import { shouldNotifyMessage } from "./lib/notification-policy";
 import { LineServicesSettings } from "./components/LineServicesSettings";
 import { defaultDialCode, normalizePhoneE164 } from "./lib/phone";
 import { parseInlineEmoji, type InlineEmoji } from "./lib/inline-emoji";
+import { chatPreviewParts } from "./lib/chat-preview";
 import { buildMentionMetadata, mentionQueryAt, parseMessageMentions, type MentionCandidate, type MentionOption, type MessageMention } from "./lib/mentions";
 import { pendingNotificationJump } from "./lib/notification-jump";
 import { MarketingSite, type MarketingView } from "./marketing/MarketingSite";
@@ -116,7 +117,7 @@ type EngineState = "browser-mock" | "starting" | "ready" | "error";
 type AuthRecoveryState = { attempt: number; nextRetryMs: number };
 type CallState = "idle" | "incoming" | "acquiring" | "connecting" | "ringing" | "in-call" | "ending" | "ended" | "failed";
 const LINE_SYSTEM_ACCOUNT_MID = "u085311ecd9e3e3d74ae4c9f5437cbcb5";
-type LiveChatResult = { id: string; name: string; kind: "dm" | "group" | "openchat"; avatarUrl?: string; identityKey?: string; profileIdentityKey?: string; profileSnapshotTime?: number; profileFetchedAt?: number; raw?: Record<string, unknown>; preview?: string; unread?: number; lastMessageTime?: number; memberCount?: number; isOfficialAccount?: boolean; pinned?: boolean; favoriteTimestamp?: number; statusMessage?: string; isFavorite?: boolean; favoriteTime?: number; historyState?: "available" | "new" | "unavailable" };
+type LiveChatResult = { id: string; name: string; kind: "dm" | "group" | "openchat"; avatarUrl?: string; identityKey?: string; profileIdentityKey?: string; profileSnapshotTime?: number; profileFetchedAt?: number; raw?: Record<string, unknown>; preview?: string; previewEmoji?: InlineEmoji[]; unread?: number; lastMessageTime?: number; memberCount?: number; isOfficialAccount?: boolean; pinned?: boolean; favoriteTimestamp?: number; statusMessage?: string; isFavorite?: boolean; favoriteTime?: number; historyState?: "available" | "new" | "unavailable" };
 type HistoryCandidate = { id: string; name: string; messageCount: number; latestMessageTime: number };
 type LiveMessageResult = {
   id: string;
@@ -250,6 +251,21 @@ function lineEmojiUrl(emoji: { productId: string; sticonId: string; resourceType
   // Animated LINE Emoji ship as a separate `_animation.png` asset.
   const suffix = emoji.resourceType === "ANIMATION" ? "_animation" : "";
   return `https://stickershop.line-scdn.net/sticonshop/v1/sticon/${encodeURIComponent(emoji.productId)}/android/${encodeURIComponent(emoji.sticonId)}${suffix}.png`;
+}
+
+/** Draws the LINE emoji a chat preview is made of instead of its placeholder text. */
+function ChatPreviewEmoji({ text, emoji }: { text: string; emoji: InlineEmoji[] }) {
+  return <>{chatPreviewParts(text, emoji).map((part, index) => part.type === "emoji"
+    ? <img
+        key={`e${index}`}
+        className="chat-preview-emoji"
+        src={lineEmojiUrl(part.emoji)}
+        alt=""
+        loading="lazy"
+        draggable={false}
+        referrerPolicy="no-referrer"
+      />
+    : <span key={`t${index}`}>{part.text}</span>)}</>;
 }
 
 // LINE's bundled emoji set is not a Shop product, so it can never show up in
@@ -533,18 +549,21 @@ function hasReadableChatHistory(chat: Pick<Chat, "id" | "historyState" | "lastMe
 function mapLiveChatResult(item: LiveChatResult, index: number): Chat {
   const lineSystemAccount = item.id === LINE_SYSTEM_ACCOUNT_MID;
   const profile = liveProfileMetadata(item);
-  return {
-    id: item.id,
-    name: isUnresolvedGroupResult(item) ? "กลุ่มเก่า (ไม่ทราบชื่อ)" : item.name,
-    subtitle: isUnresolvedGroupResult(item)
-      ? "LINE ไม่ส่งข้อมูลกลุ่มและประวัติเก่ากลับมา"
-      : lineSystemAccount
+  const subtitle = isUnresolvedGroupResult(item)
+    ? "LINE ไม่ส่งข้อมูลกลุ่มและประวัติเก่ากลับมา"
+    : lineSystemAccount
       ? (item.preview || "บัญชีระบบ LINE · อ่าน payload ผ่าน Talk API ไม่ได้")
       : item.historyState === "new"
         ? "ยังไม่เคยแชท"
         : item.historyState === "unavailable"
           ? (item.preview || "ประวัติเก่าอ่านไม่ได้ · Live mode")
-          : item.preview || (item.kind === "openchat" ? "OpenChat" : item.kind === "dm" ? "เพื่อน · LINE" : "กลุ่ม · LINE"),
+          : item.preview || (item.kind === "openchat" ? "OpenChat" : item.kind === "dm" ? "เพื่อน · LINE" : "กลุ่ม · LINE");
+  const previewEmoji = item.previewEmoji?.length && subtitle === item.preview ? item.previewEmoji : undefined;
+  return {
+    id: item.id,
+    name: isUnresolvedGroupResult(item) ? "กลุ่มเก่า (ไม่ทราบชื่อ)" : item.name,
+    subtitle,
+    ...(previewEmoji ? { previewEmoji } : {}),
     detail: item.kind === "openchat"
       ? `OpenChat${item.memberCount ? ` · ${item.memberCount.toLocaleString("th-TH")} คน` : ""}`
       : lineSystemAccount
@@ -593,6 +612,7 @@ function sortLiveChats(chats: Chat[]): Chat[] {
       avatar: hasUsefulName(primaryName) ? primary.avatar : secondary.avatar || initials(name),
       avatarUrl: primary.avatarUrl || secondary.avatarUrl,
       subtitle: primary.subtitle || secondary.subtitle,
+      previewEmoji: primary.subtitle ? primary.previewEmoji : secondary.previewEmoji,
       lastMessageTime: Math.max(currentTime, incomingTime),
     });
   }
@@ -1643,6 +1663,10 @@ function MainApp() {
         const chatId = String(raw.chatId ?? "").trim();
         const contentType = Number(raw.contentType ?? 0);
         const preview = liveMessagePreview(raw);
+        // A preview that is exactly the message text can draw its LINE emoji.
+        const previewEmoji = preview && preview === String(raw.text ?? "").trim()
+          ? parseInlineEmoji(raw.text, raw.raw)
+          : [];
         const eventMessageId = String(raw.id ?? raw.localId ?? "").trim();
         const rawEventSource = String(event.source ?? "");
         const systemNotificationTracked = rawEventSource === "talk-system" || Boolean(raw.systemNotificationTracked);
@@ -1697,6 +1721,7 @@ function MainApp() {
                 ? {
                   ...chat,
                   subtitle: preview,
+                  previewEmoji: previewEmoji.length ? previewEmoji : undefined,
                   time: formatListTime(raw.createdTime || Date.now()),
                   lastMessageTime: Math.max(chat.lastMessageTime ?? 0, raw.createdTime || Date.now()),
                   historyState: "available",
@@ -1713,6 +1738,7 @@ function MainApp() {
                 next = [...current, {
                   ...friend,
                   subtitle: preview,
+                  previewEmoji: previewEmoji.length ? previewEmoji : undefined,
                   time: formatListTime(raw.createdTime || Date.now()),
                   lastMessageTime: raw.createdTime || Date.now(),
                   historyState: "available",
@@ -2625,12 +2651,16 @@ function MainApp() {
         if (discoveredUnread > 0) {
           const latestRemote = sorted.at(-1);
           const latestPreview = latestRemote ? liveMessagePreview(latestRemote) : chat.subtitle;
+          const latestPreviewEmoji = latestRemote && latestPreview === String(latestRemote.text ?? "").trim()
+            ? parseInlineEmoji(latestRemote.text, latestRemote.raw)
+            : [];
           const latestTime = Number(latestRemote?.createdTime ?? chat.lastMessageTime ?? Date.now());
           setLiveChats((current) => {
             if (!current) return current;
             const next = sortLiveChats(current.map((item) => item.id === chat.id ? {
               ...item,
               subtitle: latestPreview || item.subtitle,
+              previewEmoji: latestPreviewEmoji.length ? latestPreviewEmoji : undefined,
               time: formatListTime(latestTime),
               lastMessageTime: Math.max(item.lastMessageTime ?? 0, latestTime),
               unread: (item.unread ?? 0) + discoveredUnread,
@@ -4893,7 +4923,7 @@ function ChatList({
                 </span>
               </span>
               <span className="chat-preview-line">
-                <span className="chat-preview">{td(chat.subtitle)}</span>
+                <span className="chat-preview">{chat.previewEmoji?.length ? <ChatPreviewEmoji text={chat.subtitle} emoji={chat.previewEmoji} /> : td(chat.subtitle)}</span>
                 {chat.unread ? <span className="unread-badge">{chat.unread > 99 ? "99+" : chat.unread}</span> : null}
               </span>
             </span>
