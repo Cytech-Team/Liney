@@ -12,8 +12,12 @@ normal installs.
   and signature metadata. The updater verifies these before downloading.
 - `electron/main.mjs` resolves the feed via `electron/updater-config.mjs`:
   - dev (`!app.isPackaged`) → `unconfigured`, reason "disabled in development".
-  - packaged non-AppImage (deb/rpm/flatpak, no `$APPIMAGE`) → `unconfigured`,
-    reason "requires AppImage". Those formats update via apt/dnf/flatpak.
+  - AppImage uses the existing `electron-updater` download/install flow.
+  - DEB packages are discovered through the GitHub Releases API and downloaded
+    to the system temporary directory for the user to install with the system
+    package manager.
+  - RPM, Flatpak and other formats are checked through the GitHub Releases API
+    and expose the matching release page instead of attempting in-app installs.
   - packaged AppImage, no env override → `configured: true`, provider `github`.
   - packaged AppImage + `LINEY_UPDATE_FEED_URL` → `configured: true`,
     provider `generic`, URL `${feed}/${channel}/` expecting `latest-linux.yml`.

@@ -66,14 +66,14 @@ describe("resolveUpdaterConfig", () => {
         updateChannelEnv: "stable",
       });
       expect(result.configured).toBe(true);
-      expect(result.installer).toBe("package");
+      expect(result.installer).toBe(packageKind === "deb" ? "package" : "release");
       expect(result.packageKind).toBe(packageKind);
       expect(result.provider).toBe("github");
       expect(result.displayChannel).toBe("stable");
     }
   });
 
-  test("uses a generic package feed without the electron-updater prefix logic", () => {
+  test("uses the GitHub API for deb packages instead of a custom package feed", () => {
     const result = resolveUpdaterConfig({
       isPackaged: true,
       appImagePath: undefined,
@@ -82,12 +82,13 @@ describe("resolveUpdaterConfig", () => {
       updateChannelEnv: "preview",
     });
     expect(result.configured).toBe(true);
-    expect(result.provider).toBe("generic");
-    expect(result.url).toBe("https://updates.example.com/preview/");
+    expect(result.provider).toBe("github");
+    expect(result.owner).toBe("Cytech-Team");
+    expect(result.repo).toBe("Liney");
     expect(result.installer).toBe("package");
   });
 
-  test("marks flatpak updates as system-managed", () => {
+  test("uses release-link-only updates for flatpak", () => {
     const result = resolveUpdaterConfig({
       isPackaged: true,
       appImagePath: undefined,
@@ -95,9 +96,10 @@ describe("resolveUpdaterConfig", () => {
       feedUrlEnv: "",
       updateChannelEnv: "stable",
     });
-    expect(result.configured).toBe(false);
-    expect(result.managed).toBe(true);
-    expect(result.reason).toMatch(/Flathub/i);
+    expect(result.configured).toBe(true);
+    expect(result.managed).toBeFalsy();
+    expect(result.installer).toBe("release");
+    expect(result.provider).toBe("github");
   });
 
   test("custom generic feed keeps channel in URL and default yml name", () => {

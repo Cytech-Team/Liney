@@ -28,45 +28,50 @@ export function resolveUpdaterConfig({ isPackaged, appImagePath, packageKind = "
 
   if (kind === "flatpak") {
     return {
-      configured: false,
-      managed: true,
+      configured: true,
+      managed: false,
       displayChannel,
       allowPrerelease,
       autoUpdaterChannel: null,
+      provider: "github",
+      owner: DEFAULT_OWNER,
+      repo: DEFAULT_REPO,
+      installer: "release",
       packageKind: "flatpak",
-      reason: "Flatpak updates are handled by Flathub or your software center",
+      reason: null,
     };
   }
 
   if (kind === "deb" || kind === "rpm") {
-    const feedBase = String(feedUrlEnv || "").trim().replace(/\/+$/, "");
-    return feedBase
-      ? {
-          configured: true,
-          provider: "generic",
-          url: `${feedBase}/${displayChannel}/`,
-          displayChannel,
-          allowPrerelease,
-          autoUpdaterChannel: null,
-          installer: "package",
-          packageKind: kind,
-          reason: null,
-        }
-      : {
-          configured: true,
-          provider: "github",
-          owner: DEFAULT_OWNER,
-          repo: DEFAULT_REPO,
-          displayChannel,
-          allowPrerelease,
-          autoUpdaterChannel: null,
-          installer: "package",
-          packageKind: kind,
-          reason: null,
-        };
+    return {
+      configured: true,
+      provider: "github",
+      owner: DEFAULT_OWNER,
+      repo: DEFAULT_REPO,
+      displayChannel,
+      allowPrerelease,
+      autoUpdaterChannel: null,
+      installer: kind === "deb" ? "package" : "release",
+      packageKind: kind,
+      reason: null,
+    };
   }
 
   if (kind !== "appimage") {
+    if (kind) {
+      return {
+        configured: true,
+        provider: "github",
+        owner: DEFAULT_OWNER,
+        repo: DEFAULT_REPO,
+        displayChannel,
+        allowPrerelease,
+        autoUpdaterChannel: null,
+        installer: "release",
+        packageKind: kind,
+        reason: null,
+      };
+    }
     return {
       configured: false,
       displayChannel,

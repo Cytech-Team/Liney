@@ -14,11 +14,10 @@ import { fileURLToPath } from "node:url";
 import { execFile, execFileSync } from "node:child_process";
 import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
-import semver from "semver";
 import { getEditActionCalls, hasNativeEditShortcuts, installFindShortcut, installNativeEditMenu, installNativeEditShortcuts, installQuitShortcut, resetEditActionCalls } from "./edit-menu.mjs";
 import { resolveUpdaterConfig } from "./updater-config.mjs";
 import {
-  assetEntry, detectSystemPackage, parseLatestYml, selectLatestRelease, systemInstallCommand, updateAssetName,
+  detectSystemPackage, selectLatestRelease, systemInstallCommand, updateAssetName,
 } from "./package-updater.mjs";
 import { channelFromManifest, resolveRuntimePaths } from "./runtime-paths.mjs";
 import { isPermittedNavigation } from "./navigation.mjs";
@@ -148,6 +147,7 @@ let updateState = {
   packageKind: updaterConfig.packageKind ?? null,
   managed: Boolean(updaterConfig.managed),
   availableVersion: null,
+  releaseUrl: null,
   releaseNotes: "",
   percent: 0,
   error: null,
@@ -231,7 +231,11 @@ function configureUpdater() {
   return true;
 }
 async function checkForUpdates() {
+  if (updaterConfig.installer === "appimage" && updaterConfig.provider === "github") {
+    return checkAppImageUpdate();
+  }
   if (updaterConfig.installer === "package") return checkPackageUpdate();
+  if (updaterConfig.installer === "release") return checkPackageUpdate();
   if (!updateConfigured) {
     const reason = updaterConfig.reason || "Update feed is not configured";
     publishUpdateState({ status: "unconfigured", error: reason });
@@ -287,18 +291,6 @@ function updateHeaders() {
   return { "User-Agent": `Liney/${appVersion}`, Accept: "application/vnd.github+json" };
 }
 
-async function fetchUpdateText(url) {
-  const response = await net.fetch(url, { headers: updateHeaders(), redirect: "follow" });
-  if (!response.ok) throw new Error(`Update feed returned HTTP ${response.status}`);
-  return response.text();
-}
-
-async function readLatestManifest(url) {
-  const latest = parseLatestYml(await fetchUpdateText(url));
-  if (!latest.version) throw new Error("Update manifest is invalid");
-  return latest;
-}
-
 function githubRepoBase() {
   return `https://github.com/${updaterConfig.owner || "Cytech-Team"}/${updaterConfig.repo || "Liney"}`;
 }
@@ -307,59 +299,71 @@ function githubAssetUrl(tag, name) {
   return `${githubRepoBase()}/releases/download/${tag}/${encodeURIComponent(name)}`;
 }
 
+async function checkAppImageUpdate() {
+  publishUpdateState({ status: "checking", error: null });
+  try {
+    const api = `https://api.github.com/repos/${updaterConfig.owner || "Cytech-Team"}/${updaterConfig.repo || "Liney"}/releases?per_page=40`;
+    const response = await net.fetch(api, { headers: updateHeaders() });
+    if (!response.ok) throw new Error(`GitHub releases returned HTTP ${response.status}`);
+    const release = selectLatestRelease(await response.json(), {
+      channel: updaterConfig.displayChannel,
+      currentVersion: appVersion,
+    });
+    if (!release) {
+      publishUpdateState({ status: "current", availableVersion: null, releaseNotes: "", releaseUrl: null, percent: 0, error: null });
+      return updateState;
+    }
+    await autoUpdater.checkForUpdates();
+    return updateState;
+  } catch (error) {
+    publishUpdateState({ status: "error", availableVersion: null, releaseUrl: null, error: String(error?.message || error).slice(0, 500) });
+    return updateState;
+  }
+}
+
 async function checkPackageUpdate() {
   publishUpdateState({ status: "checking", error: null });
   try {
-    let version = "";
-    let releaseNotes = "";
-    let manifestUrl = "";
-    let assetName = "";
-    let asset = null;
-    let downloadUrl = "";
-    let tag = "";
-    if (updaterConfig.provider === "generic" && updaterConfig.url) {
-      manifestUrl = `${updaterConfig.url}latest-linux.yml`;
-      const latest = await readLatestManifest(manifestUrl);
-      if (!semver.gt(latest.version, appVersion)) {
-        packageUpdate = null;
-        publishUpdateState({ status: "current", availableVersion: null, releaseNotes: "", percent: 0, error: null });
-        return updateState;
-      }
-      version = latest.version;
-      tag = `v${version}`;
-      assetName = updateAssetName(updaterConfig.packageKind, version);
-      asset = assetEntry(latest, assetName);
-      downloadUrl = /^https?:\/\//i.test(asset?.url ?? "")
-        ? asset.url
-        : `${updaterConfig.url}${encodeURIComponent(assetName)}`;
-    } else {
-      const api = `https://api.github.com/repos/${updaterConfig.owner || "Cytech-Team"}/${updaterConfig.repo || "Liney"}/releases?per_page=40`;
-      const response = await net.fetch(api, { headers: updateHeaders() });
-      if (!response.ok) throw new Error(`GitHub releases returned HTTP ${response.status}`);
-      const release = selectLatestRelease(await response.json(), {
-        channel: updaterConfig.displayChannel,
-        currentVersion: appVersion,
-      });
-      if (!release) {
-        packageUpdate = null;
-        publishUpdateState({ status: "current", availableVersion: null, releaseNotes: "", percent: 0, error: null });
-        return updateState;
-      }
-      version = release.version;
-      tag = release.tag_name || `v${version}`;
-      releaseNotes = String(release.body ?? "");
-      assetName = updateAssetName(updaterConfig.packageKind, version);
-      manifestUrl = `${githubRepoBase()}/releases/download/${tag}/latest-linux.yml`;
-      const latest = await readLatestManifest(manifestUrl);
-      asset = assetEntry(latest, assetName);
-      downloadUrl = githubAssetUrl(tag, assetName);
+    const api = `https://api.github.com/repos/${updaterConfig.owner || "Cytech-Team"}/${updaterConfig.repo || "Liney"}/releases?per_page=40`;
+    const response = await net.fetch(api, { headers: updateHeaders() });
+    if (!response.ok) throw new Error(`GitHub releases returned HTTP ${response.status}`);
+    const release = selectLatestRelease(await response.json(), {
+      channel: updaterConfig.displayChannel,
+      currentVersion: appVersion,
+    });
+    if (!release) {
+      packageUpdate = null;
+      publishUpdateState({ status: "current", availableVersion: null, releaseNotes: "", releaseUrl: null, percent: 0, error: null });
+      return updateState;
     }
-    if (!asset) throw new Error(`No ${assetName || "update asset"} in the release manifest`);
-    packageUpdate = { version, releaseNotes, asset, url: downloadUrl, file: null };
+    const version = release.version;
+    const tag = release.tag_name || `v${version}`;
+    const releaseNotes = String(release.body ?? "");
+    const releaseUrl = String(release.html_url || `${githubRepoBase()}/releases/tag/${encodeURIComponent(tag)}`);
+    const assetName = updateAssetName(updaterConfig.packageKind, version);
+    const asset = Array.isArray(release.assets)
+      ? release.assets.find(item => String(item?.name || "") === assetName) ?? null
+      : null;
+    if (updaterConfig.packageKind === "deb" && !asset) {
+      throw new Error(`No ${assetName || ".deb package"} in the GitHub release`);
+    }
+    packageUpdate = {
+      version,
+      releaseNotes,
+      releaseUrl,
+      asset: asset ? {
+        url: String(asset.name || assetName),
+        sha512: "",
+        size: Number(asset.size || 0),
+      } : null,
+      url: String(asset?.browser_download_url || (assetName ? githubAssetUrl(tag, assetName) : releaseUrl)),
+      file: null,
+    };
     publishUpdateState({
       status: "available",
       availableVersion: version,
       releaseNotes,
+      releaseUrl,
       percent: 0,
       error: null,
     });
@@ -372,7 +376,7 @@ async function checkPackageUpdate() {
 }
 
 async function downloadVerified(url, destination, expectedSha, expectedSize, onProgress) {
-  if (!expectedSha) throw new Error("Update manifest has no SHA-512 checksum");
+  if (!expectedSha && !expectedSize) throw new Error("Update package has no verification metadata");
   const response = await net.fetch(url, { headers: updateHeaders(), redirect: "follow" });
   if (!response.ok || !response.body) throw new Error(`Download failed (HTTP ${response.status})`);
   const total = Number(response.headers.get("content-length") || expectedSize || 0);
@@ -408,9 +412,13 @@ async function downloadPackageUpdate() {
   if (!packageUpdate || updateState.status !== "available") {
     throw new Error("No verified package update is available to download");
   }
-  const folder = path.join(stateDir, "updates");
-  await mkdir(folder, { recursive: true, mode: 0o700 });
-  const destination = path.join(folder, path.basename(packageUpdate.asset.url));
+  if (updaterConfig.packageKind !== "deb") {
+    await shell.openExternal(packageUpdate.releaseUrl);
+    return updateState;
+  }
+  const folder = app.getPath("temp");
+  const destinationName = packageUpdate.asset?.url || `Liney-${packageUpdate.version}-amd64.deb`;
+  const destination = path.join(folder, path.basename(destinationName));
   const temporary = destination + ".part";
   try { unlinkSync(temporary); } catch { /* absent */ }
   publishUpdateState({ status: "downloading", percent: 0, error: null });
@@ -429,6 +437,21 @@ async function downloadPackageUpdate() {
 
 async function installPackageUpdate() {
   if (!packageUpdate?.file) throw new Error("Update has not been downloaded and verified");
+  if (updaterConfig.packageKind === "deb") {
+    const choice = await dialog.showMessageBox({
+      type: "question",
+      buttons: ["Open system package manager", "Cancel"],
+      defaultId: 0,
+      cancelId: 1,
+      title: "Install Liney update",
+      message: `Install Liney ${packageUpdate.version}?`,
+      detail: `The downloaded package is at:\n${packageUpdate.file}`,
+    });
+    if (choice.response !== 0) return false;
+    const failure = await shell.openPath(packageUpdate.file);
+    if (failure) throw new Error(`Could not open the package manager: ${failure}`);
+    return true;
+  }
   let tool = "auto";
   if (updaterConfig.packageKind === "rpm") {
     tool = commandAvailable("dnf") ? "dnf" : commandAvailable("zypper") ? "zypper" : "rpm";
@@ -704,6 +727,10 @@ async function runDesktopCommand(command,args={},owner=null) {
       return checkForUpdates();
     case "download_update":
       if (updaterConfig.installer === "package") return downloadPackageUpdate();
+      if (updaterConfig.installer === "release") {
+        if (packageUpdate?.releaseUrl) await shell.openExternal(packageUpdate.releaseUrl);
+        return updateState;
+      }
       if (!updateConfigured || updateState.status !== "available") throw new Error("No verified update is available to download");
       publishUpdateState({ status: "downloading", percent: 0, error: null });
       await autoUpdater.downloadUpdate();
