@@ -1,193 +1,308 @@
-The Liney License 1.0 (TLL-1.0)
-SPDX-License-Identifier: LicenseRef-TLL-1.0
+The Liney License 1.1 (TLL-1.1)
+SPDX-License-Identifier: LicenseRef-TLL-1.1
 
 Copyright (c) 2026 Cytech Team Development and Liney contributors
 
-This is a custom source-available license. It is not the GNU General Public
-License, it is not an OSI-approved Open Source license, and it must not be
-described as GPL-3.0. If a file, dependency, or bundled component contains a
-different license notice, that notice governs that component.
+This is a custom Source-Available License. It is not the GNU General Public
+License (GPL), and it is not an OSI-approved Open Source License.
+
+If a file, dependency, or bundled component contains a separate license
+notice, that notice governs that component.
 
 1. Definitions
 ==============
 
 "Liney" means the original software, source code, documentation, artwork,
-and other material identified by the Liney maintainers as covered by this
-license.
+and other materials identified by the Maintainers as part of the official
+Liney project.
 
-"Covered Work" means Liney and a modified work that contains or is derived
-from material covered by this license.
+"Official Repository" means any repository, organization, or source-control
+location designated by Cytech Team Development or the Maintainers as an
+official Liney project repository.
 
-"You" means any person or organization exercising rights under this license.
+"Maintainers" means Cytech Team Development and the individuals or entities
+authorized to maintain, develop, and distribute the official Liney project.
 
-"Maintainers" means Cytech Team Development and the copyright holders who
-publish or maintain the official Liney project.
+"Covered Work" means Liney and any work that contains, incorporates, modifies,
+or is derived from copyrightable material covered by this License.
 
-"Formal Compliance Notice" means a notice published by the Maintainers after
-reasonably verifying a written request from LINE, LY Corporation, or a person
-authorized to represent the relevant rights holder. A message from an unknown
-third party is not a Formal Compliance Notice by itself.
+"Contribution" means any code, patch, documentation, artwork, design,
+configuration, or other material intentionally submitted to an Official
+Repository for consideration, review, modification, or inclusion in Liney.
+
+"Contributor" means any individual or legal entity submitting a Contribution.
+
+"Third-Party Material" means material owned by someone other than the
+Contributor or Maintainers, including external libraries, assets, and code.
+
+"Formal Compliance Notice" means a written request from LINE, LY Corporation,
+or a verified authorized representative concerning the Liney project, its
+branding, distribution, functionality, or relationship with LINE services.
 
 2. Permission
 =============
 
-Subject to the conditions in this license, the Maintainers grant You a
+Subject to the conditions in this License, the copyright holders grant You a
 worldwide, royalty-free, non-exclusive license to:
 
-* use Liney for personal, educational, research, internal, or commercial
+* use Liney for personal, educational, research, internal, and commercial
   purposes;
-* study the source code;
-* build Liney from source;
-* modify Liney;
+* study and inspect the source code;
+* build and execute Liney;
+* modify and adapt Liney;
 * create Covered Works and forks; and
-* redistribute unmodified or modified copies of a Covered Work.
+* redistribute unmodified or modified Covered Works, subject to Section 3.
 
-This permission is granted for the duration of the applicable copyright and
-only for rights that the relevant copyright holders are able to license.
+This permission applies only to rights that the relevant copyright holders
+are legally able to license.
 
-3. Redistribution conditions
+3. Redistribution Conditions
 ============================
 
 When You redistribute Liney or a Covered Work, You must:
 
-1. provide a copy of this license;
+1. include a copy of this License or the applicable version of this License;
 2. preserve applicable copyright, attribution, and disclaimer notices;
-3. clearly identify material changes made by You;
+3. clearly identify material modifications;
 4. make the corresponding source code of the Liney-covered portions available
-   to recipients under this license; and
-5. avoid presenting a modified build as an official Liney release unless the
-   Maintainers have authorized that representation.
+   to recipients under this License; and
+5. not misrepresent modified versions as official Liney releases without
+   written authorization from the Maintainers.
 
-Forks are allowed. A fork may use a different project name, package name,
-repository, and visual identity, subject to the branding terms below.
+Forks are permitted. Forks may use different project names, package names,
+repository names, and visual identities, subject to Section 4.
 
-4. Liney branding
-=================
+This Section does not automatically apply TLL to independent Third-Party
+Material.
 
-The name "Liney", the Liney wordmark, the penguin mascot, the supplied Liney
-artwork, and other original Liney branding are project identifiers. This
-license grants no trademark or branding rights beyond the right to accurately
-identify an unmodified Covered Work as Liney.
-
-You may state that a product is based on Liney, but You must not imply that a
-fork is an official release, is maintained by Cytech Team Development, or is
-endorsed by the Maintainers without written permission.
-
-LINE, the LINE name, LINE logos, LINE characters, and related marks and
-copyrighted assets belong to their respective rights holders. This license
-does not grant rights to those marks or assets.
-
-5. LINE and LY Corporation independence notice
-================================================
-
-Liney is an independent project. It is not affiliated with, authorized by,
-endorsed by, sponsored by, or officially associated with LY Corporation or
-the official LINE application unless a separate written agreement says so.
-
-Liney may use unofficial software, protocols, compatibility layers, or
-libraries to communicate with LINE services. Such use may stop working, may
-be restricted by LINE, and may be affected by LINE's Terms of Service or
-other policies. This license does not grant permission from LINE or LY
-Corporation to access or use their services.
-
-6. Cooperation and compliance requests
-=======================================
-
-The Maintainers are willing to discuss reasonable requests concerning
-branding, trademarks, security, protocol behavior, distribution, features,
-advertising, official notices, licensing, compatibility, or cooperation.
-
-After receiving and reasonably verifying a formal request from LINE, LY
-Corporation, or an authorized representative, the Maintainers may publish a
-Formal Compliance Notice with its scope and effective date. Depending on the
-request, the Maintainers may:
-
-* stop publishing public releases;
-* stop public development or make official repositories private;
-* remove or restrict affected functionality;
-* change the backend or migrate to an official API or SDK;
-* add an authorized notice, promotion, or advertising placement;
-* continue future development privately or under different terms; or
-* discontinue the project.
-
-If a Formal Compliance Notice expressly applies to further public
-redistribution of a Covered Work, You must stop further public redistribution
-of the affected Covered Work, remove the affected functionality where
-specified, or otherwise follow the scope of the notice. The notice does not
-require You to erase historical knowledge or physically delete copies that
-You already received.
-
-This section does not retroactively change the license of a copy that was
-lawfully distributed before the effective date of a Formal Compliance Notice.
-It also cannot change the license of independent third-party code.
-
-7. Third-party components
-=========================
-
-Third-party libraries, protocols, assets, and generated components are not
-relicensed under TLL-1.0 merely because they are used, bundled, or referenced
-by Liney. Each component remains governed by its own license and copyright
-notice.
-
-In particular, the license of the LINEJS dependency is selected by its
-copyright holders and is separate from this license. You must review and
-follow the licenses of dependencies before redistributing a build.
-
-8. Contributions
-=================
-
-By intentionally submitting code, documentation, artwork, or another work to
-the official Liney project for inclusion, You grant the Maintainers a
-worldwide, perpetual, non-exclusive, royalty-free, irrevocable license to
-use, reproduce, modify, publish, distribute, sublicense, and relicense that
-contribution as part of Liney.
-
-This contribution license includes the right to include the contribution in
-public, private, source-available, differently licensed, officially
-authorized, or closed-source future versions of Liney. You retain ownership
-of Your contribution unless a separate written agreement transfers it.
-
-By submitting a contribution, You represent that You have the right to grant
-these permissions and that the contribution does not knowingly violate a
-third party's rights.
-
-9. Future versions
-==================
-
-The copyright holders may release future versions of Liney under TLL-1.0,
-another source-available license, an open-source license, a private or
-closed-source model, a license agreed with LINE or LY Corporation, or no
-license at all.
-
-Changing the terms for a future version does not automatically change the
-terms applicable to a copy that was already lawfully distributed under this
-license.
-
-10. Disclaimer of warranty
+4. Branding and Trademarks
 ==========================
 
-TO THE MAXIMUM EXTENT PERMITTED BY APPLICABLE LAW, LINEY IS PROVIDED "AS IS"
-AND WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, WHETHER EXPRESS, IMPLIED,
-OR STATUTORY. THE MAINTAINERS DISCLAIM WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE, TITLE, NON-INFRINGEMENT, AVAILABILITY,
-SECURITY, ACCURACY, AND CONTINUED COMPATIBILITY WITH LINE SERVICES.
+The Liney name, wordmark, penguin mascot, original artwork, and other project
+identifiers remain the property of their respective rights holders.
 
-11. Limitation of liability
+This License does not grant ownership of or unrestricted trademark rights to
+these identifiers.
+
+You may refer to Liney when accurately identifying the original project,
+state that Your software is based on Liney, and create a fork with different
+branding and visual identity.
+
+You must not imply that Your fork is an official Liney release, maintained by
+Cytech Team Development, or endorsed by the Maintainers without written
+permission.
+
+LINE names, logos, characters, and related trademarks belong to their
+respective rights holders.
+
+5. LINE and LY Corporation Independence
+========================================
+
+Liney is an independent project.
+
+Unless a separate written agreement states otherwise, Liney is not affiliated
+with, authorized by, endorsed by, sponsored by, or officially associated with
+LY Corporation or the official LINE application.
+
+Liney may use unofficial protocols, software, compatibility layers, or
+libraries to communicate with LINE services. Such functionality may stop
+working, become restricted, or be affected by LINE's Terms of Service and
+other applicable policies.
+
+This License does not grant permission from LINE or LY Corporation to access,
+use, or interact with their services.
+
+6. Contributions and Pull Requests
+==================================
+
+6.1. Automatic Contribution Acceptance
+
+Every Pull Request submitted to an Official Repository is subject to the
+Contribution Terms of this License.
+
+By opening or submitting a Pull Request, the Contributor expressly agrees to
+these terms. This agreement is intended to take effect when the Pull Request
+is submitted, before review or merging, and applies regardless of whether the
+Pull Request is accepted, rejected, merged, closed, or withdrawn.
+
+The Contributor acknowledges that submitting a Pull Request constitutes
+submission of the proposed Contribution for consideration and potential use
+by the Liney project.
+
+6.2. Contribution License Grant
+
+The Contributor retains ownership of their original copyright.
+
+However, by submitting a Contribution, the Contributor grants the Maintainers
+a perpetual, worldwide, non-exclusive, royalty-free, irrevocable, transferable,
+and sublicensable license to:
+
+1. use and reproduce the Contribution;
+2. modify, adapt, and create derivative works;
+3. incorporate the Contribution into Liney;
+4. publish and distribute the Contribution;
+5. use the Contribution in public or private versions;
+6. sublicense the Contribution;
+7. relicense the Contribution under different licensing terms;
+8. use the Contribution in source-available, open-source, proprietary, or
+   closed-source versions of Liney; and
+9. continue using the Contribution even if the original Pull Request is
+   closed or withdrawn.
+
+These rights do not transfer ownership of the Contributor's copyright.
+
+The Contributor remains free to use, modify, publish, and license their
+original work independently, subject to any applicable third-party rights.
+
+6.3. TLL Inbound and Outbound
+
+Contributions submitted to an Official Repository for inclusion in Liney are
+submitted under TLL.
+
+Upon incorporation into the official Liney project, the Contribution is
+distributed under TLL unless the Maintainers expressly agree otherwise in
+writing.
+
+The additional rights granted to the Maintainers under Section 6.2 are
+independent of the ordinary permissions granted to recipients under TLL.
+
+6.4. Contributor Authority
+
+By submitting a Contribution, the Contributor represents that:
+
+1. they have the legal authority to submit the Contribution;
+2. they have the right to grant the permissions described in this Section;
+3. their Contribution does not knowingly infringe another party's intellectual
+   property rights; and
+4. any Third-Party Material has been properly identified and is used under
+   compatible permissions.
+
+If the Contributor submits material on behalf of an employer or another
+organization, the Contributor represents that they have obtained the necessary
+authorization.
+
+6.5. No Requirement to Merge
+
+The Maintainers are not required to accept, review, merge, maintain, or
+distribute any Contribution.
+
+A closed, rejected, or withdrawn Pull Request does not automatically
+terminate the rights already granted under this Section.
+
+7. Third-Party Components
+=========================
+
+Third-Party Material is not automatically relicensed under TLL merely because
+it is submitted, used, bundled, referenced, or incorporated into Liney.
+
+Each Third-Party component remains governed by its own copyright and
+applicable license.
+
+Contributors must identify relevant Third-Party Material and provide its
+applicable license information when submitting it.
+
+The Maintainers may reject, remove, replace, or separately license
+Third-Party Material when necessary.
+
+In particular, the license of LINEJS and other external dependencies is
+determined by their respective copyright holders and remains separate from
+TLL.
+
+8. Scope of Covered Works
+=========================
+
+A work that incorporates, modifies, or derives from copyrightable Liney
+material may constitute a Covered Work.
+
+Merely communicating with Liney through an API, network protocol,
+command-line interface, inter-process communication, or another independent
+interface does not automatically make an otherwise independent program a
+Covered Work.
+
+The actual copyrightable material incorporated into a work determines the
+applicable scope.
+
+Nothing in this Section changes the license of independent Third-Party
+Material.
+
+9. Compliance and Cooperation
+=============================
+
+The Maintainers may review and respond to legitimate requests concerning
+branding, trademarks, security, protocol behavior, distribution, features,
+advertising, licensing, compatibility, or cooperation.
+
+After reasonably verifying a Formal Compliance Notice, the Maintainers may:
+
+1. stop publishing public releases;
+2. suspend or restrict public development;
+3. make official repositories private;
+4. remove or restrict affected functionality;
+5. change the backend or migrate to an official API or SDK;
+6. add authorized notices or other requested materials;
+7. continue development privately or under different licensing terms; or
+8. discontinue the project.
+
+The Maintainers may publish a notice explaining the scope and effective date
+of any resulting changes.
+
+A Formal Compliance Notice does not, by itself, transfer copyright ownership
+or automatically revoke rights already granted to recipients under a
+previously distributed copy of this License.
+
+Any restriction on existing distribution rights must be supported by the
+applicable License terms or legal requirements.
+
+Independent Third-Party Material remains subject to its own license.
+
+10. Future Versions and Licensing
+=================================
+
+The Maintainers and relevant copyright holders may distribute future
+versions of Liney under:
+
+1. TLL;
+2. another Source-Available License;
+3. an Open Source License;
+4. a Proprietary License;
+5. a Closed-Source License;
+6. a separate license agreed with a third party; or
+7. other licensing terms permitted by applicable law.
+
+A change in licensing terms for a future version does not automatically
+change the terms applicable to a copy already lawfully distributed under an
+earlier version of this License.
+
+The Maintainers may use Contributions under the additional rights granted
+in Section 6.2.
+
+11. Disclaimer of Warranty
+==========================
+
+TO THE MAXIMUM EXTENT PERMITTED BY APPLICABLE LAW, LINEY IS PROVIDED "AS IS",
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, WHETHER EXPRESS, IMPLIED, OR
+STATUTORY.
+
+THE MAINTAINERS DISCLAIM WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE, TITLE, NON-INFRINGEMENT, AVAILABILITY, SECURITY, ACCURACY,
+AND CONTINUED COMPATIBILITY WITH LINE SERVICES.
+
+12. Limitation of Liability
 ===========================
 
-TO THE MAXIMUM EXTENT PERMITTED BY APPLICABLE LAW, NO MAINTAINER OR
-COPYRIGHT HOLDER WILL BE LIABLE FOR ANY INDIRECT, INCIDENTAL, SPECIAL,
-CONSEQUENTIAL, EXEMPLARY, OR PUNITIVE DAMAGES, OR FOR LOSS OF DATA, PROFITS,
-ACCOUNTS, ACCESS, OR GOODWILL, ARISING FROM OR RELATING TO LINEY OR THIS
-LICENSE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGES.
+TO THE MAXIMUM EXTENT PERMITTED BY APPLICABLE LAW, NO MAINTAINER OR COPYRIGHT
+HOLDER WILL BE LIABLE FOR ANY INDIRECT, INCIDENTAL, SPECIAL, CONSEQUENTIAL,
+EXEMPLARY, OR PUNITIVE DAMAGES, OR FOR LOSS OF DATA, PROFITS, ACCOUNTS,
+ACCESS, OR GOODWILL, ARISING FROM OR RELATING TO LINEY OR THIS LICENSE, EVEN
+IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGES.
 
-12. Contact
+13. Contact
 ===========
 
-Legal, trademark, cooperation, and compliance contact:
+Legal, trademark, contribution, cooperation, and compliance inquiries:
 
 namnarak@namnarak.in.th
 
-Cytech Team Development and the Liney Maintainers are willing to review
-legitimate requests and discuss an authorized or technically safer way to
-provide LINE access on Linux.
+Cytech Team Development and the Liney Maintainers welcome legitimate
+inquiries concerning Liney and are willing to discuss authorized or
+technically safer ways to provide LINE access on Linux.
