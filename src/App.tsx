@@ -8516,7 +8516,7 @@ function DeveloperSettings({ settings, onSetting }: { settings: AppSettings; onS
 function AboutSettings() {
   const { t } = useAppTranslation();
   // app.getVersion() arrives with updater_state; never invent a version here.
-  const [update, setUpdate] = useState<{status:string;channel:string;version:string;availableVersion?:string|null;releaseNotes?:string;percent?:number;error?:string|null}>({status:"idle",channel:"preview",version:""});
+  const [update, setUpdate] = useState<{status:string;channel:string;version:string;packageKind?:string|null;managed?:boolean;availableVersion?:string|null;releaseNotes?:string;percent?:number;error?:string|null}>({status:"idle",channel:"preview",version:""});
   const [busy, setBusy] = useState(false);
   const [deferredVersion, setDeferredVersion] = useState<string | null>(null);
   useEffect(() => {
@@ -8539,7 +8539,7 @@ function AboutSettings() {
       setUpdate(current => ({...current,status:"error",error:String(error).slice(0,300)}));
     } finally { setBusy(false); }
   };
-  const statusText:Record<string,string> = {idle:t("ยังไม่ได้ตรวจสอบ"),checking:t("กำลังตรวจสอบเวอร์ชัน…"),downloaded:t("พร้อมติดตั้ง"),current:t("ใช้เวอร์ชันล่าสุดแล้ว"),unconfigured:t("ยังไม่ได้ตั้งค่า Update Feed"),error:t("ตรวจสอบการอัปเดตไม่สำเร็จ")};
+  const statusText:Record<string,string> = {idle:t("ยังไม่ได้ตรวจสอบ"),checking:t("กำลังตรวจสอบเวอร์ชัน…"),downloaded:t("พร้อมติดตั้ง"),current:t("ใช้เวอร์ชันล่าสุดแล้ว"),unconfigured:update.managed ? t("อัปเดตผ่านระบบแพ็กเกจ") : t("ยังไม่ได้ตั้งค่า Update Feed"),error:t("ตรวจสอบการอัปเดตไม่สำเร็จ")};
   const statusHeadline = update.status === "available"
     ? t("มีเวอร์ชันใหม่ {{version}}", { version: update.availableVersion || "" })
     : statusText[update.status] || t("สถานะการอัปเดต");
@@ -8553,17 +8553,17 @@ function AboutSettings() {
           ? t("กำลังดาวน์โหลดในพื้นหลัง")
           : update.error || t("ตรวจสอบเวอร์ชันใหม่จาก Cytech Team");
   const notes = update.releaseNotes ? releaseNotesText(update.releaseNotes) : "";
-  const canCheck = !busy && update.status !== "checking" && update.status !== "downloading";
+  const canCheck = !busy && !update.managed && update.status !== "checking" && update.status !== "downloading";
   return <div className="settings-scroll about-settings">
-    <div className="settings-placeholder about-hero"><div className="placeholder-orb"><Info size={25}/></div><h3>Liney — LINE, made for Linux.</h3><p>Unofficial LINE client สำหรับ Linux · React + Electron · LINEJS Worker · SQLite history</p><span className="settings-status about-version">Version {update.version || "—"} · {update.channel === "stable" ? "Stable" : "Preview"}</span></div>
+    <div className="settings-placeholder about-hero"><div className="placeholder-orb"><Info size={25}/></div><h3>Liney — LINE, made for Linux.</h3><p>Unofficial LINE client สำหรับ Linux · React + Electron · LINEJS Worker · SQLite history</p><span className="settings-status about-version">Version {update.version || "—"} · {update.channel === "stable" ? "Stable" : "Preview"}{update.packageKind ? ` · ${update.packageKind.toUpperCase()}` : ""}</span></div>
     <SettingsGroup title="Software Updates">
       <div className="setting-row update-status-row"><div><strong>{statusHeadline}</strong><span>{statusDetail}</span></div><div className="setting-control"><button type="button" className="settings-action-button" disabled={!canCheck} onClick={() => void run("check_for_updates")}><RefreshCw size={14}/> {t("ตรวจสอบ")}</button></div></div>
       {update.status === "available" && update.availableVersion !== deferredVersion && <div className="update-action"><div className="update-action-copy"><strong>{t("พร้อมอัปเดต")}</strong><span>{t("ดาวน์โหลดและติดตั้งภายหลังได้")}</span></div><div className="update-actions"><button type="button" className="settings-action-button" onClick={() => setDeferredVersion(update.availableVersion || null)}>{t("ไว้ภายหลัง")}</button><button type="button" className="settings-action-button primary" disabled={busy} onClick={() => void run("download_update")}>{t("ดาวน์โหลด")}</button></div></div>}
       {update.status === "downloading" && <div className="update-progress"><progress max="100" value={update.percent ?? 0}/><span>{update.percent ?? 0}%</span></div>}
-      {update.status === "downloaded" && <div className="update-action"><div className="update-action-copy"><strong>{t("พร้อมติดตั้ง")}</strong><span>{t("ไฟล์อัปเดตผ่านการตรวจสอบความถูกต้องแล้ว")}</span></div><div className="update-actions"><button type="button" className="settings-action-button primary" onClick={() => void run("install_update")}>{t("Restart & Update")}</button></div></div>}
+      {update.status === "downloaded" && <div className="update-action"><div className="update-action-copy"><strong>{t("พร้อมติดตั้ง")}</strong><span>{t("ไฟล์อัปเดตผ่านการตรวจสอบความถูกต้องแล้ว")}</span></div><div className="update-actions"><button type="button" className="settings-action-button primary" onClick={() => void run("install_update")}>{t(update.packageKind === "deb" || update.packageKind === "rpm" ? "ติดตั้งแพ็กเกจและรีสตาร์ต" : "Restart & Update")}</button></div></div>}
       {notes && (update.status === "available" || update.status === "downloaded") && <div className="update-release-notes"><strong>{t("Release notes")}</strong><p>{notes}</p></div>}
       {(update.status === "error" || update.status === "unconfigured") && update.error && <p className="update-error">{update.error}</p>}
-      <p className="update-footnote">{t("ช่องทาง Preview และ Stable แยกจากกัน · ตรวจสอบลายเซ็นและ SHA-512 ตาม metadata ของแพ็กเกจ · ระบบอัปเดตอัตโนมัติรองรับ AppImage เท่านั้น")}</p>
+      <p className="update-footnote">{t("ช่องทาง Preview และ Stable แยกจากกัน · ตรวจสอบ SHA-512 จาก metadata ของแพ็กเกจ · รองรับ AppImage, DEB และ RPM · Flatpak อัปเดตผ่าน Flathub")}</p>
     </SettingsGroup>
   </div>;
 }

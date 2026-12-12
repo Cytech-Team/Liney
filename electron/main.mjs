@@ -6,14 +6,20 @@ import { app, BrowserWindow, ipcMain, dialog, Notification, shell, clipboard, Cl
 import updater from "electron-updater";
 const { autoUpdater } = updater;
 import { Worker } from "node:worker_threads";
-import { randomUUID } from "node:crypto";
-import { writeFile, mkdir, stat } from "node:fs/promises";
-import { existsSync, readFileSync, statSync, unlinkSync } from "node:fs";
+import { createHash, randomUUID } from "node:crypto";
+import { writeFile, mkdir, rename, stat } from "node:fs/promises";
+import { createWriteStream, existsSync, readFileSync, statSync, unlinkSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { execFileSync } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
+import { Readable, Transform } from "node:stream";
+import { pipeline } from "node:stream/promises";
+import semver from "semver";
 import { getEditActionCalls, hasNativeEditShortcuts, installFindShortcut, installNativeEditMenu, installNativeEditShortcuts, installQuitShortcut, resetEditActionCalls } from "./edit-menu.mjs";
 import { resolveUpdaterConfig } from "./updater-config.mjs";
+import {
+  assetEntry, detectSystemPackage, parseLatestYml, selectLatestRelease, systemInstallCommand, updateAssetName,
+} from "./package-updater.mjs";
 import { channelFromManifest, resolveRuntimePaths } from "./runtime-paths.mjs";
 import { isPermittedNavigation } from "./navigation.mjs";
 import { CONTENT_SECURITY_POLICY } from "./csp.mjs";
@@ -109,19 +115,53 @@ function quitApp() {
   closeToTray = false;
   app.quit();
 }
+const appImagePath = process.env.APPIMAGE || process.env.LINEY_APPIMAGE;
+const flatpakRuntime = existsSync("/.flatpak-info") || Boolean(process.env.FLATPAK_ID);
+const installedPackageName = runtime.channel === "preview" ? "liney-preview" : "liney";
+const detectedSystemPackage = flatpakRuntime
+  ? ""
+  : detectSystemPackage({ execFile: execFileSync, packageName: installedPackageName });
+// Diagnostic override for support and headless tests; normal launches never
+// need it because the package can be detected from APPIMAGE/dpkg/rpm/flatpak.
+const packageKindOverride = String(process.env.LINEY_PACKAGE_KIND || "").trim();
+const packageKind = ["appimage", "deb", "rpm", "flatpak"].includes(packageKindOverride)
+  ? packageKindOverride
+  : flatpakRuntime
+    ? "flatpak"
+    : String(appImagePath || "").trim()
+      ? "appimage"
+      : detectedSystemPackage;
 const updaterConfig = resolveUpdaterConfig({
   isPackaged: app.isPackaged,
   // Wrappers that extract the AppImage do not always export APPIMAGE; the
   // update target already accepts LINEY_APPIMAGE, so the config must too (#71).
-  appImagePath: process.env.APPIMAGE || process.env.LINEY_APPIMAGE,
+  appImagePath,
+  packageKind,
   feedUrlEnv: process.env.LINEY_UPDATE_FEED_URL,
   updateChannelEnv: process.env.LINEY_UPDATE_CHANNEL || runtime.channel,
 });
 const updateChannel = updaterConfig.displayChannel;
-let updateState = { status: "idle", channel: updateChannel, version: app.getVersion(), availableVersion: null, releaseNotes: "", percent: 0, error: null };
+let updateState = {
+  status: "idle",
+  channel: updateChannel,
+  version: app.getVersion(),
+  packageKind: updaterConfig.packageKind ?? null,
+  managed: Boolean(updaterConfig.managed),
+  availableVersion: null,
+  releaseNotes: "",
+  percent: 0,
+  error: null,
+};
 let updateConfigured = false;
 function publishUpdateState(patch) {
-  updateState = { ...updateState, ...patch, channel: updateChannel, version: app.getVersion() };
+  updateState = {
+    ...updateState,
+    ...patch,
+    channel: updateChannel,
+    version: app.getVersion(),
+    packageKind: updaterConfig.packageKind ?? null,
+    managed: Boolean(updaterConfig.managed),
+  };
   broadcast("liney:desktop:event", { name: "liney:updater:event", payload: updateState });
 }
 function notifiedUpdateVersion() {
@@ -142,6 +182,9 @@ async function rememberNotifiedUpdate(version) {
 }
 
 function configureUpdater() {
+  // DEB/RPM builds use the release asset + system package manager instead of
+  // electron-updater, which only knows how to replace an AppImage.
+  if (updaterConfig.installer === "package") return true;
   if (!updaterConfig.configured) return false;
   autoUpdater.autoDownload = false;
   autoUpdater.autoInstallOnAppQuit = false;
@@ -188,6 +231,7 @@ function configureUpdater() {
   return true;
 }
 async function checkForUpdates() {
+  if (updaterConfig.installer === "package") return checkPackageUpdate();
   if (!updateConfigured) {
     const reason = updaterConfig.reason || "Update feed is not configured";
     publishUpdateState({ status: "unconfigured", error: reason });
@@ -196,6 +240,212 @@ async function checkForUpdates() {
   publishUpdateState({ status: "checking", error: null });
   await autoUpdater.checkForUpdates();
   return updateState;
+}
+
+let packageUpdate = null;
+
+function execFileAsync(command, args, options = {}) {
+  return new Promise((resolve, reject) => {
+    execFile(command, args, options, (error, stdout, stderr) => {
+      if (error) {
+        error.stdout = stdout;
+        error.stderr = stderr;
+        reject(error);
+        return;
+      }
+      resolve({ stdout, stderr });
+    });
+  });
+}
+
+function commandAvailable(name) {
+  try {
+    execFileSync("which", [name], { stdio: "ignore", timeout: 3_000 });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Release the instance lock before the updated build starts. Without this the
+ * relaunched AppImage sees the old process as primary and exits, which looked
+ * like "the Update button closed Liney" (follow-up to #71/#72).
+ */
+function prepareUpdateRestart() {
+  quitting = true;
+  closeToTray = false;
+  destroyTray();
+  try {
+    app.releaseSingleInstanceLock();
+  } catch {
+    // Not holding the lock (or already released) is fine.
+  }
+}
+
+function updateHeaders() {
+  return { "User-Agent": `Liney/${appVersion}`, Accept: "application/vnd.github+json" };
+}
+
+async function fetchUpdateText(url) {
+  const response = await net.fetch(url, { headers: updateHeaders(), redirect: "follow" });
+  if (!response.ok) throw new Error(`Update feed returned HTTP ${response.status}`);
+  return response.text();
+}
+
+async function readLatestManifest(url) {
+  const latest = parseLatestYml(await fetchUpdateText(url));
+  if (!latest.version) throw new Error("Update manifest is invalid");
+  return latest;
+}
+
+function githubRepoBase() {
+  return `https://github.com/${updaterConfig.owner || "Cytech-Team"}/${updaterConfig.repo || "Liney"}`;
+}
+
+function githubAssetUrl(tag, name) {
+  return `${githubRepoBase()}/releases/download/${tag}/${encodeURIComponent(name)}`;
+}
+
+async function checkPackageUpdate() {
+  publishUpdateState({ status: "checking", error: null });
+  try {
+    let version = "";
+    let releaseNotes = "";
+    let manifestUrl = "";
+    let assetName = "";
+    let asset = null;
+    let downloadUrl = "";
+    let tag = "";
+    if (updaterConfig.provider === "generic" && updaterConfig.url) {
+      manifestUrl = `${updaterConfig.url}latest-linux.yml`;
+      const latest = await readLatestManifest(manifestUrl);
+      if (!semver.gt(latest.version, appVersion)) {
+        packageUpdate = null;
+        publishUpdateState({ status: "current", availableVersion: null, releaseNotes: "", percent: 0, error: null });
+        return updateState;
+      }
+      version = latest.version;
+      tag = `v${version}`;
+      assetName = updateAssetName(updaterConfig.packageKind, version);
+      asset = assetEntry(latest, assetName);
+      downloadUrl = /^https?:\/\//i.test(asset?.url ?? "")
+        ? asset.url
+        : `${updaterConfig.url}${encodeURIComponent(assetName)}`;
+    } else {
+      const api = `https://api.github.com/repos/${updaterConfig.owner || "Cytech-Team"}/${updaterConfig.repo || "Liney"}/releases?per_page=40`;
+      const response = await net.fetch(api, { headers: updateHeaders() });
+      if (!response.ok) throw new Error(`GitHub releases returned HTTP ${response.status}`);
+      const release = selectLatestRelease(await response.json(), {
+        channel: updaterConfig.displayChannel,
+        currentVersion: appVersion,
+      });
+      if (!release) {
+        packageUpdate = null;
+        publishUpdateState({ status: "current", availableVersion: null, releaseNotes: "", percent: 0, error: null });
+        return updateState;
+      }
+      version = release.version;
+      tag = release.tag_name || `v${version}`;
+      releaseNotes = String(release.body ?? "");
+      assetName = updateAssetName(updaterConfig.packageKind, version);
+      manifestUrl = `${githubRepoBase()}/releases/download/${tag}/latest-linux.yml`;
+      const latest = await readLatestManifest(manifestUrl);
+      asset = assetEntry(latest, assetName);
+      downloadUrl = githubAssetUrl(tag, assetName);
+    }
+    if (!asset) throw new Error(`No ${assetName || "update asset"} in the release manifest`);
+    packageUpdate = { version, releaseNotes, asset, url: downloadUrl, file: null };
+    publishUpdateState({
+      status: "available",
+      availableVersion: version,
+      releaseNotes,
+      percent: 0,
+      error: null,
+    });
+    return updateState;
+  } catch (error) {
+    packageUpdate = null;
+    publishUpdateState({ status: "error", availableVersion: null, error: String(error?.message || error).slice(0, 500) });
+    return updateState;
+  }
+}
+
+async function downloadVerified(url, destination, expectedSha, expectedSize, onProgress) {
+  if (!expectedSha) throw new Error("Update manifest has no SHA-512 checksum");
+  const response = await net.fetch(url, { headers: updateHeaders(), redirect: "follow" });
+  if (!response.ok || !response.body) throw new Error(`Download failed (HTTP ${response.status})`);
+  const total = Number(response.headers.get("content-length") || expectedSize || 0);
+  let received = 0;
+  const hash = createHash("sha512");
+  const meter = new Transform({
+    transform(chunk, _encoding, callback) {
+      received += chunk.length;
+      hash.update(chunk);
+      if (total > 0) onProgress(Math.min(99, Math.round((received / total) * 100)));
+      callback(null, chunk);
+    },
+  });
+  try {
+    await pipeline(Readable.fromWeb(response.body), meter, createWriteStream(destination, { mode: 0o600 }));
+  } catch (error) {
+    try { unlinkSync(destination); } catch { /* partial file */ }
+    throw error;
+  }
+  const digest = hash.digest("base64");
+  if (expectedSha && digest !== expectedSha) {
+    try { unlinkSync(destination); } catch { /* partial file */ }
+    throw new Error("Update checksum did not match the release manifest");
+  }
+  if (expectedSize && received !== expectedSize) {
+    try { unlinkSync(destination); } catch { /* partial file */ }
+    throw new Error("Update size did not match the release manifest");
+  }
+  return received;
+}
+
+async function downloadPackageUpdate() {
+  if (!packageUpdate || updateState.status !== "available") {
+    throw new Error("No verified package update is available to download");
+  }
+  const folder = path.join(stateDir, "updates");
+  await mkdir(folder, { recursive: true, mode: 0o700 });
+  const destination = path.join(folder, path.basename(packageUpdate.asset.url));
+  const temporary = destination + ".part";
+  try { unlinkSync(temporary); } catch { /* absent */ }
+  publishUpdateState({ status: "downloading", percent: 0, error: null });
+  await downloadVerified(
+    packageUpdate.url,
+    temporary,
+    packageUpdate.asset.sha512,
+    packageUpdate.asset.size,
+    (percent) => publishUpdateState({ status: "downloading", percent }),
+  );
+  await rename(temporary, destination);
+  packageUpdate.file = destination;
+  publishUpdateState({ status: "downloaded", availableVersion: packageUpdate.version, percent: 100, error: null });
+  return updateState;
+}
+
+async function installPackageUpdate() {
+  if (!packageUpdate?.file) throw new Error("Update has not been downloaded and verified");
+  let tool = "auto";
+  if (updaterConfig.packageKind === "rpm") {
+    tool = commandAvailable("dnf") ? "dnf" : commandAvailable("zypper") ? "zypper" : "rpm";
+  }
+  const command = systemInstallCommand(updaterConfig.packageKind, packageUpdate.file, tool);
+  if (!command) throw new Error("This package type cannot be installed in-app");
+  try {
+    await execFileAsync(command.command, command.args, { timeout: 15 * 60_000 });
+  } catch (error) {
+    const detail = String(error?.stderr || error?.message || error).trim().slice(0, 500);
+    publishUpdateState({ status: "error", error: `Package installation failed: ${detail}` });
+    throw error;
+  }
+  prepareUpdateRestart();
+  app.relaunch();
+  app.quit();
+  return true;
 }
 
 function broadcast(type, payload) {
@@ -453,13 +703,16 @@ async function runDesktopCommand(command,args={},owner=null) {
     case "check_for_updates":
       return checkForUpdates();
     case "download_update":
+      if (updaterConfig.installer === "package") return downloadPackageUpdate();
       if (!updateConfigured || updateState.status !== "available") throw new Error("No verified update is available to download");
       publishUpdateState({ status: "downloading", percent: 0, error: null });
       await autoUpdater.downloadUpdate();
       return updateState;
     case "install_update":
+      if (updaterConfig.installer === "package") return installPackageUpdate();
       if (!updateConfigured || updateState.status !== "downloaded") throw new Error("Update has not been downloaded and verified");
-      autoUpdater.quitAndInstall(true, true);
+      prepareUpdateRestart();
+      autoUpdater.quitAndInstall(false, true);
       return true;
     case "open_path": {
       // Only files Liney downloaded into its own cache can be opened from the
@@ -777,7 +1030,9 @@ app.whenReady().then(async()=>{
   }
   configureUpdater();
   createWindow();
-  if (updateConfigured) setTimeout(() => { void checkForUpdates().catch(() => {}); }, 30000);
+  if (updateConfigured || updaterConfig.installer === "package") {
+    setTimeout(() => { void checkForUpdates().catch(() => {}); }, 30000);
+  }
 });
 app.on("second-instance",(_event,_argv,_workingDirectory,additionalData)=>{
   if (!primaryInstance) return;

@@ -340,8 +340,12 @@ Releases.
 
 Preview and stable builds use separate application identities and data
 directories, so they can be installed side by side. AppImage builds update
-through `electron-updater` and the release feed; DEB, RPM and Flatpak update
-through the system package manager.
+through `electron-updater` and the release feed. DEB and RPM builds download the
+matching release package, verify its SHA-512 against `latest-linux.yml` and
+install it through `pkexec` + the system package manager, then restart into the
+new version. Flatpak updates are handled by Flathub or the software center. The
+updater releases the single-instance lock before restarting, so the new build is
+not discarded by the old process.
 
 Local helpers:
 

@@ -10,9 +10,10 @@
 const DEFAULT_OWNER = "Cytech-Team";
 const DEFAULT_REPO = "Liney";
 
-export function resolveUpdaterConfig({ isPackaged, appImagePath, feedUrlEnv, updateChannelEnv }) {
+export function resolveUpdaterConfig({ isPackaged, appImagePath, packageKind = "", feedUrlEnv, updateChannelEnv }) {
   const displayChannel = updateChannelEnv === "stable" ? "stable" : "preview";
   const allowPrerelease = displayChannel === "preview";
+  const kind = packageKind || (appImagePath ? "appimage" : "");
 
   if (!isPackaged) {
     return {
@@ -20,16 +21,58 @@ export function resolveUpdaterConfig({ isPackaged, appImagePath, feedUrlEnv, upd
       displayChannel,
       allowPrerelease,
       autoUpdaterChannel: null,
+      packageKind: kind || null,
       reason: "Updates are disabled in development builds",
     };
   }
 
-  if (appImagePath === undefined || appImagePath === null || appImagePath === "") {
+  if (kind === "flatpak") {
+    return {
+      configured: false,
+      managed: true,
+      displayChannel,
+      allowPrerelease,
+      autoUpdaterChannel: null,
+      packageKind: "flatpak",
+      reason: "Flatpak updates are handled by Flathub or your software center",
+    };
+  }
+
+  if (kind === "deb" || kind === "rpm") {
+    const feedBase = String(feedUrlEnv || "").trim().replace(/\/+$/, "");
+    return feedBase
+      ? {
+          configured: true,
+          provider: "generic",
+          url: `${feedBase}/${displayChannel}/`,
+          displayChannel,
+          allowPrerelease,
+          autoUpdaterChannel: null,
+          installer: "package",
+          packageKind: kind,
+          reason: null,
+        }
+      : {
+          configured: true,
+          provider: "github",
+          owner: DEFAULT_OWNER,
+          repo: DEFAULT_REPO,
+          displayChannel,
+          allowPrerelease,
+          autoUpdaterChannel: null,
+          installer: "package",
+          packageKind: kind,
+          reason: null,
+        };
+  }
+
+  if (kind !== "appimage") {
     return {
       configured: false,
       displayChannel,
       allowPrerelease,
       autoUpdaterChannel: null,
+      packageKind: kind || null,
       reason: "Automatic updates require the AppImage package",
     };
   }
@@ -43,6 +86,8 @@ export function resolveUpdaterConfig({ isPackaged, appImagePath, feedUrlEnv, upd
       displayChannel,
       allowPrerelease,
       autoUpdaterChannel: null,
+      installer: "appimage",
+      packageKind: "appimage",
       reason: null,
     };
   }
@@ -55,6 +100,8 @@ export function resolveUpdaterConfig({ isPackaged, appImagePath, feedUrlEnv, upd
     displayChannel,
     allowPrerelease,
     autoUpdaterChannel: null,
+    installer: "appimage",
+    packageKind: "appimage",
     reason: null,
   };
 }

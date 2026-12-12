@@ -56,6 +56,50 @@ describe("resolveUpdaterConfig", () => {
     expect(result.autoUpdaterChannel).toBeNull();
   });
 
+  test("configures native package updates for deb and rpm", () => {
+    for (const packageKind of ["deb", "rpm"]) {
+      const result = resolveUpdaterConfig({
+        isPackaged: true,
+        appImagePath: undefined,
+        packageKind,
+        feedUrlEnv: "",
+        updateChannelEnv: "stable",
+      });
+      expect(result.configured).toBe(true);
+      expect(result.installer).toBe("package");
+      expect(result.packageKind).toBe(packageKind);
+      expect(result.provider).toBe("github");
+      expect(result.displayChannel).toBe("stable");
+    }
+  });
+
+  test("uses a generic package feed without the electron-updater prefix logic", () => {
+    const result = resolveUpdaterConfig({
+      isPackaged: true,
+      appImagePath: undefined,
+      packageKind: "deb",
+      feedUrlEnv: "https://updates.example.com/",
+      updateChannelEnv: "preview",
+    });
+    expect(result.configured).toBe(true);
+    expect(result.provider).toBe("generic");
+    expect(result.url).toBe("https://updates.example.com/preview/");
+    expect(result.installer).toBe("package");
+  });
+
+  test("marks flatpak updates as system-managed", () => {
+    const result = resolveUpdaterConfig({
+      isPackaged: true,
+      appImagePath: undefined,
+      packageKind: "flatpak",
+      feedUrlEnv: "",
+      updateChannelEnv: "stable",
+    });
+    expect(result.configured).toBe(false);
+    expect(result.managed).toBe(true);
+    expect(result.reason).toMatch(/Flathub/i);
+  });
+
   test("custom generic feed keeps channel in URL and default yml name", () => {
     const result = resolveUpdaterConfig({
       isPackaged: true,
