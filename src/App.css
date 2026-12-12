@@ -141,6 +141,15 @@ button { border: 0; background: none; cursor: pointer; }
 
 .conversation-panel { min-width: 0; display: grid; grid-template-rows: 74px 1fr auto; background: var(--panel); }
 .conversation-header { padding: 0 22px; display: flex; align-items: center; justify-content: space-between; gap: 10px; min-width: 0; border-bottom: 1px solid var(--border); background: color-mix(in srgb, var(--panel) 94%, transparent); }
+.conversation-search { display: flex; align-items: center; gap: 8px; padding: 7px 16px; border-bottom: 1px solid var(--border); background: var(--panel-2); }
+.conversation-search > svg { flex: 0 0 auto; color: var(--muted); }
+.conversation-search input { flex: 1; min-width: 0; height: 30px; padding: 0 10px; border: 1px solid var(--border); border-radius: 8px; color: var(--text); background: var(--panel); outline: none; font: inherit; font-size: 12px; }
+.conversation-search input:focus { border-color: color-mix(in srgb, var(--green) 55%, var(--border)); box-shadow: 0 0 0 3px color-mix(in srgb, var(--green) 10%, transparent); }
+.conversation-search-count { flex: 0 0 auto; color: var(--muted); font-size: 11px; white-space: nowrap; }
+.conversation-search-notice { flex: 0 0 auto; color: #c44747; font-size: 11px; white-space: nowrap; }
+.conversation-search button { flex: 0 0 auto; width: 26px; height: 26px; display: grid; place-items: center; border-radius: 7px; color: var(--muted); }
+.conversation-search button:hover:not(:disabled) { color: var(--text); background: var(--panel-3); }
+.conversation-search button:disabled { opacity: .4; cursor: default; }
 .conversation-back-button { display: none; flex: 0 0 34px; width: 34px; height: 34px; place-items: center; border-radius: 10px; color: var(--muted); }
 .conversation-back-button:hover { color: var(--text); background: var(--panel-3); }
 .conversation-person { display: flex; align-items: center; gap: 11px; min-width: 0; flex: 1 1 auto; }

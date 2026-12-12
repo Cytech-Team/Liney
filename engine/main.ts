@@ -47,7 +47,7 @@ import {
   systemAccountMessageBoxLimit,
 } from "./events/system-account-policy";
 import { eventTransportPolicy } from "./events/transport-policy";
-import { CallManager } from "./call-manager";
+import { CallManager, listCameraDevices, setCameraDevice } from "./call-manager";
 import { LineyDatabase, type DatabaseChat, type DatabaseMessage, type OfficialAccountRow, type OutboxRecord } from "./database";
 import {
   forwardMediaSource,
@@ -3936,6 +3936,23 @@ function persistNormalizedMessages(chatId: string, openchat: boolean, messages: 
   });
   if (rows.length) {
     database.upsertMessages(ACCOUNT_ID, rows);
+    // Imported history must feed the durable recents too. Sent stickers were
+    // already recorded by message.sendSticker; only received ones are added
+    // here, using the message time so an old page cannot reorder the list.
+    for (const row of rows) {
+      if (row.contentType !== 7 || row.isMine) continue;
+      const metadata = (row.raw as { contentMetadata?: unknown } | undefined)?.contentMetadata;
+      if (!metadata || typeof metadata !== "object" || Array.isArray(metadata)) continue;
+      const values = metadata as Record<string, unknown>;
+      database.recordRecentSticker(ACCOUNT_ID, {
+        packageId: String(values.STKPKGID ?? ""),
+        stickerId: String(values.STKID ?? ""),
+        version: String(values.STKVER ?? "1"),
+        option: String(values.STKOPT ?? ""),
+        isMine: false,
+        usedAt: row.createdTime,
+      });
+    }
     prunePersistentCache();
   }
 }
@@ -3973,6 +3990,20 @@ function persistLiveMessage(
   };
   if (localId) database.reconcileMessage(ACCOUNT_ID, localId, { ...row, id: messageId }, messageId);
   else database.upsertMessage(ACCOUNT_ID, row);
+  if (row.contentType === 7 && !row.isMine) {
+    const metadata = (row.raw as { contentMetadata?: unknown } | undefined)?.contentMetadata;
+    if (metadata && typeof metadata === "object" && !Array.isArray(metadata)) {
+      const values = metadata as Record<string, unknown>;
+      database.recordRecentSticker(ACCOUNT_ID, {
+        packageId: String(values.STKPKGID ?? ""),
+        stickerId: String(values.STKID ?? ""),
+        version: String(values.STKVER ?? "1"),
+        option: String(values.STKOPT ?? ""),
+        isMine: false,
+        usedAt: createdTime,
+      });
+    }
+  }
   prunePersistentCache();
 
   // A pre-sync result is a one-shot optimization. Once a live event touches
@@ -6497,6 +6528,19 @@ function isCacheReadMethod(method: string): boolean {
     || method === "messages.list";
 }
 
+function searchMessagesForRequest(request: any): any[] {
+  const requestedChatId = String(request?.params?.chatId ?? "").trim();
+  const kind = String(request?.params?.kind ?? "talk");
+  const chatId = kind === "openchat" ? requestedChatId : canonicalTalkIdentityMid(requestedChatId);
+  if (!chatId) throw new Error("chatId is required");
+  return database.searchMessages(
+    ACCOUNT_ID,
+    chatId,
+    String(request?.params?.query ?? ""),
+    Number(request?.params?.limit ?? 200),
+  );
+}
+
 async function serveCachedRequest(id: string, method: string, request: any): Promise<boolean> {
   if (method === "call.history") {
     const result = listCallHistory(Math.max(1, Math.min(Number(request?.params?.limit ?? 200), 500)));
@@ -6918,7 +6962,7 @@ async function handle(request: any) {
   }
 
   if (method === "call.devices") {
-    emit({ id, ok: true, result: callManager.devices });
+    emit({ id, ok: true, result: { ...callManager.devices, cameras: listCameraDevices() } });
     return;
   }
 
@@ -6963,6 +7007,14 @@ async function handle(request: any) {
   }
 
   if (!client) {
+    if (method === "message.search") {
+      try {
+        emit({ id, ok: true, result: searchMessagesForRequest(request) });
+      } catch (error) {
+        replyError(id, error);
+      }
+      return;
+    }
     if (isCacheReadMethod(method)) {
       if ((method === "message.list" || method === "messages.list") && !String(request?.params?.chatId ?? "").trim()) {
         replyError(id, new Error("chatId is required"));
@@ -7352,6 +7404,11 @@ async function handle(request: any) {
       preSyncedOpenChats = null;
       preSyncedMessages.clear();
       emit({ id, ok: true, result: { cancelled: true } });
+      return;
+    }
+
+    if (method === "message.search") {
+      emit({ id, ok: true, result: searchMessagesForRequest(request) });
       return;
     }
 
@@ -7900,6 +7957,9 @@ async function handle(request: any) {
         throw new Error("Sticker Arranging cannot be recreated outside the LINE mobile app");
       }
       if (database.getOutbox(ACCOUNT_ID, localId)) throw new Error("a message with this localId already exists");
+      database.recordRecentSticker(ACCOUNT_ID, {
+        packageId, stickerId, version, option, isMine: true, usedAt: createdAt,
+      });
       const contentMetadata = {
         STKPKGID: packageId,
         STKID: stickerId,
@@ -7984,6 +8044,9 @@ async function handle(request: any) {
         throw new Error("chatId, productId and sticonId are required");
       }
       if (database.getOutbox(ACCOUNT_ID, localId)) throw new Error("a message with this localId already exists");
+      database.recordRecentEmoji(ACCOUNT_ID, {
+        productId, sticonId, version: String(version), resourceType, isMine: true, usedAt: createdAt,
+      });
       const text = "(liney)";
       const contentMetadata = {
         REPLACE: JSON.stringify({ sticon: { resources: [{ S: 0, E: text.length, productId, sticonId, version: Number.isFinite(version) ? version : 1, resourceType }] } }),
@@ -8106,6 +8169,17 @@ async function handle(request: any) {
     if (method === "call.setOutput") {
       const result = await callManager.setOutputTarget(request?.params?.target);
       emit({ id, ok: true, result });
+      return;
+    }
+
+    if (method === "call.setInput") {
+      const result = await callManager.setInputTarget(request?.params?.target);
+      emit({ id, ok: true, result });
+      return;
+    }
+
+    if (method === "call.setCamera") {
+      emit({ id, ok: true, result: setCameraDevice(request?.params?.device) });
       return;
     }
 

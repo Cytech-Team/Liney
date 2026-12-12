@@ -7,6 +7,20 @@ const mid = (i: number) => `u${String(i).padStart(32, "0")}`;
 const rawUser = (id: string) => ({ targetUserMid: id, profileName: `Friend ${id.slice(-3)}` });
 
 describe("Friend Sync Diagnostics", () => {
+  test("requests only non-blocked friends so ghosts stay out of the list", async () => {
+    const id = mid(1);
+    let request: unknown;
+    const client = { base: { relation: {
+      getUserFriendIds: async (args: { request?: unknown }) => {
+        request = args.request;
+        return { userFriendMids: [id] };
+      },
+      getContactsV3: async ({ mids }: { mids: string[] }) => ({ responses: mids.map(rawUser) }),
+    } } } as never;
+    await fetchUsers(client);
+    expect(request).toEqual({ blockStatus: "NOT_BLOCK" });
+  });
+
   test("scans more than 300 friends without truncating, in batches of 50", async () => {
     let requests = 0;
     const batches: number[] = [];

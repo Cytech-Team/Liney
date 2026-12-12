@@ -14,7 +14,7 @@ export function ImageViewerOverlay({ src, onClose }: { src: string; onClose: () 
   const [tool, setTool] = useState<ImageEditorTool>("view");
   const [ready, setReady] = useState(false);
   const [undoCount, setUndoCount] = useState(0);
-  const [saveNotice, setSaveNotice] = useState(false);
+  const [saveNotice, setSaveNotice] = useState("");
   const [textDraft, setTextDraft] = useState<{ x: number; y: number; left: number; top: number; value: string } | null>(null);
   const sourceRef = useRef<HTMLImageElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -197,16 +197,25 @@ export function ImageViewerOverlay({ src, onClose }: { src: string; onClose: () 
   function saveImage() {
     const canvas = canvasRef.current;
     if (!canvas) return;
-    canvas.toBlob((blob) => {
+    canvas.toBlob(async (blob) => {
       if (!blob) return;
-      const url = URL.createObjectURL(blob);
-      const anchor = document.createElement("a");
-      anchor.href = url;
-      anchor.download = `liney-edited-${Date.now()}.png`;
-      anchor.click();
-      window.setTimeout(() => URL.revokeObjectURL(url), 1_000);
-      setSaveNotice(true);
-      window.setTimeout(() => setSaveNotice(false), 3_000);
+      try {
+        // Save As in the main process so the confirmation names the path the
+        // file was actually written to (#73).
+        const bytes = new Uint8Array(await blob.arrayBuffer());
+        const result = await window.lineyDesktop?.invoke<{ saved?: boolean; canceled?: boolean; path?: string }>(
+          "save_file",
+          { data: bytes, suggestedName: `liney-edited-${Date.now()}.png` },
+        );
+        if (result?.saved && result.path) {
+          setSaveNotice(t("บันทึกแล้วที่ {{path}}", { path: result.path }));
+          window.setTimeout(() => setSaveNotice(""), 4_000);
+        }
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        setSaveNotice(t("บันทึกไม่สำเร็จ: {{error}}", { error: message }));
+        window.setTimeout(() => setSaveNotice(""), 5_000);
+      }
     }, "image/png");
   }
 
@@ -309,7 +318,7 @@ export function ImageViewerOverlay({ src, onClose }: { src: string; onClose: () 
         <canvas ref={canvasRef} className={`image-editor-canvas ${tool === "draw" || tool === "blur" ? "editing" : ""} ${panning ? "panning" : ""}`} style={{ transform: `translate(${offset.x}px, ${offset.y}px) scale(${zoom})` }} onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={stopDrawing} onPointerCancel={stopDrawing} onDoubleClick={() => { if (tool === "view") resetView(); }} />
         {!ready && !error ? <span className="image-viewer-status">{t("กำลังเปิดรูป…")}</span> : null}
         {error ? <span className="image-viewer-error">{error}</span> : null}
-        {saveNotice ? <span className="image-viewer-save-notice" role="status">{t("บันทึกแล้วที่ ~/Downloads")}</span> : null}
+        {saveNotice ? <span className="image-viewer-save-notice" role="status">{saveNotice}</span> : null}
         {textDraft ? (
           <form
             className="image-text-editor"

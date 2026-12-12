@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { EventEmitter } from "node:events";
-import { EDIT_MENU_TEMPLATE, getEditActionCalls, hasNativeEditShortcuts, installNativeEditMenu, installNativeEditShortcuts, resetEditActionCalls } from "./edit-menu.mjs";
+import { EDIT_MENU_TEMPLATE, getEditActionCalls, hasNativeEditShortcuts, installFindShortcut, installNativeEditMenu, installNativeEditShortcuts, installQuitShortcut, resetEditActionCalls } from "./edit-menu.mjs";
 
 describe("Electron native Edit menu", () => {
   test("registers explicit Control/Command accelerators for all four edit actions", () => {
@@ -77,22 +77,64 @@ describe("Electron native Edit menu", () => {
     expect(webContents.listenerCount("before-input-event")).toBe(0);
   });
 
-  test("installs and validates the application Edit menu", () => {
+  test("installs File → Quit and keeps the Edit menu valid", () => {
     let installed;
-    const fakeMenu = { items: [{ label: "Edit", submenu: { items: EDIT_MENU_TEMPLATE[0].submenu } }] };
+    let quitCalls = 0;
     const fakeElectronMenu = {
       buildFromTemplate(template) {
-        expect(template).toBe(EDIT_MENU_TEMPLATE);
-        return fakeMenu;
+        return { items: template.map((item) => ({ ...item, submenu: { items: item.submenu } })) };
       },
       setApplicationMenu(menu) {
         installed = menu;
       },
     };
 
-    expect(installNativeEditMenu(fakeElectronMenu)).toBe(fakeMenu);
-    expect(installed).toBe(fakeMenu);
+    expect(installNativeEditMenu(fakeElectronMenu, { onQuit: () => { quitCalls += 1; } })).toBe(installed);
+    const fileMenu = installed.items.find((item) => item.label === "File");
+    const quit = fileMenu.submenu.items.find((item) => item.label === "Quit");
+    expect(quit.accelerator).toBe("CommandOrControl+Q");
+    expect(quit.registerAccelerator).toBe(true);
+    quit.click();
+    expect(quitCalls).toBe(1);
     expect(hasNativeEditShortcuts(installed)).toBe(true);
+  });
+
+  test("forwards Ctrl/Cmd+F to the find handler", () => {
+    const webContents = new EventEmitter();
+    let finds = 0;
+    const uninstall = installFindShortcut(webContents, () => { finds += 1; });
+    const send = (input) => {
+      let prevented = false;
+      webContents.emit("before-input-event", { preventDefault: () => { prevented = true; } }, input);
+      return prevented;
+    };
+    expect(send({ type: "keyDown", code: "KeyF", key: "f", control: true })).toBe(true);
+    expect(send({ type: "keyDown", code: "KeyF", key: "f", meta: true })).toBe(true);
+    expect(send({ type: "keyDown", code: "KeyF", key: "f", control: true, shift: true })).toBe(false);
+    expect(send({ type: "keyDown", code: "KeyG", key: "g", control: true })).toBe(false);
+    expect(send({ type: "keyUp", code: "KeyF", key: "f", control: true })).toBe(false);
+    expect(finds).toBe(2);
+    uninstall();
+    expect(webContents.listenerCount("before-input-event")).toBe(0);
+  });
+
+  test("routes Ctrl/Cmd+Q to quit and leaves other chords untouched", () => {
+    const webContents = new EventEmitter();
+    let quits = 0;
+    const uninstall = installQuitShortcut(webContents, () => { quits += 1; });
+    const send = (input) => {
+      let prevented = false;
+      webContents.emit("before-input-event", { preventDefault: () => { prevented = true; } }, input);
+      return prevented;
+    };
+    expect(send({ type: "keyDown", code: "KeyQ", key: "q", control: true })).toBe(true);
+    expect(send({ type: "keyDown", code: "KeyQ", key: "q", meta: true })).toBe(true);
+    expect(send({ type: "keyDown", code: "KeyQ", key: "q", control: true, shift: true })).toBe(false);
+    expect(send({ type: "keyDown", code: "KeyA", key: "a", control: true })).toBe(false);
+    expect(send({ type: "keyUp", code: "KeyQ", key: "q", control: true })).toBe(false);
+    expect(quits).toBe(2);
+    uninstall();
+    expect(webContents.listenerCount("before-input-event")).toBe(0);
   });
 
   test("fails closed when any accelerator is absent or unregistered", () => {

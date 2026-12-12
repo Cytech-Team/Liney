@@ -22,6 +22,7 @@ import {
   Ban,
   Bot,
   ChevronDown,
+  ChevronUp,
   CheckCheck,
   Copy,
   Download,
@@ -91,7 +92,7 @@ import { EngineRequestError, lineyEngine } from "./lib/engine";
 import { type AppLanguage, getLocaleTag, LanguageProvider, translateDisplayText, translateText, useAppTranslation } from "./lib/i18n";
 import { callMessagePreview, isForwardableMessage, liveMessagePreview, notificationSenderName, officialLineMessageUrl } from "./lib/message-presentation";
 import { notificationAvatarUrl, prepareNotificationArtwork } from "./lib/notification-avatar";
-import { chooseCallOutput } from "./lib/call-output";
+import { chooseCallInput, chooseCallOutput } from "./lib/call-output";
 import { isLikelyBotChat } from "./lib/chat-bot";
 import { shouldNotifyMessage } from "./lib/notification-policy";
 import { LineServicesSettings } from "./components/LineServicesSettings";
@@ -156,6 +157,13 @@ type LiveMessageResult = {
   trackedUnread?: number;
   e2eeDecodeError?: boolean;
   e2eeKeyMissing?: boolean;
+};
+type MessageSearchResult = {
+  id: string;
+  text: string;
+  createdTime: number;
+  senderName?: string;
+  isMine: boolean;
 };
 type LiveMessageReadState = {
   messageId: string;
@@ -353,6 +361,10 @@ type AppSettings = {
   radius: "Soft" | "Round";
   callOutputDevice: string;
   callOutputAuto: boolean;
+  callInputDevice: string;
+  callInputAuto: boolean;
+  callCameraDevice: string;
+  callCameraAuto: boolean;
 };
 
 const AUTOSTART_OPT_IN_KEY = "liney.autostart.explicit-opt-in.v1";
@@ -361,7 +373,7 @@ const defaultSettings: AppSettings = {
   language: "th",
   // Disabled by default; startup is always an explicit user opt-in.
   startup: false,
-  tray: true,
+  tray: false,
   desktopNotifications: true,
   notificationPreview: true,
   notificationSound: true,
@@ -384,6 +396,10 @@ const defaultSettings: AppSettings = {
   radius: "Round",
   callOutputDevice: "",
   callOutputAuto: true,
+  callInputDevice: "",
+  callInputAuto: true,
+  callCameraDevice: "",
+  callCameraAuto: true,
 };
 
 
@@ -3738,6 +3754,13 @@ function MainApp() {
     );
     setCallOutputTarget(target);
     await lineyEngine.request("call.setOutput", { target }, 8_000).catch(() => undefined);
+    // Microphone and camera selections follow the same idea: resolve them
+    // before the pipeline exists, so the first frame uses the right device.
+    const inputTarget = chooseCallInput(inputs, saved.callInputAuto ? undefined : saved.callInputDevice);
+    await lineyEngine.request("call.setInput", { target: inputTarget }, 8_000).catch(() => undefined);
+    if (!saved.callCameraAuto && saved.callCameraDevice) {
+      await lineyEngine.request("call.setCamera", { device: saved.callCameraDevice }, 8_000).catch(() => undefined);
+    }
   }
 
   async function startCall(kind: "AUDIO" | "VIDEO" = "AUDIO", peerId: string = activeChat.id) {
@@ -4344,7 +4367,7 @@ function MainApp() {
         )}
         {notesRoom && <LineNotesModal homeId={notesRoom.id} title={notesRoom.title} onClose={() => setNotesRoom(null)} />}
         {managedChat && (managedChat.kind === "dm" || managedChat.kind === "group") && <LineChatManageModal room={{ id: managedChat.id, kind: managedChat.kind, name: managedChat.name }} friends={allFriends} onUpdated={() => loadLiveFriends()} onClose={() => setManagedChat(null)} />}
-        {settingsOpen && <SettingsModal initialTab={settingsInitialTab} themeMode={themeMode} dark={dark} settings={settings} callAvailable={callAvailable} onLanguageChange={(value) => updateSetting("language", value)} onThemeMode={setThemeMode} onSetting={updateAppSettings} onDensity={(value) => updateSetting("density", value)} onRadius={(value) => updateSetting("radius", value)} onClearHistory={() => void clearLocalHistory()} onClearStickerCache={() => void clearStickerCache()} onFullSync={() => void startFullSync()} onProfileChange={setProfile} onClose={() => setSettingsOpen(false)} />}
+        {settingsOpen && <SettingsModal initialTab={settingsInitialTab} themeMode={themeMode} dark={dark} settings={settings} callAvailable={callAvailable} onLanguageChange={(value) => updateSetting("language", value)} onThemeMode={setThemeMode} onSetting={updateAppSettings} onDensity={(value) => updateSetting("density", value)} onRadius={(value) => updateSetting("radius", value)} onClearHistory={() => void clearLocalHistory()} onClearStickerCache={() => void clearStickerCache()} onFullSync={() => void startFullSync()} onDeviceChange={(key, value) => updateSetting(key, value)} onProfileChange={setProfile} onClose={() => setSettingsOpen(false)} />}
         {callOpen && <CallModal chat={callChat} peer={callPeer} state={callState} muted={callMuted} microphoneAvailable={callMicrophoneAvailable} speakerAvailable={callSpeakerAvailable} error={callError} incomingSupported={callIncomingAvailable} outputDevices={callOutputs} outputTarget={callOutputTarget} onAccept={() => void acceptCall("AUDIO")} onAcceptVideo={() => void acceptCall("VIDEO")} experimentalVideo={settings.experimentalVideoCalls} videoEnabled={callVideoEnabled} cameraAvailable={callCameraAvailable} screenAvailable={callScreenShareAvailable} screenSharing={callScreenSharing} screenTargets={callScreenTargets} screenTarget={callScreenTarget} remoteVideoFrame={callRemoteVideoFrame} videoCapable={callVideoCapable} onToggleVideo={() => void toggleCallVideo()} onToggleScreen={() => void toggleCallScreenShare()} onScreenTarget={setCallScreenTarget} onReject={() => void rejectCall()} onMute={() => void toggleCallMute()} onOutput={(target) => void changeCallOutput(target)} onClose={() => void endCall()} />}
         {usesEngineRuntime && authenticated && syncProgress.visible && (
           <FullSyncPopup
@@ -4374,7 +4397,7 @@ function DetachedImageViewer() {
   const [offset, setOffset] = useState({ x: 0, y: 0 });
   const [panning, setPanning] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [saveNotice, setSaveNotice] = useState(false);
+  const [saveNotice, setSaveNotice] = useState("");
   const [editing, setEditing] = useState<string | null>(null);
   const stageRef = useRef<HTMLElement>(null);
   const imageRef = useRef<HTMLImageElement>(null);
@@ -4536,48 +4559,31 @@ function DetachedImageViewer() {
     }
   }
 
-  function dataUrlToBlob(src: string): Blob | null {
-    const match = /^data:([^;,]+)?(;base64)?,([\s\S]*)$/.exec(src);
-    if (!match) return null;
-    const type = match[1] || "application/octet-stream";
-    try {
-      if (match[2]) {
-        const binary = atob(match[3]);
-        const bytes = new Uint8Array(binary.length);
-        for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
-        return new Blob([bytes], { type });
-      }
-      return new Blob([decodeURIComponent(match[3])], { type });
-    } catch {
-      return null;
-    }
-  }
-
-  function saveCurrent() {
+  async function saveCurrent() {
     const current = gallery?.items[index];
     if (!current || saving) return;
     setSaving(true);
     try {
-      // fetch() on a data: URL is blocked by the app's CSP connect-src, so
-      // decode the payload locally and download a Blob instead.
-      const blob = current.src.startsWith("data:") ? dataUrlToBlob(current.src) : null;
-      const href = blob ? URL.createObjectURL(blob) : current.src;
-      const extension = (blob?.type || current.src).includes("png")
+      // Save As in the main process: it owns the dialog, the real download
+      // folder and the path we report back (#73). data: URL fetch is blocked
+      // by connect-src in the renderer, so the main process reads the source.
+      const extension = current.src.includes("png")
         ? "png"
-        : (blob?.type || current.src).includes("webp")
+        : current.src.includes("webp")
           ? "webp"
-          : (blob?.type || current.src).includes("gif") ? "gif" : "jpg";
-      const anchor = document.createElement("a");
-      anchor.href = href;
-      anchor.download = `liney-${Date.now()}.${extension}`;
-      document.body.append(anchor);
-      anchor.click();
-      anchor.remove();
-      if (blob) window.setTimeout(() => URL.revokeObjectURL(href), 1_000);
-      setSaveNotice(true);
-      window.setTimeout(() => setSaveNotice(false), 3_000);
-    } catch {
-      window.alert(t("บันทึกรูปไม่สำเร็จ"));
+          : current.src.includes("gif") ? "gif" : "jpg";
+      const result = await window.lineyDesktop?.invoke<{ saved?: boolean; canceled?: boolean; path?: string }>(
+        "save_file",
+        { url: current.src, suggestedName: `liney-${Date.now()}.${extension}` },
+      );
+      if (result?.saved && result.path) {
+        setSaveNotice(translateText(viewerLanguage, "บันทึกแล้วที่ {{path}}", { path: result.path }));
+        window.setTimeout(() => setSaveNotice(""), 4_000);
+      }
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      setSaveNotice(translateText(viewerLanguage, "บันทึกไม่สำเร็จ: {{error}}", { error: message }));
+      window.setTimeout(() => setSaveNotice(""), 5_000);
     } finally {
       setSaving(false);
     }
@@ -4629,7 +4635,7 @@ function DetachedImageViewer() {
           <button key={thumb.id} className={thumbIndex === index ? "active" : ""} type="button" onClick={() => { setImageState("loading"); setIndex(thumbIndex); }}><img src={thumb.src} alt="" loading="lazy" /></button>
         ))}
       </footer>
-      {saveNotice ? <div className="detached-image-toast" role="status">{t("บันทึกแล้วที่ ~/Downloads")}</div> : null}
+      {saveNotice ? <div className="detached-image-toast" role="status">{saveNotice}</div> : null}
       {editing ? <ImageViewerOverlay src={editing} onClose={() => setEditing(null)} /> : null}
     </main>
   );
@@ -4846,7 +4852,21 @@ function ChatList({
       </header>
       <div className="search-box">
         <Search size={16} />
-        <input ref={searchInputRef} value={query} onChange={(e) => onQuery(e.target.value)} placeholder={t("ค้นหาแชตหรือเพื่อน")} aria-label={t("ค้นหาแชตหรือเพื่อน")} />
+        <input
+          ref={searchInputRef}
+          value={query}
+          onChange={(e) => onQuery(e.target.value)}
+          onKeyDown={(event) => {
+            if (event.key !== "Enter") return;
+            const first = visibleChats[0];
+            if (!first) return;
+            event.preventDefault();
+            onQuery("");
+            onSelect(first.id);
+          }}
+          placeholder={t("ค้นหาแชตหรือเพื่อน")}
+          aria-label={t("ค้นหาแชตหรือเพื่อน")}
+        />
         {query ? <button className="search-clear" type="button" title={t("ล้างคำค้นหา")} aria-label={t("ล้างคำค้นหา")} onClick={() => { onQuery(""); searchInputRef.current?.focus(); }}><X size={15} /></button> : <kbd>Ctrl K</kbd>}
       </div>
       <div className="list-filter-row" aria-label={t("กรองรายการ")}>
@@ -5451,6 +5471,16 @@ function Conversation({
   const messageActionTriggerRefs = useRef(new Map<string, HTMLButtonElement>());
   const messageRowRefs = useRef(new Map<string, HTMLDivElement>());
   const [highlightedMessageId, setHighlightedMessageId] = useState<string | null>(null);
+  // In-chat search (#55): Ctrl+F opens it, results come from the local cache.
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [searchMatches, setSearchMatches] = useState<MessageSearchResult[]>([]);
+  const [searchIndex, setSearchIndex] = useState(0);
+  const [searchBusy, setSearchBusy] = useState(false);
+  const [searchNotice, setSearchNotice] = useState("");
+  const [pendingSearchJump, setPendingSearchJump] = useState<{ id: string; attempts: number } | null>(null);
+  const searchInputRef = useRef<HTMLInputElement>(null);
+  const searchJumpLoadingRef = useRef(false);
   const messageMenuRef = useRef<HTMLDivElement>(null);
   const openedChatRef = useRef("");
   const [messageMenuPosition, setMessageMenuPosition] = useState({ left: 8, top: 8, ready: false });
@@ -5841,6 +5871,128 @@ function Conversation({
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pendingReplyJump, messages, chat.id, canLoadOlderHistory]);
   useEffect(() => { setPendingReplyJump(null); }, [chat.id]);
+
+  useEffect(() => {
+    const onSearchKey = (event: KeyboardEvent) => {
+      if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === "f") {
+        event.preventDefault();
+        setSearchOpen(true);
+        window.requestAnimationFrame(() => searchInputRef.current?.focus());
+        return;
+      }
+      if (event.key === "Escape" && searchOpen) setSearchOpen(false);
+    };
+    window.addEventListener("keydown", onSearchKey);
+    // Chromium can swallow Ctrl+F before a renderer keydown; the main process
+    // forwards the chord through this event instead.
+    const off = window.lineyDesktop?.onEvent((event) => {
+      if (event.name === "liney:find") {
+        setSearchOpen(true);
+        window.requestAnimationFrame(() => searchInputRef.current?.focus());
+      }
+    });
+    return () => {
+      window.removeEventListener("keydown", onSearchKey);
+      off?.();
+    };
+  }, [searchOpen]);
+
+  useEffect(() => {
+    setSearchOpen(false);
+    setSearchQuery("");
+    setSearchMatches([]);
+    setSearchIndex(0);
+    setSearchNotice("");
+    setPendingSearchJump(null);
+  }, [chat.id]);
+
+  useEffect(() => {
+    if (!searchOpen) return;
+    const queryText = searchQuery.trim();
+    if (!queryText) {
+      setSearchMatches([]);
+      setSearchIndex(0);
+      setSearchBusy(false);
+      setSearchNotice("");
+      return;
+    }
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      setSearchBusy(true);
+      void lineyEngine.request<MessageSearchResult[]>("message.search", {
+        chatId: chat.id,
+        kind: chat.kind === "openchat" ? "openchat" : "talk",
+        query: queryText,
+        limit: 200,
+      }, 15_000).then((matches) => {
+        if (cancelled) return;
+        const next = Array.isArray(matches) ? matches : [];
+        setSearchMatches(next);
+        setSearchIndex(0);
+        setSearchNotice("");
+        if (next.length) setPendingSearchJump({ id: next[0].id, attempts: 0 });
+      }).catch((error) => {
+        if (cancelled) return;
+        setSearchMatches([]);
+        setSearchNotice(error instanceof Error ? error.message : String(error));
+      }).finally(() => {
+        if (!cancelled) setSearchBusy(false);
+      });
+    }, 250);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [searchOpen, searchQuery, chat.id, chat.kind]);
+
+  function stepSearch(delta: number) {
+    if (!searchMatches.length) return;
+    const next = (searchIndex + delta + searchMatches.length) % searchMatches.length;
+    setSearchIndex(next);
+    setPendingSearchJump({ id: searchMatches[next].id, attempts: 0 });
+  }
+
+  useEffect(() => {
+    if (!pendingSearchJump || !messages?.length || chat.id === "__liney__") return;
+    const index = messages.findIndex((item) => item.id === pendingSearchJump.id);
+    if (index >= 0) {
+      stopFollowingBottom();
+      messageVirtualizer.scrollToIndex(index, { align: "center" });
+      setHighlightedMessageId(pendingSearchJump.id);
+      if (jumpHighlightTimerRef.current !== null) window.clearTimeout(jumpHighlightTimerRef.current);
+      jumpHighlightTimerRef.current = window.setTimeout(() => {
+        setHighlightedMessageId((current) => current === pendingSearchJump.id ? null : current);
+        jumpHighlightTimerRef.current = null;
+      }, 2_600);
+      setPendingSearchJump(null);
+      return;
+    }
+    if (searchJumpLoadingRef.current) return;
+    if (pendingSearchJump.attempts >= 60 || !canLoadOlderHistory) {
+      setSearchNotice(t("ไม่พบข้อความนี้ในประวัติที่โหลดไว้"));
+      setPendingSearchJump(null);
+      return;
+    }
+    searchJumpLoadingRef.current = true;
+    void onLoadOlder(messages[0]!)
+      .then((result) => {
+        searchJumpLoadingRef.current = false;
+        if (result.added > 0 && result.hasMore) {
+          setPendingSearchJump((current) => current && current.id === pendingSearchJump.id
+            ? { ...current, attempts: current.attempts + 1 }
+            : current);
+          return;
+        }
+        setSearchNotice(t("ไม่พบข้อความนี้ในประวัติที่โหลดไว้"));
+        setPendingSearchJump(null);
+      })
+      .catch(() => {
+        searchJumpLoadingRef.current = false;
+        setSearchNotice(t("ค้นหาไม่สำเร็จ"));
+        setPendingSearchJump(null);
+      });
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pendingSearchJump, messages, chat.id, canLoadOlderHistory]);
 
   useEffect(() => {
     if (!messageMenuId && !reactionMenuId) return;
@@ -6262,6 +6414,7 @@ function Conversation({
           </div>
         </div>
         <div className="header-actions" ref={headerActionsRef}>
+          <button className="icon-button" type="button" onClick={() => { setSearchOpen(true); window.requestAnimationFrame(() => searchInputRef.current?.focus()); }} title={t("ค้นหาในแชต")} aria-label={t("ค้นหาในแชต")}><Search size={18} /></button>
           <button className="icon-button call-action" onClick={onCall} title={callAvailable ? t("โทรเสียง") : t("สายเสียงยังไม่พร้อม")} aria-label={t("โทรเสียง")} disabled={!canSend || !callAvailable}><Phone size={18} /></button>
           <button className="icon-button video-action" onClick={onVideoCall} title={experimentalVideo ? t("วิดีโอคอล (ทดลอง)") : t("วิดีโอคอลยังไม่รองรับในเวอร์ชันนี้")} aria-label={experimentalVideo ? t("วิดีโอคอล (ทดลอง)") : t("วิดีโอคอลยังไม่รองรับในเวอร์ชันนี้")} disabled={!experimentalVideo || !callAvailable}><Video size={19} /></button>
           {(albumsAvailable || notesAvailable || manageAvailable || (canSend && (chat.kind === "group" || chat.kind === "openchat"))) ? (
@@ -6279,6 +6432,40 @@ function Conversation({
           ) : null}
         </div>
       </header>
+
+      {searchOpen ? (
+        <div className="conversation-search" role="search">
+          <Search size={15} />
+          <input
+            ref={searchInputRef}
+            value={searchQuery}
+            onChange={(event) => setSearchQuery(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Enter") {
+                event.preventDefault();
+                stepSearch(event.shiftKey ? -1 : 1);
+              } else if (event.key === "Escape") {
+                event.preventDefault();
+                setSearchOpen(false);
+              }
+            }}
+            placeholder={t("ค้นหาข้อความในแชต")}
+            aria-label={t("ค้นหาข้อความในแชต")}
+            lang={language}
+          />
+          <span className="conversation-search-count">
+            {searchBusy
+              ? t("กำลังค้นหา…")
+              : searchMatches.length
+                ? t("{{current}} / {{total}}", { current: searchIndex + 1, total: searchMatches.length })
+                : searchQuery.trim() ? t("ไม่พบข้อความ") : ""}
+          </span>
+          <button type="button" disabled={!searchMatches.length} onClick={() => stepSearch(-1)} title={t("ผลลัพธ์ก่อนหน้า")} aria-label={t("ผลลัพธ์ก่อนหน้า")}><ChevronUp size={15} /></button>
+          <button type="button" disabled={!searchMatches.length} onClick={() => stepSearch(1)} title={t("ผลลัพธ์ถัดไป")} aria-label={t("ผลลัพธ์ถัดไป")}><ChevronDown size={15} /></button>
+          <button type="button" onClick={() => setSearchOpen(false)} title={t("ปิดการค้นหา")} aria-label={t("ปิดการค้นหา")}><X size={15} /></button>
+          {searchNotice ? <span className="conversation-search-notice" role="status">{searchNotice}</span> : null}
+        </div>
+      ) : null}
 
       <div className="message-stage-wrap">
       <div
@@ -8004,7 +8191,7 @@ function NewChatModal({
   );
 }
 
-function SettingsModal({ initialTab, themeMode, dark, settings, callAvailable, onLanguageChange, onThemeMode, onSetting, onDensity, onRadius, onClearHistory, onClearStickerCache, onFullSync, onProfileChange, onClose }: {
+function SettingsModal({ initialTab, themeMode, dark, settings, callAvailable, onLanguageChange, onThemeMode, onSetting, onDeviceChange, onDensity, onRadius, onClearHistory, onClearStickerCache, onFullSync, onProfileChange, onClose }: {
   initialTab: string;
   themeMode: ThemeMode;
   dark: boolean;
@@ -8013,6 +8200,7 @@ function SettingsModal({ initialTab, themeMode, dark, settings, callAvailable, o
   onLanguageChange: (value: AppLanguage) => void;
   onThemeMode: (value: ThemeMode) => void;
   onSetting: (key: keyof AppSettings, value: boolean) => void;
+  onDeviceChange: (key: "callInputDevice" | "callOutputDevice" | "callCameraDevice", value: string) => void;
   onDensity: (value: AppSettings["density"]) => void;
   onRadius: (value: AppSettings["radius"]) => void;
   onClearHistory: () => void;
@@ -8097,7 +8285,7 @@ function SettingsModal({ initialTab, themeMode, dark, settings, callAvailable, o
           {tab === "การแจ้งเตือน" && <NotificationSettings settings={settings} onSetting={onSetting} />}
           {tab === "แชต" && <ChatSettings settings={settings} onSetting={onSetting} onClearHistory={onClearHistory} onClearStickerCache={onClearStickerCache} />}
           {tab === "รูปภาพ" && <MediaSettings settings={settings} onSetting={onSetting} />}
-          {tab === "โทร" && <CallSettings available={callAvailable} />}
+          {tab === "โทร" && <CallSettings available={callAvailable} settings={settings} onSetting={onSetting} onDeviceChange={onDeviceChange} />}
           {tab === "เพื่อน" && <div className="settings-scroll"><FriendSyncDiagnostics /></div>}
           {tab === "บริการ LINE" && <LineServicesSettings />}
           {tab === "ขั้นสูง" && <AdvancedSettings onClearHistory={onClearHistory} onFullSync={onFullSync} />}
@@ -8215,15 +8403,91 @@ function MediaSettings({ settings, onSetting }: { settings: AppSettings; onSetti
   </div>;
 }
 
-function CallSettings({ available }: { available: boolean }) {
+function CallSettings({ available, settings, onSetting, onDeviceChange }: {
+  available: boolean;
+  settings: AppSettings;
+  onSetting: (key: keyof AppSettings, value: boolean) => void;
+  onDeviceChange: (key: "callInputDevice" | "callOutputDevice" | "callCameraDevice", value: string) => void;
+}) {
   const { t } = useAppTranslation();
+  const [devices, setDevices] = useState<{
+    inputs: AudioDeviceResult[];
+    outputs: AudioDeviceResult[];
+    cameras: Array<{ id: string; name: string }>;
+  }>({ inputs: [], outputs: [], cameras: [] });
+  useEffect(() => {
+    if (!lineyEngine.isNative) return;
+    let active = true;
+    void lineyEngine.request<{
+      inputs?: AudioDeviceResult[];
+      outputs?: AudioDeviceResult[];
+      cameras?: Array<{ id: string; name: string }>;
+    }>("call.devices", {}, 8_000).then((result) => {
+      if (!active) return;
+      setDevices({
+        inputs: (result?.inputs ?? []).filter((device) => device.kind === "input"),
+        outputs: (result?.outputs ?? []).filter((device) => device.kind === "output"),
+        cameras: result?.cameras ?? [],
+      });
+    }).catch(() => undefined);
+    return () => { active = false; };
+  }, []);
+  const pick = (
+    key: "callInputDevice" | "callOutputDevice" | "callCameraDevice",
+    autoKey: "callInputAuto" | "callOutputAuto" | "callCameraAuto",
+    value: string,
+  ) => {
+    onSetting(autoKey, value === "");
+    onDeviceChange(key, value);
+  };
   return <div className="settings-scroll">
     <div className="feature-banner"><div className="feature-icon"><Phone size={21}/></div><div><strong>{t("เสียง 1:1")}</strong><p>{available ? t("PipeWire + Opus พร้อม · ขาออกใช้ PLANET และขาเข้าใช้ Andromeda answer flow") : t("ยังไม่รองรับบนระบบนี้")}</p></div><span className={`beta-chip ${available ? "status-good" : ""}`}>{available ? "CALL READY" : "DISABLED"}</span></div>
+    <SettingsGroup title={t("อุปกรณ์สำหรับการโทร")}>
+      <SettingRow title={t("ไมโครโฟน")} subtitle={t("เลือกแหล่งเสียงขาเข้าสำหรับการโทรครั้งถัดไป")}>
+        <select
+          className="settings-select"
+          aria-label={t("ไมโครโฟน")}
+          value={settings.callInputAuto ? "" : settings.callInputDevice}
+          onChange={(event) => pick("callInputDevice", "callInputAuto", event.target.value)}
+          disabled={!available}
+        >
+          <option value="">{t("ค่าเริ่มต้นของระบบ")}</option>
+          {devices.inputs.map((device) => <option key={device.id} value={device.id}>{device.name}</option>)}
+        </select>
+      </SettingRow>
+      <SettingRow title={t("ลำโพง")} subtitle={t("เลือกเสียงออกสำหรับการโทรครั้งถัดไป")}>
+        <select
+          className="settings-select"
+          aria-label={t("ลำโพง")}
+          value={settings.callOutputAuto ? "" : settings.callOutputDevice}
+          onChange={(event) => pick("callOutputDevice", "callOutputAuto", event.target.value)}
+          disabled={!available}
+        >
+          <option value="">{t("ค่าเริ่มต้นของระบบ")}</option>
+          {devices.outputs.map((device) => <option key={device.id} value={device.id}>{device.name}</option>)}
+        </select>
+      </SettingRow>
+      <SettingRow title={t("กล้อง")} subtitle={t("ใช้เมื่อเปิดวิดีโอคอล (ทดลอง)")}>
+        <select
+          className="settings-select"
+          aria-label={t("กล้อง")}
+          value={settings.callCameraAuto ? "" : settings.callCameraDevice}
+          onChange={(event) => pick("callCameraDevice", "callCameraAuto", event.target.value)}
+          disabled={!available}
+        >
+          <option value="">{t("ค่าเริ่มต้นของระบบ")}</option>
+          {devices.cameras.map((camera) => <option key={camera.id} value={camera.id}>{camera.name}</option>)}
+        </select>
+      </SettingRow>
+    </SettingsGroup>
     <SettingsGroup title={t("ขอบเขตการโทร")}>
       <SettingRow title={t("เสียง 1:1 ขาออก")} subtitle={t("PLANET/Cassini · โทรออก mute เลือกลำโพง และวางสาย")}><span className={`settings-status ${available ? "status-good" : ""}`}>{available ? t("เปิดใช้งาน") : t("ยังไม่พร้อม")}</span></SettingRow>
       <SettingRow title={t("สายเรียกเข้า")} subtitle="Andromeda INVITE → 100/180/200 → ACK + SRTP/Opus"><span className={`settings-status ${available ? "status-good" : ""}`}>{available ? t("Experimental · เปิดรับสาย") : t("ยังไม่พร้อม")}</span></SettingRow>
       <SettingRow title={t("ปฏิเสธสาย")} subtitle={t("ปิดหน้ารับสายในเครื่อง; LINEJS 3.4.2 ยังไม่มี reject RPC ระดับสูง")}><span className="settings-status">Local dismiss</span></SettingRow>
       <SettingRow title={t("วิดีโอ / group call / LiveTalk")} subtitle={t("ยังไม่เปิดจนกว่า media lifecycle และ live test จะครบ")}><span className="settings-status">{t("ปิดไว้")}</span></SettingRow>
+    </SettingsGroup>
+    <SettingsGroup title={t("ข้อจำกัดของวิดีโอคอล")}>
+      <SettingRow title="LINEJS video receive" subtitle={t("ไลบรารี 3.6.x ยังไม่เปิด API รับวิดีโอ จึงคงวิดีโอคอลเป็น experimental")}><span className="settings-status">{t("รอ upstream")}</span></SettingRow>
     </SettingsGroup>
   </div>;
 }
@@ -8251,7 +8515,8 @@ function DeveloperSettings({ settings, onSetting }: { settings: AppSettings; onS
 
 function AboutSettings() {
   const { t } = useAppTranslation();
-  const [update, setUpdate] = useState<{status:string;channel:string;version:string;availableVersion?:string|null;releaseNotes?:string;percent?:number;error?:string|null}>({status:"idle",channel:"preview",version:"0.1.5"});
+  // app.getVersion() arrives with updater_state; never invent a version here.
+  const [update, setUpdate] = useState<{status:string;channel:string;version:string;availableVersion?:string|null;releaseNotes?:string;percent?:number;error?:string|null}>({status:"idle",channel:"preview",version:""});
   const [busy, setBusy] = useState(false);
   const [deferredVersion, setDeferredVersion] = useState<string | null>(null);
   useEffect(() => {
@@ -8290,7 +8555,7 @@ function AboutSettings() {
   const notes = update.releaseNotes ? releaseNotesText(update.releaseNotes) : "";
   const canCheck = !busy && update.status !== "checking" && update.status !== "downloading";
   return <div className="settings-scroll about-settings">
-    <div className="settings-placeholder about-hero"><div className="placeholder-orb"><Info size={25}/></div><h3>Liney — LINE, made for Linux.</h3><p>Unofficial LINE client สำหรับ Linux · React + Electron · LINEJS Worker · SQLite history</p><span className="settings-status about-version">Version {update.version} · {update.channel === "stable" ? "Stable" : "Preview"}</span></div>
+    <div className="settings-placeholder about-hero"><div className="placeholder-orb"><Info size={25}/></div><h3>Liney — LINE, made for Linux.</h3><p>Unofficial LINE client สำหรับ Linux · React + Electron · LINEJS Worker · SQLite history</p><span className="settings-status about-version">Version {update.version || "—"} · {update.channel === "stable" ? "Stable" : "Preview"}</span></div>
     <SettingsGroup title="Software Updates">
       <div className="setting-row update-status-row"><div><strong>{statusHeadline}</strong><span>{statusDetail}</span></div><div className="setting-control"><button type="button" className="settings-action-button" disabled={!canCheck} onClick={() => void run("check_for_updates")}><RefreshCw size={14}/> {t("ตรวจสอบ")}</button></div></div>
       {update.status === "available" && update.availableVersion !== deferredVersion && <div className="update-action"><div className="update-action-copy"><strong>{t("พร้อมอัปเดต")}</strong><span>{t("ดาวน์โหลดและติดตั้งภายหลังได้")}</span></div><div className="update-actions"><button type="button" className="settings-action-button" onClick={() => setDeferredVersion(update.availableVersion || null)}>{t("ไว้ภายหลัง")}</button><button type="button" className="settings-action-button primary" disabled={busy} onClick={() => void run("download_update")}>{t("ดาวน์โหลด")}</button></div></div>}

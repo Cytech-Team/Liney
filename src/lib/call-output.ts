@@ -25,6 +25,27 @@ export function isDisplayOutput(device: CallAudioDevice): boolean {
  * `saved === ""` is an explicit "use system default" choice. A saved device id
  * wins while the device still exists.
  */
+/**
+ * Pick the call microphone. A saved device wins while it exists; otherwise
+ * prefer a headset/USB input over a bare "default" alias so a call does not
+ * silently follow a device that has no microphone.
+ */
+export function chooseCallInput(devices: CallAudioDevice[], saved?: string): string {
+  const inputs = devices.filter((device) => device.id && (device.kind ?? "input") === "input");
+  if (!inputs.length) return "";
+  if (saved !== undefined) {
+    if (!saved) return "";
+    const exact = inputs.find((device) => device.id === saved || device.name === saved);
+    if (exact) return exact.id;
+  }
+  const headset = inputs.find((device) =>
+    COMMUNICATION_OUTPUT.test(device.name + " " + (device.description ?? ""))
+    && !GENERIC_DEVICE_NAME.test(device.name)
+  );
+  if (headset) return headset.id;
+  return inputs.find((device) => device.isDefault)?.id ?? inputs[0].id;
+}
+
 export function chooseCallOutput(devices: CallAudioDevice[], saved?: string): string {
   const outputs = devices.filter((device) => device.id && (device.kind ?? "output") === "output");
   if (!outputs.length) return "";

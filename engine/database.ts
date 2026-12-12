@@ -217,6 +217,36 @@ export class LineyDatabase {
         ON messages(account_id, id, created_time);
       CREATE INDEX IF NOT EXISTS messages_content_created
         ON messages(account_id, content_type, created_time DESC, id DESC);
+      -- Recent usage survives message-cache pruning: one row per sticker or
+      -- emoji rather than per message (#74).
+      CREATE TABLE IF NOT EXISTS recent_stickers (
+        account_id TEXT NOT NULL,
+        package_id TEXT NOT NULL,
+        sticker_id TEXT NOT NULL,
+        version TEXT NOT NULL DEFAULT '1',
+        option TEXT,
+        first_used INTEGER NOT NULL,
+        last_used INTEGER NOT NULL,
+        sent_count INTEGER NOT NULL DEFAULT 0,
+        received_count INTEGER NOT NULL DEFAULT 0,
+        PRIMARY KEY (account_id, package_id, sticker_id)
+      );
+      CREATE INDEX IF NOT EXISTS recent_stickers_used
+        ON recent_stickers(account_id, last_used DESC);
+      CREATE TABLE IF NOT EXISTS recent_emoji (
+        account_id TEXT NOT NULL,
+        product_id TEXT NOT NULL,
+        sticon_id TEXT NOT NULL,
+        version TEXT NOT NULL DEFAULT '1',
+        resource_type TEXT NOT NULL DEFAULT 'STATIC',
+        first_used INTEGER NOT NULL,
+        last_used INTEGER NOT NULL,
+        sent_count INTEGER NOT NULL DEFAULT 0,
+        received_count INTEGER NOT NULL DEFAULT 0,
+        PRIMARY KEY (account_id, product_id, sticon_id)
+      );
+      CREATE INDEX IF NOT EXISTS recent_emoji_used
+        ON recent_emoji(account_id, last_used DESC);
       CREATE TABLE IF NOT EXISTS outbox (
         account_id TEXT NOT NULL,
         local_id TEXT NOT NULL,
@@ -539,7 +569,7 @@ export class LineyDatabase {
   /** Move a legacy/default account only when the destination has no data. */
   rekeyAccount(fromAccountId: string, toAccountId: string): boolean {
     if (!fromAccountId || !toAccountId || fromAccountId === toAccountId) return fromAccountId === toAccountId;
-    const tables = ["accounts", "chats", "chat_members", "messages", "outbox", "sync_state", "protocol_events", "media_cache", "link_previews", "hidden_messages", "hidden_items", "talk_identity_aliases"] as const;
+    const tables = ["accounts", "chats", "chat_members", "messages", "outbox", "sync_state", "protocol_events", "media_cache", "link_previews", "hidden_messages", "hidden_items", "talk_identity_aliases", "recent_stickers", "recent_emoji"] as const;
     return this.transactionResult(() => {
       for (const table of tables) {
         const existing = this.db.query(`SELECT 1 FROM ${table} WHERE account_id = ? LIMIT 1`).get(toAccountId);
@@ -1423,77 +1453,195 @@ export class LineyDatabase {
     };
   }
 
+  /**
+   * Recent usage is account data, not conversation content: it must survive
+   * message-cache pruning (180 messages per chat), so it lives in its own
+   * table instead of being derived from messages every time (#74).
+   */
+  recordRecentSticker(accountId: string, sticker: {
+    packageId: string;
+    stickerId: string;
+    version?: string;
+    option?: string;
+    isMine?: boolean;
+    usedAt?: number;
+  }): void {
+    const packageId = String(sticker.packageId ?? "").trim();
+    const stickerId = String(sticker.stickerId ?? "").trim();
+    if (!/^\d{1,20}$/.test(packageId) || !/^\d{1,20}$/.test(stickerId)) return;
+    // 30563/651698630 is LINE's public placeholder for Sticker Arranging,
+    // not a sendable reconstruction of the original arrangement.
+    if (packageId === "30563" && stickerId === "651698630") return;
+    const at = Number.isFinite(sticker.usedAt) ? Number(sticker.usedAt) : Date.now();
+    const version = String(sticker.version ?? "1").trim() || "1";
+    const option = String(sticker.option ?? "").trim().toUpperCase();
+    const sent = sticker.isMine === false ? 0 : 1;
+    this.db.query(`
+      INSERT INTO recent_stickers(account_id, package_id, sticker_id, version, option, first_used, last_used, sent_count, received_count)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(account_id, package_id, sticker_id) DO UPDATE SET
+        version=excluded.version,
+        option=COALESCE(excluded.option, recent_stickers.option),
+        first_used=MIN(recent_stickers.first_used, excluded.first_used),
+        last_used=MAX(recent_stickers.last_used, excluded.last_used),
+        sent_count=recent_stickers.sent_count + excluded.sent_count,
+        received_count=recent_stickers.received_count + excluded.received_count
+    `).run(accountId, packageId, stickerId, version, option || null, at, at, sent, sent ? 0 : 1);
+  }
+
+  recordRecentEmoji(accountId: string, emoji: {
+    productId: string;
+    sticonId: string;
+    version?: string;
+    resourceType?: string;
+    isMine?: boolean;
+    usedAt?: number;
+  }): void {
+    const productId = String(emoji.productId ?? "").trim();
+    const sticonId = String(emoji.sticonId ?? "").trim();
+    if (!/^[0-9A-Za-z]{1,32}$/.test(productId) || !/^[0-9A-Za-z]{1,32}$/.test(sticonId)) return;
+    const at = Number.isFinite(emoji.usedAt) ? Number(emoji.usedAt) : Date.now();
+    const version = String(emoji.version ?? "1").trim() || "1";
+    const resourceType = String(emoji.resourceType ?? "STATIC").trim().toUpperCase() || "STATIC";
+    const sent = emoji.isMine === false ? 0 : 1;
+    this.db.query(`
+      INSERT INTO recent_emoji(account_id, product_id, sticon_id, version, resource_type, first_used, last_used, sent_count, received_count)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(account_id, product_id, sticon_id) DO UPDATE SET
+        version=excluded.version,
+        resource_type=excluded.resource_type,
+        first_used=MIN(recent_emoji.first_used, excluded.first_used),
+        last_used=MAX(recent_emoji.last_used, excluded.last_used),
+        sent_count=recent_emoji.sent_count + excluded.sent_count,
+        received_count=recent_emoji.received_count + excluded.received_count
+    `).run(accountId, productId, sticonId, version, resourceType, at, at, sent, sent ? 0 : 1);
+  }
+
   listRecentStickers(accountId: string, limit = 36): Array<{ packageId: string; stickerId: string; version: string; option?: string; owned: boolean }> {
+    this.backfillRecentCatalog(accountId);
     const rows = this.db.query(`
-      SELECT raw_json, is_mine FROM messages
-      WHERE account_id = ? AND content_type = 7
-      ORDER BY created_time DESC, id DESC
+      SELECT package_id, sticker_id, version, option, sent_count
+      FROM recent_stickers
+      WHERE account_id = ?
+      ORDER BY CASE WHEN sent_count > 0 THEN 0 ELSE 1 END, last_used DESC, package_id, sticker_id
       LIMIT ?
-    `).all(accountId, Math.max(1, Math.min(limit * 8, 800))) as Array<{ raw_json?: unknown; is_mine?: unknown }>;
-    const seen = new Set<string>();
-    const sent: Array<{ packageId: string; stickerId: string; version: string; option?: string; owned: boolean }> = [];
-    const received: typeof sent = [];
-    for (const row of rows) {
-      const raw = fromMessageJson(row.raw_json) as { contentMetadata?: unknown } | undefined;
-      const metadata = raw?.contentMetadata;
-      if (!metadata || typeof metadata !== "object" || Array.isArray(metadata)) continue;
-      const values = metadata as Record<string, unknown>;
-      const packageId = String(values.STKPKGID ?? "").trim();
-      const stickerId = String(values.STKID ?? "").trim();
-      // 30563/651698630 is LINE's public placeholder for Sticker Arranging,
-      // not a sendable reconstruction of the original arrangement.
-      if (!/^\d{1,20}$/.test(packageId) || !/^\d{1,20}$/.test(stickerId) || (packageId === "30563" && stickerId === "651698630")) continue;
-      const key = `${packageId}:${stickerId}`;
-      if (seen.has(key)) continue;
-      seen.add(key);
-      (row.is_mine ? sent : received).push({
-        packageId,
-        stickerId,
-        version: String(values.STKVER ?? "1").trim() || "1",
-        ...(String(values.STKOPT ?? "").trim() ? { option: String(values.STKOPT).trim() } : {}),
-        owned: Boolean(row.is_mine),
-      });
-      if (sent.length >= limit) break;
-    }
-    // Stickers the account sent come first (newest first); received ones only fill the rest.
-    return [...sent, ...received].slice(0, limit);
+    `).all(accountId, Math.max(1, Math.min(limit, 200))) as Array<Record<string, unknown>>;
+    return rows.map((row) => ({
+      packageId: String(row.package_id),
+      stickerId: String(row.sticker_id),
+      version: String(row.version ?? "1") || "1",
+      ...(row.option ? { option: String(row.option) } : {}),
+      owned: Number(row.sent_count ?? 0) > 0,
+    }));
   }
 
   listRecentEmoji(accountId: string, limit = 72): Array<{ productId: string; sticonId: string; version: string; resourceType: string; owned: boolean }> {
+    this.backfillRecentCatalog(accountId);
     const rows = this.db.query(`
-      SELECT raw_json, is_mine FROM messages
-      WHERE account_id = ? AND content_type = 0
-      ORDER BY created_time DESC, id DESC
+      SELECT product_id, sticon_id, version, resource_type, sent_count
+      FROM recent_emoji
+      WHERE account_id = ?
+      ORDER BY CASE WHEN sent_count > 0 THEN 0 ELSE 1 END, last_used DESC, product_id, sticon_id
       LIMIT ?
-    `).all(accountId, Math.max(1, Math.min(limit * 5, 500))) as Array<{ raw_json?: unknown; is_mine?: unknown }>;
-    const seen = new Set<string>();
-    const result: Array<{ productId: string; sticonId: string; version: string; resourceType: string; owned: boolean }> = [];
-    for (const row of rows) {
-      const raw = fromMessageJson(row.raw_json) as { contentMetadata?: unknown } | undefined;
-      const metadata = raw?.contentMetadata;
-      if (!metadata || typeof metadata !== "object" || Array.isArray(metadata)) continue;
-      const replace = (metadata as Record<string, unknown>).REPLACE;
-      if (typeof replace !== "string") continue;
-      try {
-        const parsed = JSON.parse(replace) as { sticon?: { resources?: unknown } };
+    `).all(accountId, Math.max(1, Math.min(limit, 200))) as Array<Record<string, unknown>>;
+    return rows.map((row) => ({
+      productId: String(row.product_id),
+      sticonId: String(row.sticon_id),
+      version: String(row.version ?? "1") || "1",
+      resourceType: String(row.resource_type ?? "STATIC") || "STATIC",
+      owned: Number(row.sent_count ?? 0) > 0,
+    }));
+  }
+
+  /**
+   * Existing installs keep the recents they can see today: the first read
+   * copies sticker/emoji usage out of message history once, then the marker
+   * in sync_state stops rescans. Pruning later cannot remove those rows.
+   */
+  private backfillRecentCatalog(accountId: string): void {
+    if (this.getSyncState(accountId, "recent_catalog_v1")) return;
+    this.transaction(() => {
+      const stickers = this.db.query(`
+        SELECT created_time, is_mine, raw_json FROM messages
+        WHERE account_id = ? AND content_type = 7 AND raw_json LIKE '%STKPKGID%'
+        ORDER BY created_time ASC, id ASC
+        LIMIT 20000
+      `).all(accountId) as Array<{ created_time?: unknown; is_mine?: unknown; raw_json?: unknown }>;
+      for (const row of stickers) {
+        const metadata = (fromMessageJson(row.raw_json) as { contentMetadata?: unknown } | undefined)?.contentMetadata;
+        if (!metadata || typeof metadata !== "object" || Array.isArray(metadata)) continue;
+        const values = metadata as Record<string, unknown>;
+        this.recordRecentSticker(accountId, {
+          packageId: String(values.STKPKGID ?? ""),
+          stickerId: String(values.STKID ?? ""),
+          version: String(values.STKVER ?? "1"),
+          option: String(values.STKOPT ?? ""),
+          isMine: Boolean(row.is_mine),
+          usedAt: Number(row.created_time ?? 0) || Date.now(),
+        });
+      }
+      const emoji = this.db.query(`
+        SELECT created_time, is_mine, raw_json FROM messages
+        WHERE account_id = ? AND content_type = 0 AND raw_json LIKE '%sticon%'
+        ORDER BY created_time ASC, id ASC
+        LIMIT 20000
+      `).all(accountId) as Array<{ created_time?: unknown; is_mine?: unknown; raw_json?: unknown }>;
+      for (const row of emoji) {
+        const metadata = (fromMessageJson(row.raw_json) as { contentMetadata?: unknown } | undefined)?.contentMetadata;
+        if (!metadata || typeof metadata !== "object" || Array.isArray(metadata)) continue;
+        const replace = (metadata as Record<string, unknown>).REPLACE;
+        if (typeof replace !== "string") continue;
+        let parsed: { sticon?: { resources?: unknown } };
+        try { parsed = JSON.parse(replace); } catch { continue; }
         const resources = Array.isArray(parsed?.sticon?.resources) ? parsed.sticon.resources : [];
         for (const value of resources) {
           if (!value || typeof value !== "object" || Array.isArray(value)) continue;
           const resource = value as Record<string, unknown>;
-          const productId = String(resource.productId ?? "").trim();
-          const sticonId = String(resource.sticonId ?? "").trim();
-          if (!/^[0-9A-Za-z]{1,32}$/.test(productId) || !/^[0-9A-Za-z]{1,32}$/.test(sticonId)) continue;
-          const key = `${productId}:${sticonId}`;
-          if (seen.has(key)) continue;
-          seen.add(key);
-          result.push({ productId, sticonId, version: String(resource.version ?? "1") || "1", resourceType: String(resource.resourceType ?? "STATIC") || "STATIC", owned: Boolean(row.is_mine) });
-          if (result.length >= limit) return result;
+          this.recordRecentEmoji(accountId, {
+            productId: String(resource.productId ?? ""),
+            sticonId: String(resource.sticonId ?? ""),
+            version: String(resource.version ?? "1"),
+            resourceType: String(resource.resourceType ?? "STATIC"),
+            isMine: Boolean(row.is_mine),
+            usedAt: Number(row.created_time ?? 0) || Date.now(),
+          });
         }
-      } catch {
-        // A malformed decoration must not hide the remaining valid history.
       }
-    }
-    return result;
+      this.setSyncState(accountId, { key: "recent_catalog_v1", generation: 0, status: "ready" });
+    });
+  }
+
+  /** Local full-text search for one conversation; hidden messages never match. */
+  searchMessages(accountId: string, chatId: string, query: string, limit = 200): Array<{
+    id: string;
+    text: string;
+    createdTime: number;
+    senderName?: string;
+    isMine: boolean;
+  }> {
+    const needle = String(query ?? "").trim();
+    const channel = String(chatId ?? "").trim();
+    if (!needle || !channel) return [];
+    const escaped = needle.replace(/[\\%_]/g, (character) => `\\${character}`);
+    const rows = this.db.query(`
+      SELECT m.id, m.text, m.created_time, m.sender_name, m.is_mine
+      FROM messages m
+      WHERE m.account_id = ? AND m.chat_id = ? AND m.text LIKE ? ESCAPE '\\'
+        AND NOT EXISTS (
+          SELECT 1 FROM hidden_messages h
+          WHERE h.account_id = m.account_id AND h.chat_id = m.chat_id
+            AND h.kind = m.kind AND h.message_id = m.id
+        )
+      ORDER BY m.created_time DESC, m.id DESC
+      LIMIT ?
+    `).all(accountId, channel, `%${escaped}%`, Math.max(1, Math.min(limit, 500))) as Array<Record<string, unknown>>;
+    return rows.map((row) => ({
+      id: String(row.id),
+      text: String(row.text ?? ""),
+      createdTime: Number(row.created_time ?? 0),
+      ...(row.sender_name ? { senderName: String(row.sender_name) } : {}),
+      isMine: Boolean(row.is_mine),
+    }));
   }
 
   saveOutbox(accountId: string, record: OutboxRecord): void {
@@ -1810,6 +1958,10 @@ export class LineyDatabase {
       this.db.query("DELETE FROM media_cache WHERE account_id = ?").run(accountId);
       this.db.query("DELETE FROM link_previews WHERE account_id = ?").run(accountId);
       this.db.query("DELETE FROM protocol_events WHERE account_id = ?").run(accountId);
+      // Recents are derived from history; an explicit clear must clear them too.
+      this.db.query("DELETE FROM recent_stickers WHERE account_id = ?").run(accountId);
+      this.db.query("DELETE FROM recent_emoji WHERE account_id = ?").run(accountId);
+      this.db.query("DELETE FROM sync_state WHERE account_id = ? AND state_key = 'recent_catalog_v1'").run(accountId);
     });
   }
 
@@ -1834,7 +1986,7 @@ export class LineyDatabase {
 
   clearAccount(accountId: string): void {
     this.transaction(() => {
-      for (const table of ["chats", "chat_members", "messages", "outbox", "sync_state", "protocol_events", "media_cache", "link_previews", "hidden_messages", "talk_identity_aliases"] as const) {
+      for (const table of ["chats", "chat_members", "messages", "outbox", "sync_state", "protocol_events", "media_cache", "link_previews", "hidden_messages", "talk_identity_aliases", "recent_stickers", "recent_emoji"] as const) {
         this.db.query(`DELETE FROM ${table} WHERE account_id = ?`).run(accountId);
       }
       this.db.query("DELETE FROM accounts WHERE account_id = ?").run(accountId);

@@ -69,6 +69,86 @@ describe("LineyDatabase", () => {
     expect(db.listChats(accountId).find((chat) => chat.id === "emoji")?.previewEmoji?.length).toBe(1);
   });
 
+
+  test("keeps recent stickers and emoji when the message cache is pruned", () => {
+    const root = mkdtempSync(join(tmpdir(), "liney-recent-catalog-test-"));
+    const db = new LineyDatabase(join(root, "liney.sqlite"));
+    const accountId = "test";
+    db.upsertChat(accountId, { id: "room", kind: "dm", name: "room", preview: "hi" });
+    for (let i = 0; i < 20; i += 1) {
+      db.upsertMessage(accountId, {
+        id: `m${i}`, chatId: "room", kind: "dm", text: "hi", contentType: 0,
+        isMine: false, createdTime: i + 1,
+      });
+    }
+    db.upsertMessage(accountId, {
+      id: "sticker-old", chatId: "room", kind: "dm", text: "[Sticker]", contentType: 7,
+      isMine: false, createdTime: 5,
+      raw: { contentMetadata: { STKPKGID: "100", STKID: "200", STKVER: "2" } },
+    });
+    const emojiText = "(pleading Moon)";
+    const productId = "670e0cce840a8236ddd4ee4c";
+    db.upsertMessage(accountId, {
+      id: "emoji-old", chatId: "room", kind: "dm", text: emojiText, contentType: 0,
+      isMine: false, createdTime: 6,
+      raw: { contentMetadata: { REPLACE: JSON.stringify({ sticon: { resources: [
+        { S: 0, E: emojiText.length, productId, sticonId: "163", version: 1, resourceType: "STATIC" },
+      ] } }) } },
+    });
+
+    // First read backfills from history, then the table owns the data.
+    expect(db.listRecentStickers(accountId).map((s) => `${s.packageId}:${s.stickerId}`)).toEqual(["100:200"]);
+    expect(db.listRecentEmoji(accountId).map((e) => `${e.productId}:${e.sticonId}`)).toEqual([`${productId}:163`]);
+
+    db.recordRecentSticker(accountId, { packageId: "300", stickerId: "400", version: "1", isMine: true, usedAt: 100 });
+    db.recordRecentSticker(accountId, { packageId: "500", stickerId: "600", version: "1", isMine: true, usedAt: 200 });
+    let stickers = db.listRecentStickers(accountId);
+    expect(stickers.map((s) => `${s.packageId}:${s.stickerId}`)).toEqual(["500:600", "300:400", "100:200"]);
+    expect(stickers[0].owned).toBe(true);
+    expect(stickers[2].owned).toBe(false);
+
+    // Pruning the message cache must not remove the durable recents.
+    db.pruneMessageCache(accountId, { maxPerChat: 3, maxTotal: 10, keepPerChat: 1 });
+    stickers = db.listRecentStickers(accountId);
+    expect(stickers.map((s) => `${s.packageId}:${s.stickerId}`)).toEqual(["500:600", "300:400", "100:200"]);
+    expect(db.listRecentEmoji(accountId)).toHaveLength(1);
+
+    // Reusing a sticker dedupes, and Sticker Arranging is never a sendable recent.
+    db.recordRecentSticker(accountId, { packageId: "500", stickerId: "600", version: "1", isMine: true, usedAt: 300 });
+    db.recordRecentSticker(accountId, { packageId: "30563", stickerId: "651698630", isMine: true, usedAt: 400 });
+    const keys = db.listRecentStickers(accountId).map((s) => `${s.packageId}:${s.stickerId}`);
+    expect(keys.filter((key) => key === "500:600")).toHaveLength(1);
+    expect(keys).not.toContain("30563:651698630");
+
+    // An explicit history clear removes the derived recents too.
+    db.deleteHistory(accountId);
+    expect(db.listRecentStickers(accountId)).toEqual([]);
+    expect(db.listRecentEmoji(accountId)).toEqual([]);
+  });
+
+
+  test("searches one chat's cached messages, newest first, and escapes LIKE wildcards", () => {
+    const root = mkdtempSync(join(tmpdir(), "liney-search-test-"));
+    const db = new LineyDatabase(join(root, "liney.sqlite"));
+    const accountId = "test";
+    const rows = [
+      { id: "m1", chatId: "room", text: "hello world", createdTime: 10, isMine: false },
+      { id: "m2", chatId: "room", text: "Hello again", createdTime: 20, isMine: true },
+      { id: "m3", chatId: "other", text: "hello elsewhere", createdTime: 30, isMine: false },
+      { id: "m4", chatId: "room", text: "100% done", createdTime: 40, isMine: false },
+      { id: "m5", chatId: "room", text: "a_b", createdTime: 50, isMine: false },
+      { id: "m6", chatId: "room", text: "hidden hello", createdTime: 60, isMine: false },
+    ];
+    for (const row of rows) db.upsertMessage(accountId, { ...row, kind: "dm", contentType: 0 });
+    db.hideMessageForMe(accountId, "room", "dm", "m6");
+
+    expect(db.searchMessages(accountId, "room", "hello").map((message) => message.id)).toEqual(["m2", "m1"]);
+    expect(db.searchMessages(accountId, "room", "100%").map((message) => message.id)).toEqual(["m4"]);
+    expect(db.searchMessages(accountId, "room", "a_b").map((message) => message.id)).toEqual(["m5"]);
+    expect(db.searchMessages(accountId, "room", "a%b")).toEqual([]);
+    expect(db.searchMessages(accountId, "room", "   ")).toEqual([]);
+  });
+
   test("a placeholder 1:1 name is repaired from the peer's incoming message, never from our own", () => {
     const root = mkdtempSync(join(tmpdir(), "liney-peer-name-test-"));
     const db = new LineyDatabase(join(root, "liney.sqlite"));

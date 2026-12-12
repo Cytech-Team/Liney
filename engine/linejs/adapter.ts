@@ -667,7 +667,9 @@ async function runFriendProfileScan(client: LineClient, retry: boolean): Promise
       friendSyncUnresolved = [...friendSyncUnresolved.slice(100), ...mids];
       friendSyncReport.retryAfter = Date.now() + 60_000;
     } else {
-      const result = await relation.getUserFriendIds({ request: { blockStatus: "ALL" } });
+      // ALL also returns blocked contacts, which have no usable profile and
+      // showed up as anonymous "LINE User" rows (#61). Keep them out of friends.
+      const result = await relation.getUserFriendIds({ request: { blockStatus: "NOT_BLOCK" } });
       const rawMids = Array.isArray(result?.userFriendMids) ? result.userFriendMids : [];
       mids = [...new Set(rawMids.map((mid: unknown) => String(mid ?? "").trim()).filter(Boolean))];
       friendSyncKnown.clear();

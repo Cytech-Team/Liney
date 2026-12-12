@@ -65,6 +65,7 @@ export const RPC_METHODS = [
   "call.history",
   "message.list",
   "message.history",
+  "message.search",
   "message.read_state",
   "message.send",
   "message.forward",

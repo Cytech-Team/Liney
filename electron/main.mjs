@@ -12,7 +12,7 @@ import { existsSync, readFileSync, statSync, unlinkSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { execFileSync } from "node:child_process";
-import { getEditActionCalls, hasNativeEditShortcuts, installNativeEditMenu, installNativeEditShortcuts, resetEditActionCalls } from "./edit-menu.mjs";
+import { getEditActionCalls, hasNativeEditShortcuts, installFindShortcut, installNativeEditMenu, installNativeEditShortcuts, installQuitShortcut, resetEditActionCalls } from "./edit-menu.mjs";
 import { resolveUpdaterConfig } from "./updater-config.mjs";
 import { channelFromManifest, resolveRuntimePaths } from "./runtime-paths.mjs";
 import { isPermittedNavigation } from "./navigation.mjs";
@@ -20,6 +20,8 @@ import { CONTENT_SECURITY_POLICY } from "./csp.mjs";
 import { normalizeExternalUrl } from "./external-links.mjs";
 import { autostartEntry } from "./autostart.mjs";
 import { handleLineyMediaRequest } from "./media-protocol.mjs";
+import { resolveDownloadFolder, uniqueDownloadPath } from "./download-paths.mjs";
+import { assertSaveSize, sanitizeSuggestedName, savePayloadBytes } from "./save-file.mjs";
 
 protocol.registerSchemesAsPrivileged([
   {scheme:"lineyapp",privileges:{standard:true,secure:true,supportFetchAPI:true,stream:true}},
@@ -50,6 +52,7 @@ const runtime = resolveRuntimePaths({
   xdgDataHome: process.env.XDG_DATA_HOME,
 });
 app.setName("Liney");
+const appVersion = app.getVersion();
 const stateDir = runtime.stateDir;
 if (runtime.userDataDir) app.setPath("userData", stateDir);
 process.umask(0o077);
@@ -58,7 +61,10 @@ const icon = path.join(root, "branding/icons/128x128.png");
 // Two Liney windows sharing one data dir race on the same refresh token: the
 // second process rotates it and the first one is silently logged out. The lock
 // is scoped to userData, so dev/preview/stable still run side by side.
-const primaryInstance = app.requestSingleInstanceLock();
+// The additional data lets the primary instance tell a newer AppImage apart
+// from a second launch of the same build (#71): the lock would otherwise
+// silently focus an old process and discard the build the user just started.
+const primaryInstance = app.requestSingleInstanceLock({ version: appVersion });
 if (!primaryInstance) app.quit();
 
 // Bundled helpers are executed by LINEJS's Node Worker, not by Chromium.
@@ -97,9 +103,17 @@ const pending = new Map();
 let quitting = false;
 let tray = null;
 let closeToTray = false;
+function quitApp() {
+  // before-quit clears the flags as well; setting them here lets the quit
+  // shortcut win even when the window-close handler would otherwise hide it.
+  closeToTray = false;
+  app.quit();
+}
 const updaterConfig = resolveUpdaterConfig({
   isPackaged: app.isPackaged,
-  appImagePath: process.env.APPIMAGE,
+  // Wrappers that extract the AppImage do not always export APPIMAGE; the
+  // update target already accepts LINEY_APPIMAGE, so the config must too (#71).
+  appImagePath: process.env.APPIMAGE || process.env.LINEY_APPIMAGE,
   feedUrlEnv: process.env.LINEY_UPDATE_FEED_URL,
   updateChannelEnv: process.env.LINEY_UPDATE_CHANNEL || runtime.channel,
 });
@@ -203,7 +217,9 @@ function createTray() {
   if (tray && !tray.isDestroyed()) return true;
   try {
     const nextTray = new Tray(icon);
-    nextTray.setToolTip("Liney");
+    // A stale close-to-tray process is otherwise invisible; the tooltip is the
+    // one place a user can see which build is holding the instance lock (#71).
+    nextTray.setToolTip(`Liney ${appVersion}`);
     nextTray.setContextMenu(Menu.buildFromTemplate([
       { label: "Open Liney", click: () => {
         const win = windows.get("main");
@@ -214,10 +230,7 @@ function createTray() {
         }
       } },
       { type: "separator" },
-      { label: "Quit", click: () => {
-        closeToTray = false;
-        app.quit();
-      } }
+      { label: "Quit", click: quitApp }
     ]));
     nextTray.on("click", () => {
       const win = windows.get("main");
@@ -339,6 +352,18 @@ function createWindow(label="main", opts={}) {
   // window menu means there is nothing for Alt to open.
   win.setMenu(null);
   installNativeEditShortcuts(win.webContents);
+  installQuitShortcut(win.webContents, quitApp);
+  if (label === "main") {
+    installFindShortcut(win.webContents, () => {
+      win.webContents.send("liney:desktop:event", { name: "liney:find", payload: {} });
+    });
+  }
+  // Keep the running version visible in the title bar; the renderer owns the
+  // rest of the title, so append instead of replacing it.
+  win.on("page-title-updated", (event, title) => {
+    event.preventDefault();
+    win.setTitle(`${title} · ${appVersion}`);
+  });
   windows.set(label,win);
   win.on("closed",()=>windows.delete(label));
   win.on("close",event=>{
@@ -404,8 +429,25 @@ function handleIpc(channel, handler) {
   });
 }
 
-async function runDesktopCommand(command,args={}) {
+async function runDesktopCommand(command,args={},owner=null) {
   switch(command) {
+    case "save_file": {
+      const suggested = sanitizeSuggestedName(args?.suggestedName || `liney-${Date.now()}.png`);
+      const folder = resolveDownloadFolder({
+        downloadsPath: app.getPath("downloads"),
+        homePath: app.getPath("home"),
+      });
+      const options = {
+        title: "Save file",
+        defaultPath: uniqueDownloadPath(folder, suggested),
+        properties: ["createDirectory", "showOverwriteConfirmation"],
+      };
+      const result = owner ? await dialog.showSaveDialog(owner, options) : await dialog.showSaveDialog(options);
+      if (result.canceled || !result.filePath) return { saved: false, canceled: true };
+      const bytes = assertSaveSize(await savePayloadBytes(args, (url) => session.defaultSession.fetch(url)));
+      await writeFile(result.filePath, bytes, { mode: 0o600 });
+      return { saved: true, path: result.filePath };
+    }
     case "updater_state":
       return updateState;
     case "check_for_updates":
@@ -658,22 +700,23 @@ async function verifyNativeEditShortcuts(win) {
 app.whenReady().then(async()=>{
   if (!primaryInstance) return;
   // Keep standard Edit roles for native text controls; the menu bar remains hidden per window.
-  installNativeEditMenu(Menu);
+  installNativeEditMenu(Menu, { onQuit: quitApp });
   // Without a will-download handler Electron cancels renderer downloads, so
   // "Save image" from the viewer and editor silently did nothing. Write them
   // to the user's Downloads folder with a non-clobbering name.
   session.defaultSession.on("will-download", (_event, item) => {
     const suggested = String(item.getFilename() || `liney-${Date.now()}`);
-    const folder = app.getPath("downloads");
-    const extension = path.extname(suggested);
-    const baseName = path.basename(suggested, extension);
-    let target = path.join(folder, suggested);
-    let index = 1;
-    while (existsSync(target)) {
-      target = path.join(folder, `${baseName}-${index}${extension}`);
-      index += 1;
-    }
+    // Downloads and Save As must agree on the folder, and the confirmation
+    // must name the path that was actually written (#73).
+    const folder = resolveDownloadFolder({
+      downloadsPath: app.getPath("downloads"),
+      homePath: app.getPath("home"),
+    });
+    const target = uniqueDownloadPath(folder, suggested);
     item.setSavePath(target);
+    item.once("done", (_doneEvent, state) => {
+      broadcast("liney:desktop:event", { name: "liney:download:done", payload: { state, path: target } });
+    });
   });
   protocol.handle("lineyapp",async request=>{
     const url=new URL(request.url);
@@ -705,7 +748,7 @@ app.whenReady().then(async()=>{
     return requestEngine(method,params,timeout);
   });
   handleIpc("liney:engine:stop",()=>stopEngine());
-  handleIpc("liney:desktop:command",(_event,command,args)=>runDesktopCommand(command,args));
+  handleIpc("liney:desktop:command",(event,command,args)=>runDesktopCommand(command,args,BrowserWindow.fromWebContents(event.sender)));
   handleIpc("liney:desktop:dialog",async(event,options={})=>{
     const owner=BrowserWindow.fromWebContents(event.sender);
     const opts={properties:options.multiple?["openFile","multiSelections"]:["openFile"]};
@@ -736,7 +779,7 @@ app.whenReady().then(async()=>{
   createWindow();
   if (updateConfigured) setTimeout(() => { void checkForUpdates().catch(() => {}); }, 30000);
 });
-app.on("second-instance",()=>{
+app.on("second-instance",(_event,_argv,_workingDirectory,additionalData)=>{
   if (!primaryInstance) return;
   const win = windows.get("main");
   if (win && !win.isDestroyed()) {
@@ -745,6 +788,19 @@ app.on("second-instance",()=>{
     win.focus();
   } else if (app.isReady()) {
     createWindow();
+  }
+  const incomingVersion = String(additionalData?.version ?? "").trim();
+  if (incomingVersion && incomingVersion !== appVersion) {
+    const details = {
+      type: "info",
+      buttons: ["OK"],
+      defaultId: 0,
+      message: `Liney ${appVersion} is already running`,
+      detail: `This launch is Liney ${incomingVersion}. Quit the running app (Ctrl+Q or the tray menu) before starting the new build.`,
+    };
+    const owner = win && !win.isDestroyed() ? win : undefined;
+    const shown = owner ? dialog.showMessageBox(owner, details) : dialog.showMessageBox(details);
+    void shown.catch(() => {});
   }
 });
 app.on("window-all-closed",()=>{if(!closeToTray)app.quit();});

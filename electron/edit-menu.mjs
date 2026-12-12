@@ -101,10 +101,67 @@ export function getEditActionCalls() {
   return [...editActionCalls];
 }
 
-export function installNativeEditMenu(Menu) {
-  const menu = Menu.buildFromTemplate(EDIT_MENU_TEMPLATE);
+/**
+ * The application menu is hidden, but it still carries the accelerators.
+ * A File → Quit item gives users a discoverable exit when the tray is hidden
+ * or the window is closed to tray.
+ */
+export function applicationMenuTemplate({ onQuit } = {}) {
+  const template = [];
+  if (typeof onQuit === "function") {
+    template.push({
+      label: "File",
+      submenu: [
+        {
+          label: "Quit",
+          accelerator: "CommandOrControl+Q",
+          registerAccelerator: true,
+          click: () => onQuit(),
+        },
+      ],
+    });
+  }
+  template.push(...EDIT_MENU_TEMPLATE);
+  return template;
+}
+
+export function installNativeEditMenu(Menu, options = {}) {
+  const menu = Menu.buildFromTemplate(applicationMenuTemplate(options));
   Menu.setApplicationMenu(menu);
   return menu;
+}
+
+/**
+ * Ctrl/Cmd+F at the per-window input boundary. Chromium can consume the
+ * find-in-page chord before the renderer sees a keydown, so the main process
+ * forwards it explicitly instead of relying on the DOM.
+ */
+export function installFindShortcut(webContents, onFind) {
+  const onBeforeInput = (event, input) => {
+    if (input.type !== "keyDown" || input.alt || input.shift) return;
+    if (!input.control && !input.meta) return;
+    if (input.code !== "KeyF") return;
+    event.preventDefault();
+    onFind();
+  };
+  webContents.on("before-input-event", onBeforeInput);
+  return () => webContents.removeListener("before-input-event", onBeforeInput);
+}
+
+/**
+ * Ctrl/Cmd+Q at the per-window input boundary. The window menu is removed
+ * (win.setMenu(null)), so menu accelerators are not enough on every host.
+ */
+export function installQuitShortcut(webContents, onQuit) {
+  const onBeforeInput = (event, input) => {
+    if (input.type !== "keyDown" || input.alt || input.shift) return;
+    if (!input.control && !input.meta) return;
+    if (input.code !== "KeyQ") return;
+    event.preventDefault();
+    onQuit();
+  };
+  webContents.on("before-input-event", onBeforeInput);
+  return () => webContents.removeListener("before-input-event", onBeforeInput);
 }
 
 export function hasNativeEditShortcuts(menu) {

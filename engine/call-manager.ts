@@ -9,7 +9,7 @@ import {
   type LineClient,
 } from "./linejs/adapter";
 import { spawn, spawnSync, type ChildProcessWithoutNullStreams } from "node:child_process";
-import { appendFileSync, existsSync, mkdirSync, renameSync, statSync, unlinkSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync, unlinkSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import type { Readable } from "node:stream";
@@ -69,7 +69,55 @@ const CALL_DIAGNOSTIC_PATH = join(
 );
 const callDiagnosticLastAt = new Map<string, number>();
 
+let preferredCameraDevice = "";
+
+/** Capture nodes only: UVC metadata nodes expose index 1, so picking index 0 avoids a device that cannot stream. */
+export function listCameraDevices(): Array<{ id: string; name: string }> {
+  let names: string[] = [];
+  try {
+    names = readdirSync("/dev").filter((name) => /^video\d+$/.test(name)).sort();
+  } catch {
+    return [];
+  }
+  const result: Array<{ id: string; name: string }> = [];
+  for (const name of names) {
+    const id = "/dev/" + name;
+    try {
+      if (!statSync(id).isCharacterDevice()) continue;
+      const index = readFileSync("/sys/class/video4linux/" + name + "/index", "utf8").trim();
+      if (index && index !== "0") continue;
+      const label = readFileSync("/sys/class/video4linux/" + name + "/name", "utf8").trim();
+      result.push({ id, name: label || name });
+    } catch {
+      // No sysfs (containers): keep the node rather than hiding the only camera.
+      result.push({ id, name });
+    }
+  }
+  return result;
+}
+
+export function setCameraDevice(value: unknown): { device?: string } {
+  const requested = String(value ?? "").trim();
+  if (!requested) {
+    preferredCameraDevice = "";
+    return {};
+  }
+  if (!/^\/dev\/video\d+$/.test(requested)) throw new Error("invalid camera device");
+  const available = listCameraDevices().some((device) => device.id === requested);
+  if (!available) throw new Error("selected camera was not found");
+  preferredCameraDevice = requested;
+  writeCallDiagnostic({ type: "camera_selected", device: requested });
+  return { device: requested };
+}
+
 function discoverCameraDevice(): string | undefined {
+  if (preferredCameraDevice) {
+    try {
+      if (existsSync(preferredCameraDevice) && statSync(preferredCameraDevice).isCharacterDevice()) {
+        return preferredCameraDevice;
+      }
+    } catch {}
+  }
   const explicit = process.env.LINEY_VIDEO_DEVICE?.trim();
   if (explicit) {
     try {
@@ -1947,6 +1995,20 @@ export class CallManager {
     if (this.lifecycleEpoch === epoch && this.lifecycleCallId === null) {
       this.emitEvent({ type: "call.ended", callId, reason, state: "ended" });
     }
+  }
+
+  async setInputTarget(value: unknown): Promise<{ target?: string }> {
+    const target = safeAudioTarget(value);
+    if (target) {
+      const { inputs } = this.devices;
+      if (!inputs.length) throw new Error("no microphone input devices are available");
+      if (!inputs.some((device) => device.id === target || device.name === target)) {
+        throw new Error("selected microphone input was not found");
+      }
+    }
+    this.inputTarget = target;
+    writeCallDiagnostic({ type: "audio_input_selected", device: target ?? "system-default" });
+    return target ? { target } : {};
   }
 
   async setOutputTarget(value: unknown): Promise<{ target?: string }> {
