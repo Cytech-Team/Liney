@@ -21,6 +21,7 @@ import { resilientCallCodecFactory } from "./call-codec-resilience";
 import { RtpJitterBuffer, type RtpMediaPacket } from "./rtp-jitter-buffer";
 import { AnnexBStream, H264FrameAssembler, packetizeH264Frame } from "./call-h264";
 import { H264RtpDepacketizer } from "./call-h264-receive";
+import { audioHelperLaunch, listAudioDevices, safeAudioTarget, type AudioDeviceSnapshot } from "./audio-devices";
 import {
   resolveLineyAudioBinary,
   resolveLineyMediaBinary,
@@ -42,14 +43,6 @@ export type CallEvent = {
 };
 
 type CallClientLike = LineClient;
-
-type AudioDevice = {
-  id: string;
-  name: string;
-  description: string;
-  kind: "input" | "output";
-  isDefault: boolean;
-};
 
 // Route acquisition and the peer's ringing window are both part of
 // CallSession.start(). Keep the outer guard longer than PLANET's 60s answer
@@ -378,52 +371,6 @@ function writeCallDiagnostic(event: Record<string, unknown>): void {
   }
 }
 
-function safeAudioTarget(value: unknown): string | undefined {
-  const target = typeof value === "string" ? value.trim() : "";
-  if (!target) return undefined;
-  return /^output:\d+$/.test(target) ? target : undefined;
-}
-
-function listNativeAudioDevices(): { inputs: AudioDevice[]; outputs: AudioDevice[] } {
-  const binary = resolveLineyAudioBinary();
-  if (!binary) return { inputs: [], outputs: [] };
-
-  const result = spawnSync(binary, ["--liney-media-audio-devices"], {
-    encoding: "utf8",
-    timeout: 5_000,
-    maxBuffer: 512 * 1024,
-    stdio: ["ignore", "pipe", "ignore"],
-  });
-  if (result.error || result.status !== 0 || typeof result.stdout !== "string") {
-    return { inputs: [], outputs: [] };
-  }
-
-  try {
-    const parsed = JSON.parse(result.stdout) as {
-      inputs?: unknown;
-      outputs?: unknown;
-    };
-    const normalize = (items: unknown, kind: "input" | "output"): AudioDevice[] => {
-      if (!Array.isArray(items)) return [];
-      return items.flatMap((item) => {
-        if (!item || typeof item !== "object") return [];
-        const record = item as Record<string, unknown>;
-        const id = typeof record.id === "string" ? record.id : "";
-        const name = typeof record.name === "string" ? record.name : "";
-        const description = typeof record.description === "string" ? record.description : name;
-        if (!id || !name || !new RegExp("^" + kind + ":\\d+$").test(id)) return [];
-        return [{ id, name, description, kind, isDefault: record.isDefault === true }];
-      });
-    };
-    return {
-      inputs: normalize(parsed.inputs, "input"),
-      outputs: normalize(parsed.outputs, "output"),
-    };
-  } catch {
-    return { inputs: [], outputs: [] };
-  }
-}
-
 function nativeAudioBackendAvailable(): boolean {
   return Boolean(resolveLineyAudioBinary());
 }
@@ -484,11 +431,11 @@ class NativeAudioSource {
       return;
     }
 
-    const args = [
-      "--liney-media-audio-input",
-      ...(this.target ? ["--device", this.target] : []),
-    ];
-    const child = spawn(binary, args, { stdio: ["ignore", "pipe", "pipe"] });
+    const launch = audioHelperLaunch("input", this.target);
+    const child = spawn(binary, launch.args, {
+      stdio: ["ignore", "pipe", "pipe"],
+      ...(Object.keys(launch.env).length ? { env: { ...process.env, ...launch.env } } : {}),
+    });
     this.child = child;
     let stderrTail = "";
     void (async () => {
@@ -576,10 +523,11 @@ class NativeAudioSink {
       return undefined;
     }
 
-    const child = spawn(binary, [
-      "--liney-media-audio-output",
-      ...(this.target ? ["--device", this.target] : []),
-    ], { stdio: ["pipe", "ignore", "pipe"] });
+    const launch = audioHelperLaunch("output", this.target);
+    const child = spawn(binary, launch.args, {
+      stdio: ["pipe", "ignore", "pipe"],
+      ...(Object.keys(launch.env).length ? { env: { ...process.env, ...launch.env } } : {}),
+    });
     this.child = child;
     child.stderr.resume();
     child.once("error", () => {
@@ -1071,7 +1019,7 @@ export class CallManager {
     };
     reason?: string;
   } {
-    const devices = listNativeAudioDevices();
+    const devices = listAudioDevices();
     const nativeAudio = nativeAudioBackendAvailable();
     const cameraDevice = discoverCameraDevice();
     const hardware = {
@@ -1119,8 +1067,8 @@ export class CallManager {
     };
   }
 
-  get devices(): { inputs: AudioDevice[]; outputs: AudioDevice[] } {
-    return listNativeAudioDevices();
+  get devices(): AudioDeviceSnapshot {
+    return listAudioDevices();
   }
 
   attach(client: LineClient): void {
@@ -1998,7 +1946,9 @@ export class CallManager {
   }
 
   async setInputTarget(value: unknown): Promise<{ target?: string }> {
-    const target = safeAudioTarget(value);
+    const raw = typeof value === "string" ? value.trim() : "";
+    const target = safeAudioTarget(value, "input");
+    if (raw && !target) throw new Error("invalid microphone target");
     if (target) {
       const { inputs } = this.devices;
       if (!inputs.length) throw new Error("no microphone input devices are available");
@@ -2012,7 +1962,9 @@ export class CallManager {
   }
 
   async setOutputTarget(value: unknown): Promise<{ target?: string }> {
-    const target = safeAudioTarget(value);
+    const raw = typeof value === "string" ? value.trim() : "";
+    const target = safeAudioTarget(value, "output");
+    if (raw && !target) throw new Error("invalid speaker target");
     if (target) {
       const { outputs } = this.devices;
       if (!outputs.length) throw new Error("no speaker output devices are available");

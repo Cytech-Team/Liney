@@ -181,6 +181,20 @@
 }
 :root[data-theme="dark"] .settings-select { color-scheme: dark; }
 .settings-select:focus-visible { outline: 2px solid var(--green); outline-offset: 1px; }
+.settings-device-control {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 5px;
+  min-width: 158px;
+}
+.settings-device-control .settings-select { min-width: 158px; max-width: 100%; }
+.settings-device-warning {
+  color: var(--danger, #d64545);
+  font-size: 11px;
+  line-height: 1.4;
+  text-align: right;
+}
 .settings-modal-refresh .setting-row > div:first-child { flex: 1 1 auto; }
 .settings-modal-refresh .setting-row strong { color: var(--text); font-size: 13px; line-height: 1.4; font-weight: 730; }
 .settings-modal-refresh .setting-row span { font-size: 11.5px; line-height: 1.55; }
@@ -266,6 +280,8 @@
   .settings-modal-refresh .setting-row { align-items: flex-start; flex-wrap: wrap; padding: 14px; }
   .settings-modal-refresh .setting-control { max-width: 100%; margin-left: auto; }
   .settings-modal-refresh .setting-row .setting-control > .settings-status { text-align: left; }
+  .settings-device-control { align-items: flex-start; }
+  .settings-device-warning { text-align: left; }
   .settings-modal-refresh .theme-card { flex-basis: 110px; }
   .settings-modal-refresh .feature-banner { align-items: flex-start; flex-wrap: wrap; }
   .settings-close { width: 33px; height: 33px; }

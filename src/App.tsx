@@ -3748,16 +3748,25 @@ function MainApp() {
       setCallInputs(inputs);
     }
     const saved = settingsRef.current;
-    const target = chooseCallOutput(
-      [...outputs, ...inputs],
-      saved.callOutputAuto ? undefined : saved.callOutputDevice,
-    );
+    const savedOutput = saved.callOutputAuto ? undefined : saved.callOutputDevice;
+    const target = chooseCallOutput([...outputs, ...inputs], savedOutput);
     setCallOutputTarget(target);
-    await lineyEngine.request("call.setOutput", { target }, 8_000).catch(() => undefined);
+    if (savedOutput && outputs.length && !outputs.some((device) => device.id === savedOutput || device.name === savedOutput)) {
+      setCallError(translateText(settingsRef.current.language, "อุปกรณ์ที่บันทึกไว้ไม่พร้อมใช้งาน · จะใช้ค่าเริ่มต้นของระบบ"));
+    }
+    await lineyEngine.request("call.setOutput", { target }, 8_000).catch((error) => {
+      setCallError(ipcErrorMessage(error));
+    });
     // Microphone and camera selections follow the same idea: resolve them
     // before the pipeline exists, so the first frame uses the right device.
-    const inputTarget = chooseCallInput(inputs, saved.callInputAuto ? undefined : saved.callInputDevice);
-    await lineyEngine.request("call.setInput", { target: inputTarget }, 8_000).catch(() => undefined);
+    const savedInput = saved.callInputAuto ? undefined : saved.callInputDevice;
+    const inputTarget = chooseCallInput(inputs, savedInput);
+    if (savedInput && inputs.length && !inputs.some((device) => device.id === savedInput || device.name === savedInput)) {
+      setCallError(translateText(settingsRef.current.language, "อุปกรณ์ที่บันทึกไว้ไม่พร้อมใช้งาน · จะใช้ค่าเริ่มต้นของระบบ"));
+    }
+    await lineyEngine.request("call.setInput", { target: inputTarget }, 8_000).catch((error) => {
+      setCallError(ipcErrorMessage(error));
+    });
     if (!saved.callCameraAuto && saved.callCameraDevice) {
       await lineyEngine.request("call.setCamera", { device: saved.callCameraDevice }, 8_000).catch(() => undefined);
     }
@@ -8440,32 +8449,44 @@ function CallSettings({ available, settings, onSetting, onDeviceChange }: {
     onSetting(autoKey, value === "");
     onDeviceChange(key, value);
   };
+  const missingInput = !settings.callInputAuto && Boolean(settings.callInputDevice)
+    && devices.inputs.length > 0
+    && !devices.inputs.some((device) => device.id === settings.callInputDevice || device.name === settings.callInputDevice);
+  const missingOutput = !settings.callOutputAuto && Boolean(settings.callOutputDevice)
+    && devices.outputs.length > 0
+    && !devices.outputs.some((device) => device.id === settings.callOutputDevice || device.name === settings.callOutputDevice);
   return <div className="settings-scroll">
     <div className="feature-banner"><div className="feature-icon"><Phone size={21}/></div><div><strong>{t("เสียง 1:1")}</strong><p>{available ? t("PipeWire + Opus พร้อม · ขาออกใช้ PLANET และขาเข้าใช้ Andromeda answer flow") : t("ยังไม่รองรับบนระบบนี้")}</p></div><span className={`beta-chip ${available ? "status-good" : ""}`}>{available ? "CALL READY" : "DISABLED"}</span></div>
     <SettingsGroup title={t("อุปกรณ์สำหรับการโทร")}>
       <SettingRow title={t("ไมโครโฟน")} subtitle={t("เลือกแหล่งเสียงขาเข้าสำหรับการโทรครั้งถัดไป")}>
-        <select
-          className="settings-select"
-          aria-label={t("ไมโครโฟน")}
-          value={settings.callInputAuto ? "" : settings.callInputDevice}
-          onChange={(event) => pick("callInputDevice", "callInputAuto", event.target.value)}
-          disabled={!available}
-        >
-          <option value="">{t("ค่าเริ่มต้นของระบบ")}</option>
-          {devices.inputs.map((device) => <option key={device.id} value={device.id}>{device.name}</option>)}
-        </select>
+        <div className="settings-device-control">
+          <select
+            className="settings-select"
+            aria-label={t("ไมโครโฟน")}
+            value={settings.callInputAuto ? "" : settings.callInputDevice}
+            onChange={(event) => pick("callInputDevice", "callInputAuto", event.target.value)}
+            disabled={!available}
+          >
+            <option value="">{t("ค่าเริ่มต้นของระบบ")}</option>
+            {devices.inputs.map((device) => <option key={device.id} value={device.id}>{device.name}</option>)}
+          </select>
+          {missingInput && <span className="settings-device-warning">{t("อุปกรณ์ที่บันทึกไว้ไม่พร้อมใช้งาน · จะใช้ค่าเริ่มต้นของระบบ")}</span>}
+        </div>
       </SettingRow>
       <SettingRow title={t("ลำโพง")} subtitle={t("เลือกเสียงออกสำหรับการโทรครั้งถัดไป")}>
-        <select
-          className="settings-select"
-          aria-label={t("ลำโพง")}
-          value={settings.callOutputAuto ? "" : settings.callOutputDevice}
-          onChange={(event) => pick("callOutputDevice", "callOutputAuto", event.target.value)}
-          disabled={!available}
-        >
-          <option value="">{t("ค่าเริ่มต้นของระบบ")}</option>
-          {devices.outputs.map((device) => <option key={device.id} value={device.id}>{device.name}</option>)}
-        </select>
+        <div className="settings-device-control">
+          <select
+            className="settings-select"
+            aria-label={t("ลำโพง")}
+            value={settings.callOutputAuto ? "" : settings.callOutputDevice}
+            onChange={(event) => pick("callOutputDevice", "callOutputAuto", event.target.value)}
+            disabled={!available}
+          >
+            <option value="">{t("ค่าเริ่มต้นของระบบ")}</option>
+            {devices.outputs.map((device) => <option key={device.id} value={device.id}>{device.name}</option>)}
+          </select>
+          {missingOutput && <span className="settings-device-warning">{t("อุปกรณ์ที่บันทึกไว้ไม่พร้อมใช้งาน · จะใช้ค่าเริ่มต้นของระบบ")}</span>}
+        </div>
       </SettingRow>
       <SettingRow title={t("กล้อง")} subtitle={t("ใช้เมื่อเปิดวิดีโอคอล (ทดลอง)")}>
         <select

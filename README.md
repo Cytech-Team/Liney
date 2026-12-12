@@ -207,7 +207,11 @@ Native helper staging currently supports x86_64 only; packaging fails on other
 architectures instead of shipping mismatched binaries.
 
 The main application does not require GStreamer, FFmpeg, `pw-cat`, `grim`,
-`slurp`, or `secret-tool`. Audio follows the user's system-default input/output.
+`slurp`, or `secret-tool`. Audio follows the user's system-default
+input/output. When `pactl` is available (PipeWire and PulseAudio both provide
+it), Settings → Calls lists the same named sinks and sources as the desktop
+sound settings and remembers the stable node name instead of a list index;
+without it, Liney falls back to ALSA device enumeration.
 Camera uses native V4L2 plus bundled OpenH264. Screen sharing is selected by
 runtime capability rather than desktop name: Portal/PipeWire is preferred;
 Wayland can fall back to `ext-image-copy-capture-v1` and then
