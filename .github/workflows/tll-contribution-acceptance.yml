@@ -1,0 +1,26 @@
+name: TLL Contribution Acceptance
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened, ready_for_review]
+
+permissions:
+  pull-requests: read
+
+jobs:
+  verify-tll-acceptance:
+    name: TLL-1.1 acceptance
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verify explicit contribution acceptance
+        env:
+          PR_BODY: ${{ github.event.pull_request.body }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if printf '%s' "${PR_BODY:-}" | grep -Eiq '^[[:space:]]*-[[:space:]]*\[[xX]\][[:space:]]*\*\*I have read and expressly agree to Section 6 of TLL-1\.1\..*'; then
+            echo "TLL-1.1 acceptance statement found."
+          else
+            echo "::error::The PR must contain the checked TLL-1.1 Section 6 acceptance statement from the PR template."
+            exit 1
+          fi
