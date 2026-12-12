@@ -14,30 +14,34 @@ Describe what this Pull Request changes and why.
 
 ## Third-Party Material
 
-- [ ] This Pull Request contains no third-party code, assets, or other material.
+- [ ] This Pull Request contains no third-party code, assets, generated
+      materials, or other third-party content.
 - [ ] Third-party material is identified below, with its source and license.
 
 Details (if applicable):
 
 ## TLL-1.1 Contribution Terms — Required
 
-Read [The Liney License 1.1](../blob/master/LICENSE), especially Section 6.
+Read [The Liney License 1.1](https://github.com/Cytech-Team/Liney/blob/legal/tll-1.1-contribution-policy/LICENSE),
+especially Section 6, before submitting this Pull Request.
 
-By opening this Pull Request, I expressly acknowledge and agree to the
-Contribution Terms of TLL-1.1. I understand that:
+By personally checking the box below and submitting this Pull Request, I
+expressly agree to Section 6 of TLL-1.1. I understand that:
 
-- I retain ownership of my original copyright.
+- I retain ownership of copyright in my original Contribution.
 - I grant the Maintainers the perpetual, worldwide, non-exclusive,
-  royalty-free, irrevocable, transferable, and sublicensable rights described
-  in Section 6.2.
+  royalty-free, irrevocable, transferable as part of the Liney project, and
+  sublicensable rights described in Section 6.2.
 - Those rights include using, modifying, distributing, sublicensing, and
-  relicensing my contribution, including in proprietary or closed-source
+  relicensing my Contribution, including in proprietary or closed-source
   versions of Liney.
-- The grant applies whether this Pull Request is merged, rejected, closed,
-  or withdrawn.
-- I have the legal authority to submit this contribution under these terms.
+- The grant remains effective if this Pull Request is rejected, closed, or
+  withdrawn.
+- I have the legal authority to grant these rights, or I have attached
+  authorization from the actual rights holder.
+- I have disclosed third-party material and its applicable license.
 
-- [ ] **I have read and expressly agree to the TLL-1.1 Contribution Terms above.**
+- [ ] **I have read and expressly agree to Section 6 of TLL-1.1. I am personally authorized to grant these rights, or the rights holder's written authorization is attached.**
 
-A Pull Request may be closed without review or merging if this confirmation
-is missing.
+An unchecked or missing confirmation does not create the Section 6.2 grant.
+The Maintainers may close the Pull Request without review or merging.
