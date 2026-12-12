@@ -39,9 +39,12 @@ projects.
 
 "Covered Material" means copyrightable expression in Liney that is licensed
 under this License, together with copyrightable modifications to that
-expression that are themselves distributed under this License. It does not
-include ideas, facts, algorithms as such, programming languages, formats,
-protocols, APIs, methods of operation, or independently created material.
+expression to the extent they form part of a derivative work or adaptation
+under applicable copyright law. A distributor may not avoid this definition
+merely by omitting a license notice from a modification. Covered Material
+does not include ideas, facts, algorithms as such, programming languages,
+formats, protocols, APIs, methods of operation, or independently created
+material that does not reproduce, adapt, or modify the protected expression.
 
 "Covered Work" means Liney or a work that reproduces, contains, adapts, or
 modifies a material portion of Covered Material, to the extent that the work
@@ -209,6 +212,14 @@ project or its relevant rights, and sublicensable license to:
 The grant is limited to rights the Contributor owns or is authorized to grant.
 It does not grant rights in Third-Party Material or override third-party
 licenses.
+
+The license granted under this Section 6.2 is a separate direct grant to the
+Maintainers. To the extent permitted by that grant, the Maintainers may
+distribute a version under proprietary or closed-source terms without being
+subject to the source-disclosure conditions in Section 3 for the Contribution
+covered by that separate grant. This clarification does not remove the
+Section 3 obligations applicable to copies distributed to the public under
+TLL.
 
 The Contributor may continue to use, modify, publish, and license their own
 Contribution independently, subject to third-party rights and any separate
