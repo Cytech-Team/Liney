@@ -22,7 +22,7 @@ Details (if applicable):
 
 ## TLL-1.1 Contribution Terms — Required
 
-Read [The Liney License 1.1](https://github.com/Cytech-Team/Liney/blob/legal/tll-1.1-contribution-policy/LICENSE),
+Read [The Liney License 1.1](https://github.com/Cytech-Team/Liney/blob/014b15852ad701c3ecba29e329cf0e03f35fc262/LICENSE),
 especially Section 6, before submitting this Pull Request.
 
 By personally checking the box below and submitting this Pull Request, I
