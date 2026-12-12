@@ -1,0 +1,24 @@
+name: TLL Contribution Acceptance
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+
+permissions:
+  pull-requests: read
+
+jobs:
+  verify-tll-acceptance:
+    name: TLL-1.1 acceptance
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verify explicit contribution acceptance
+        env:
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: |
+          if printf '%s' "$PR_BODY" | grep -Eiq '^[[:space:]]*-[[:space:]]*\[[xX]\][[:space:]]*\*\*I have read and expressly agree to the TLL-1\.1 Contribution Terms above\.\*\*'; then
+            echo "TLL-1.1 contribution acceptance found."
+          else
+            echo "::error::The PR author must check the TLL-1.1 Contribution Terms confirmation in the PR description."
+            exit 1
+          fi
