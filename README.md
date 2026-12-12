@@ -18,8 +18,8 @@
 <p>
   <a href="#current-implementation"><img src="https://img.shields.io/badge/Status-In_Development-2C7A5B?style=flat-square" alt="Status: In development"></a>
   <a href="https://github.com/Cytech-Team/Liney/releases/latest"><img src="https://img.shields.io/github/v/release/Cytech-Team/Liney?style=flat-square&amp;color=26BF75&amp;label=release" alt="Latest release"></a>
-  <a href="#license"><img src="https://img.shields.io/badge/License-TLL--1.0-26BF75?style=flat-square" alt="License: TLL-1.0"></a>
-  <a href="#license"><img src="https://img.shields.io/badge/Source-Available-23383A?style=flat-square" alt="Source available; TLL-1.0 license"></a>
+  <a href="#license"><img src="https://img.shields.io/badge/License-TLL--1.1-26BF75?style=flat-square" alt="License: TLL-1.1"></a>
+  <a href="#license"><img src="https://img.shields.io/badge/Source-Available-23383A?style=flat-square" alt="Source available; TLL-1.1 license"></a>
   <a href="#build-and-release"><img src="https://img.shields.io/badge/Packages-AppImage_%7C_DEB_%7C_RPM_%7C_Flatpak-23383A?style=flat-square" alt="Packages: AppImage, DEB, RPM and Flatpak"></a>
 </p>
 
@@ -444,19 +444,22 @@ does not replace the terms that apply to LINE services.
 
 ## License
 
-Liney's original source code is provided under **The Liney License 1.0
-(TLL-1.0)**, a custom **source-available license** (SPDX identifier:
-`LicenseRef-TLL-1.0`). See [LICENSE](LICENSE) for the complete terms.
+Liney's original source code is provided under **The Liney License 1.1
+(TLL-1.1)**, a custom **source-available license** (SPDX identifier:
+`LicenseRef-TLL-1.1`). See [LICENSE](LICENSE) for the complete terms.
 
-TLL-1.0 allows use, study, modification, forks, and redistribution subject to
+TLL-1.1 allows use, study, modification, forks, and redistribution subject to
 its conditions. Redistributed Liney-covered parts must include corresponding
-source code under TLL-1.0, preserve notices, and clearly identify changes.
+source code under TLL-1.1, preserve notices, and clearly identify changes.
 The license also distinguishes official Liney branding, LINE/LY Corporation
 rights, and third-party dependencies. It is **not an OSI-approved open-source
 license** and should not be described as MIT or GPL.
 
 Permissions granted for earlier copies distributed under other licenses
-(including MIT) are not retroactively revoked by this licensing update.
+(including TLL-1.0 and MIT) are not retroactively revoked by this licensing
+update. Contributions require explicit acceptance of Section 6; see
+[CONTRIBUTING.md](CONTRIBUTING.md) and
+[CORPORATE-CONTRIBUTOR-AGREEMENT.md](CORPORATE-CONTRIBUTOR-AGREEMENT.md).
 Third-party libraries and bundled components remain under their own licenses.
 Review the full license and applicable dependency notices before redistribution.
 
