@@ -2,49 +2,76 @@
 
 Thank you for considering a contribution to Liney.
 
-## Contribution License
+## Read the license first
 
-All Pull Requests submitted to an official Liney repository are subject to
-The Liney License (TLL-1.1), especially Section 6 (Contributions and Pull
-Requests).
+Liney uses The Liney License 1.1 (TLL-1.1), a custom Source-Available License.
+It is not an OSI-approved Open Source License.
 
-By opening or submitting a Pull Request, you agree to the Contribution Terms
-in TLL-1.1. The terms are intended to apply from submission, whether the Pull
-Request is later merged, rejected, closed, or withdrawn.
+Read the complete [TLL-1.1 License](LICENSE), especially Section 6, before
+submitting a Pull Request.
 
-You retain ownership of your original copyright. You grant the Maintainers
-the rights described in Section 6.2 of TLL-1.1, including the rights to use,
-modify, distribute, sublicense, and relicense your contribution, including
-in future proprietary or closed-source versions of Liney.
+## Explicit contribution acceptance
 
-Read the complete [TLL-1.1 License](LICENSE) before submitting a Pull Request.
+A Pull Request must include the Contributor's affirmative acceptance of
+Section 6 of TLL-1.1. Check the required acceptance box in the Pull Request
+template yourself before submitting.
 
-## Your responsibilities
+Opening a Pull Request without checking the acceptance statement does not
+create the contribution license grant. Such a Pull Request may be closed or
+returned for correction.
 
-By submitting a contribution, you confirm that:
+By submitting a Pull Request with the acceptance statement checked, you
+agree that:
 
-- You have the legal right and authority to submit it under these terms.
-- You have identified third-party code, assets, and other material.
-- You have checked that third-party material may legally be included.
-- You have not knowingly submitted material that infringes another party's
-  rights.
-- If you are contributing on behalf of an employer or another organization,
-  you have obtained the required authorization.
+- You retain ownership of copyright in your original Contribution.
+- You grant the Maintainers the perpetual, worldwide, non-exclusive,
+  royalty-free, irrevocable, transferable as part of the Liney project, and
+  sublicensable rights described in Section 6.2.
+- Those rights include modification, distribution, sublicensing, and
+  relicensing, including use in proprietary and closed-source versions.
+- The grant remains effective if the Pull Request is rejected, closed, or
+  withdrawn.
+- You have authority to grant these rights.
 
-Third-party dependencies remain under their own licenses. Submitting
-third-party material does not relicense it under TLL.
+The checkbox is an explicit acceptance mechanism, not a guarantee that every
+agreement is enforceable in every jurisdiction. The Maintainers may retain
+the Pull Request record and related platform records as evidence of
+acceptance.
 
-## Pull Request process
+## Employer, client, and organization-owned contributions
+
+Do not submit code or other material owned by an employer, client, school,
+or another organization unless the actual rights holder has authorized the
+submission and license grant.
+
+Where an organization owns or controls the Contribution, an authorized
+representative of that organization must complete the
+[Corporate Contributor Agreement](CORPORATE-CONTRIBUTOR-AGREEMENT.md), or
+provide another written authorization accepted by the Maintainers.
+
+An individual's acceptance checkbox does not replace the organization's
+authorization.
+
+## Third-party material
+
+Identify third-party code, libraries, assets, generated materials, and other
+content. Include the source and applicable license information.
+
+Third-party material remains under its own license. Submitting it does not
+automatically relicense it under TLL. Do not submit material if you cannot
+establish that the project may lawfully receive and distribute it.
+
+## Pull Request checklist
 
 1. Describe the purpose and scope of your changes.
-2. Identify relevant issues or related work.
+2. Link relevant issues or related work.
 3. Include tests or verification details where applicable.
 4. Disclose third-party material and its license.
-5. Complete the Contribution License confirmation in the Pull Request
-   template.
+5. Read TLL-1.1 Section 6.
+6. Personally check the required TLL-1.1 acceptance statement.
 
-The Maintainers may accept, reject, modify, or close any Pull Request and
-are not obligated to merge or distribute submitted contributions.
+The Maintainers may accept, reject, modify, or close any Pull Request and are
+not obligated to merge or distribute submitted Contributions.
 
 ## Questions
 
