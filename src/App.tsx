@@ -5446,6 +5446,25 @@ function Conversation({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const composerRef = useRef<HTMLTextAreaElement>(null);
   const imeComposingRef = useRef(false);
+  /**
+   * The composer grows with its text up to the CSS max-height, then scrolls.
+   * Reset to auto before measuring so deleting text (or clearing the draft on
+   * send) shrinks it back instead of leaving the old height behind.
+   */
+  const resizeComposer = useCallback(() => {
+    const textarea = composerRef.current;
+    if (!textarea) return;
+    textarea.style.height = "auto";
+    const maxHeight = Number.parseFloat(getComputedStyle(textarea).maxHeight);
+    textarea.style.height = `${Math.min(textarea.scrollHeight, Number.isFinite(maxHeight) ? maxHeight : Infinity)}px`;
+  }, []);
+  useLayoutEffect(() => {
+    resizeComposer();
+  }, [composer, resizeComposer]);
+  useEffect(() => {
+    window.addEventListener("resize", resizeComposer);
+    return () => window.removeEventListener("resize", resizeComposer);
+  }, [resizeComposer]);
   const messageStageRef = useRef<HTMLDivElement>(null);
   const consumedJumpNonceRef = useRef(0);
   const jumpHighlightTimerRef = useRef<number | null>(null);
