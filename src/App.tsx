@@ -99,6 +99,7 @@ import { LineServicesSettings } from "./components/LineServicesSettings";
 import { defaultDialCode, normalizePhoneE164 } from "./lib/phone";
 import { parseInlineEmoji, type InlineEmoji } from "./lib/inline-emoji";
 import { chatPreviewParts } from "./lib/chat-preview";
+import { canLeaveChatFromList } from "./lib/chat-context-menu";
 import { buildMentionMetadata, mentionQueryAt, parseMessageMentions, type MentionCandidate, type MentionOption, type MessageMention } from "./lib/mentions";
 import { pendingNotificationJump } from "./lib/notification-jump";
 import { MarketingSite, type MarketingView } from "./marketing/MarketingSite";
@@ -5008,7 +5009,7 @@ function ChatList({
               </button>
             </>
           )}
-          {section === "messages" && (contextMenu.chat.kind === "group" || contextMenu.chat.kind === "openchat") ? (
+          {canLeaveChatFromList(section, contextMenu.chat.kind) ? (
             <button
               onClick={() => {
                 const target = contextMenu.chat;
@@ -5036,7 +5037,7 @@ function ChatList({
           ) : null}
         </div>
       ), document.body) : null}
-      {mergeDialogChat ? (
+      {mergeDialogChat ? createPortal((
         <div className="modal-backdrop identity-merge-backdrop" onMouseDown={() => { if (!mergeBusy) setMergeDialogChat(null); }}>
           <section
             className="identity-merge-dialog"
@@ -5088,7 +5089,7 @@ function ChatList({
             </div>
           </section>
         </div>
-      ) : null}
+      ), document.body) : null}
     </section>
   );
 }
