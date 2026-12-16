@@ -5934,9 +5934,10 @@ async function sendRemoteMedia(record: OutboxRecord, jobId: string, signal: Abor
     return { objId: uploaded.objId, objHash: uploaded.objHash };
   }
 
-  // Talk media follows LINEJS's E2EE OBS path. Liney's adapter extends the
-  // upstream helper with relatedMessageId so replying with media does not
-  // silently downgrade the attachment to a plaintext OBS object.
+  // Talk media prefers LINEJS's E2EE OBS path. Liney's adapter keeps the
+  // reply/forward relation on the final message and falls back to LINE's
+  // plaintext OBS flow when the server answers E2EE_RETRY_PLAIN (a group
+  // member has Letter Sealing off).
   mediaWorker.assertActive(signal);
   const forwardRelation = record.relationType === "forward" && record.relatedMessageId
     ? { relatedMessageId: record.relatedMessageId, relatedMessageServiceCode: record.relationServiceCode ?? "TALK" }

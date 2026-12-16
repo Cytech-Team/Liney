@@ -739,6 +739,182 @@ describe("LineJsAdapter E2EE Talk media", () => {
   });
 });
 
+describe("LineJsAdapter Talk media plaintext fallback", () => {
+  function retryPlainError(): Error {
+    return Object.assign(
+      new Error('Request internal failed, getLastE2EEPublicKeys(/S4) -> {"code":"E2EE_RETRY_PLAIN","reason":"member settings off","parameterMap":{}}'),
+      { data: { code: "E2EE_RETRY_PLAIN", reason: "member settings off", parameterMap: {} } },
+    );
+  }
+
+  function fixValueIn(fields: any, id: number): any {
+    if (!Array.isArray(fields)) return undefined;
+    for (const entry of fields) {
+      if (!Array.isArray(entry)) continue;
+      if (entry[1] === id) return entry[2];
+      const nested = fixValueIn(entry[2], id);
+      if (nested !== undefined) return nested;
+    }
+    return undefined;
+  }
+
+  function createMediaClient(options: {
+    encryptMessage?: () => Promise<string[]>;
+    sendMessage?: (params: Record<string, unknown>) => Promise<unknown>;
+  } = {}) {
+    const privateKey = Buffer.alloc(32, 51);
+    const publicKey = publicKeyFromX25519PrivateKey(privateKey);
+    const verifyKeyPair = createRealE2EEKeyVerifier();
+    const encryptedUploads: Array<Record<string, unknown>> = [];
+    const plainUploads: Array<unknown[]> = [];
+    const sent: Array<Record<string, unknown>> = [];
+    const requests: Array<{ method: string; fields: any }> = [];
+    const client = {
+      base: {
+        profile: { mid: "u-self" },
+        getReqseq: async () => 12,
+        e2ee: {
+          getE2EESelfKeyData: async () => ({
+            keyId: 7,
+            privKey: privateKey.toString("base64"),
+            pubKey: publicKey.toString("base64"),
+          }),
+          verifyE2EEKeyPair: verifyKeyPair,
+          encryptByKeyMaterial: async () => ({
+            keyMaterial: Buffer.alloc(32, 1).toString("base64"),
+            encryptedData: Buffer.from("encrypted"),
+          }),
+          encryptE2EEMessage: options.encryptMessage ?? (async () => ["chunk-a"]),
+        },
+        obs: {
+          uploadObjectForService: async (value: Record<string, unknown>) => {
+            encryptedUploads.push(value);
+            return { objId: "encrypted-object" };
+          },
+          uploadObjTalk: async (...args: unknown[]) => {
+            plainUploads.push(args);
+            return { objId: "plain-object", objHash: "plain-hash" };
+          },
+        },
+        request: {
+          request: async (fields: any, method: string) => {
+            requests.push({ method, fields });
+            return { id: "plain-forward-message" };
+          },
+        },
+        talk: {
+          protocolType: "TALK",
+          requestPath: "/S4",
+          getE2EEPublicKeys: async () => [{ keyId: 7, keyData: publicKey.toString("base64") }],
+          sendMessage: async (value: Record<string, unknown>) => {
+            sent.push(value);
+            return options.sendMessage ? options.sendMessage(value) : { id: "plain-media-message" };
+          },
+        },
+      },
+    } as any;
+    return { client, encryptedUploads, plainUploads, sent, requests };
+  }
+
+  test("uploads plaintext Talk media when LINE answers E2EE_RETRY_PLAIN for the group", async () => {
+    const media = createMediaClient({
+      encryptMessage: async () => { throw retryPlainError(); },
+    });
+
+    const result = await sendTalkMediaE2EE(media.client, {
+      to: "c-group-1",
+      oType: "image",
+      data: new Blob(["photo-bytes"], { type: "image/jpeg" }),
+      filename: "photo.jpg",
+    });
+
+    expect(result).toEqual({ id: "plain-media-message" });
+    expect(media.encryptedUploads).toHaveLength(0);
+    expect(media.plainUploads).toHaveLength(1);
+    expect(media.plainUploads[0]?.[0]).toBe("c-group-1");
+    expect(media.plainUploads[0]?.[1]).toBe("image");
+    expect(media.plainUploads[0]?.[2]).toBeInstanceOf(Blob);
+    expect(media.plainUploads[0]?.[3]).toBe("plain-media-message");
+    expect(media.plainUploads[0]?.[4]).toBe("photo.jpg");
+    expect(media.sent).toEqual([
+      expect.objectContaining({
+        to: "c-group-1",
+        contentType: "IMAGE",
+        text: "",
+        e2ee: false,
+      }),
+    ]);
+  });
+
+  test("keeps a media reply relation in the plaintext fallback", async () => {
+    const media = createMediaClient({
+      encryptMessage: async () => { throw retryPlainError(); },
+    });
+
+    await sendTalkMediaE2EE(media.client, {
+      to: "c-group-1",
+      oType: "image",
+      data: new Blob(["photo-bytes"], { type: "image/jpeg" }),
+      filename: "photo.jpg",
+      relatedMessageId: "srv-parent",
+    });
+
+    expect(media.sent[0]).toMatchObject({
+      to: "c-group-1",
+      contentType: "IMAGE",
+      text: "",
+      relatedMessageId: "srv-parent",
+      e2ee: false,
+    });
+    expect(media.plainUploads[0]?.[3]).toBe("plain-media-message");
+  });
+
+  test("keeps a media forward relation in the plaintext fallback", async () => {
+    const media = createMediaClient({
+      encryptMessage: async () => { throw retryPlainError(); },
+    });
+
+    await sendTalkMediaE2EE(media.client, {
+      to: "c-group-1",
+      oType: "image",
+      data: new Blob(["photo-bytes"], { type: "image/jpeg" }),
+      filename: "photo.jpg",
+      relation: { relatedMessageId: "srv-origin", relatedMessageServiceCode: "TALK" },
+    });
+
+    expect(media.sent).toHaveLength(0);
+    expect(media.requests).toHaveLength(1);
+    expect(media.requests[0]?.method).toBe("sendMessage");
+    const message = fixValueIn(media.requests[0]?.fields, 2);
+    expect(fixValueIn(message, 15)).toBe(1);
+    expect(fixValueIn(message, 21)).toBe("srv-origin");
+    expect(fixValueIn(message, 22)).toBe(0);
+    expect(media.plainUploads).toHaveLength(1);
+    expect(media.plainUploads[0]?.[3]).toBe("plain-forward-message");
+  });
+
+  test("falls back when the encrypted media message itself is rejected with E2EE_RETRY_PLAIN", async () => {
+    const media = createMediaClient({
+      sendMessage: async (params) => {
+        if (params.e2ee === true) throw retryPlainError();
+        return { id: "plain-after-send-error" };
+      },
+    });
+
+    const result = await sendTalkMediaE2EE(media.client, {
+      to: "c-group-1",
+      oType: "image",
+      data: new Blob(["photo-bytes"], { type: "image/jpeg" }),
+      filename: "photo.jpg",
+    });
+
+    expect(result).toEqual({ id: "plain-after-send-error" });
+    expect(media.sent.map((item) => item.e2ee)).toEqual([true, false]);
+    expect(media.plainUploads).toHaveLength(1);
+    expect(media.plainUploads[0]?.[3]).toBe("plain-after-send-error");
+  });
+});
+
 describe("LineJsAdapter E2EE text sender-key recovery", () => {
   test("never rotates a rejected sender key locally; the phone keychain must be imported", async () => {
     let registerCalls = 0;

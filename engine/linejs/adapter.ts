@@ -1492,6 +1492,14 @@ function isTalkSenderKeyError(error: unknown): boolean {
   return message.toLowerCase().includes("invalid sender key");
 }
 
+/** LINE asks for plaintext when a chat has a member with Letter Sealing off. */
+export function isE2EEPlainRetryError(error: unknown): boolean {
+  const code = talkSendErrorCode(error);
+  if (code === "E2EE_RETRY_PLAIN" || code === "98") return true;
+  const message = error instanceof Error ? error.message : String(error);
+  return message.includes("E2EE_RETRY_PLAIN");
+}
+
 export async function sendTalkMessage(
   client: LineClient,
   params: Record<string, unknown>,
@@ -1525,6 +1533,60 @@ export function uploadObjTalk(client: LineClient, ...args: any[]) {
 }
 
 export type TalkMediaObjectType = "image" | "video" | "audio" | "file" | "gif";
+
+export type TalkMediaOptions = {
+  to: string;
+  oType: TalkMediaObjectType;
+  data: Blob;
+  filename?: string;
+  preview?: Blob;
+  durationMs?: number;
+  relatedMessageId?: string;
+  relation?: ForwardSendRelation;
+};
+
+const TALK_MEDIA_TYPES: Record<TalkMediaObjectType, [string, number]> = {
+  image: ["emi", 1],
+  video: ["emv", 2],
+  audio: ["ema", 3],
+  file: ["emf", 14],
+  gif: ["emi", 1],
+};
+
+const TALK_MEDIA_CONTENT_NAMES: Record<TalkMediaObjectType, string> = {
+  image: "IMAGE",
+  video: "VIDEO",
+  audio: "AUDIO",
+  file: "FILE",
+  gif: "IMAGE",
+};
+
+async function sendTalkMediaPlain(client: LineClient, options: TalkMediaOptions): Promise<unknown> {
+  const { to, oType, data, filename, durationMs, relatedMessageId, relation } = options;
+  // LINE's plaintext media flow reserves the Talk message first, then attaches
+  // the OBS object using the reserved message id. Keep the reply/forward
+  // relation on the reservation; LINE reads it before the upload lands.
+  const reserved = relation
+    ? await sendTalkForward(client, {
+        to,
+        text: "",
+        contentType: TALK_MEDIA_TYPES[oType][1],
+        relatedMessageId: relation.relatedMessageId,
+        relatedMessageServiceCode: relation.relatedMessageServiceCode,
+        e2ee: false,
+      })
+    : await sendTalkMessage(client, {
+        to,
+        contentType: TALK_MEDIA_CONTENT_NAMES[oType],
+        text: "",
+        e2ee: false,
+        ...(relatedMessageId ? { relatedMessageId } : {}),
+      });
+  const messageId = String((reserved as { id?: unknown } | null)?.id ?? "").trim();
+  if (!messageId) throw new Error("LINE did not return a media message id");
+  await uploadObjTalk(client, to, oType, data, messageId, filename, durationMs);
+  return reserved;
+}
 
 function registeredE2EEPublicKey(value: unknown): Buffer | undefined {
   if (Buffer.isBuffer(value) || value instanceof Uint8Array) {
@@ -1594,39 +1656,39 @@ async function assertActiveE2EESenderKeyMatchesServer(client: LineClient): Promi
  * LINEJS 3.5.0 can upload Talk media with E2EE, but its public helper does
  * not expose relatedMessageId. Keep the upstream wire sequence here at the
  * adapter boundary and add the reply relation only to the final Talk message.
- * This avoids downgrading media replies to plaintext OBS messages.
+ * When LINE answers E2EE_RETRY_PLAIN (at least one group member has Letter
+ * Sealing off), use the plaintext media flow so the upload still succeeds.
  */
-export async function sendTalkMediaE2EE(
-  client: LineClient,
-  options: {
-    to: string;
-    oType: TalkMediaObjectType;
-    data: Blob;
-    filename?: string;
-    preview?: Blob;
-    durationMs?: number;
-    relatedMessageId?: string;
-    relation?: ForwardSendRelation;
-  },
-): Promise<unknown> {
-  const { to, oType, data, filename, preview, durationMs, relatedMessageId, relation } = options;
+export async function sendTalkMediaE2EE(client: LineClient, options: TalkMediaOptions): Promise<unknown> {
+  const { to } = options;
   if (!(to.startsWith("u") || to.startsWith("c"))) throw new Error("invalid Talk MID");
+  try {
+    return await sendTalkMediaEncrypted(client, options);
+  } catch (error) {
+    if (!isE2EEPlainRetryError(error)) throw error;
+    return sendTalkMediaPlain(client, options);
+  }
+}
 
-  const typeSet: Record<TalkMediaObjectType, [string, number]> = {
-    image: ["emi", 1],
-    video: ["emv", 2],
-    audio: ["ema", 3],
-    file: ["emf", 14],
-    gif: ["emi", 1],
-  };
-  const [obsNamespace, contentType] = typeSet[oType];
+async function sendTalkMediaEncrypted(client: LineClient, options: TalkMediaOptions): Promise<unknown> {
+  const { to, oType, data, filename, preview, durationMs, relatedMessageId, relation } = options;
+  const [obsNamespace, contentType] = TALK_MEDIA_TYPES[oType];
   await assertActiveE2EESenderKeyMatchesServer(client);
   const ext = filename?.split(".").at(-1)?.trim() || "bin";
+  const mediaName = filename || "line." + ext;
   const params: Record<string, string> = { type: "file" };
   if (oType === "gif") params.cat = "original";
 
   const base = (client as any).base;
   const encrypted = await base.e2ee.encryptByKeyMaterial(Buffer.from(await data.arrayBuffer()));
+  // Negotiate the group/receiver key before uploading: a chat with Letter
+  // Sealing off answers with E2EE_RETRY_PLAIN, and the plaintext fallback
+  // should not leave orphaned encrypted OBS objects behind.
+  let initialChunks: Buffer[] | undefined = await base.e2ee.encryptE2EEMessage(
+    to,
+    { keyMaterial: encrypted.keyMaterial, fileName: mediaName },
+    contentType,
+  );
   const encryptedBytes = Buffer.isBuffer(encrypted.encryptedData)
     ? encrypted.encryptedData
     : Buffer.from(encrypted.encryptedData);
@@ -1683,11 +1745,12 @@ export async function sendTalkMediaE2EE(
     ...durationMetadata,
   };
   const buildEncryptedMessage = async () => {
-    const chunks = await base.e2ee.encryptE2EEMessage(
+    const chunks = initialChunks ?? await base.e2ee.encryptE2EEMessage(
       to,
-      { keyMaterial: encrypted.keyMaterial, fileName: filename || "line." + ext },
+      { keyMaterial: encrypted.keyMaterial, fileName: mediaName },
       contentType,
     );
+    initialChunks = undefined;
     if (relation) {
       return {
         to,
