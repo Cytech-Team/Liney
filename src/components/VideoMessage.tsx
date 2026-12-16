@@ -14,7 +14,7 @@ export function VideoMessage({ message, state, onPlay }: {
   state?: VideoMessageState;
   onPlay: () => void;
 }) {
-  const { t } = useAppTranslation();
+  const { t, td } = useAppTranslation();
   const duration = formatMediaDuration(message.durationMs);
   const label = t("วิดีโอ");
 
@@ -48,7 +48,7 @@ export function VideoMessage({ message, state, onPlay }: {
     return (
       <div className="video-message video-message-card video-message-error" role="alert">
         <span className="video-message-title">{label}</span>
-        <span className="video-message-error-text">{state.error || t("โหลดวิดีโอไม่สำเร็จ")}</span>
+        <span className="video-message-error-text">{state.error ? td(state.error) : t("โหลดวิดีโอไม่สำเร็จ")}</span>
         <button type="button" className="video-message-retry" onClick={onPlay}>
           <RotateCw size={13} />{t("ลองโหลดวิดีโออีกครั้ง")}
         </button>

@@ -66,7 +66,7 @@ export function RichMessage({ data, onAction, messageId, chatId, kind, onOpenOri
           controls
           playsInline
           preload="metadata"
-          aria-label={data.altText || "Rich video"}
+          aria-label={data.altText || t("วิดีโอ Rich")}
           onError={() => setVideoFailed(true)}
         />
       ) : imageUrl ? (
@@ -75,7 +75,7 @@ export function RichMessage({ data, onAction, messageId, chatId, kind, onOpenOri
           src={imageUrl}
           lineMessage={messageId && chatId ? { messageId, chatId, kind: kind === "openchat" ? "openchat" : "talk" } : undefined}
           preferProxy={Boolean(messageId && chatId)}
-          alt={data.altText || "Rich message"}
+          alt={data.altText || t("ข้อความ Rich")}
           loading="lazy"
           fallback={fallback}
           onStatus={setImageStatus}
@@ -115,7 +115,7 @@ export function RichMessage({ data, onAction, messageId, chatId, kind, onOpenOri
             key={`${action.x}-${action.y}-${index}`}
             type="button"
             className="rich-message-action"
-            aria-label={t("Open {{content}}", { content: data.altText || t("เนื้อหา") })}
+            aria-label={t("เปิด {{content}}", { content: data.altText || t("เนื้อหา") })}
             title={t("เปิดเนื้อหา")}
             style={regionStyle}
             onClick={(event) => {

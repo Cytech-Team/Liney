@@ -289,7 +289,7 @@ export function ImageViewerOverlay({ src, onClose }: { src: string; onClose: () 
 
   return (
     <motion.div className="image-viewer-overlay" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
-      <button className="image-viewer-backdrop" type="button" aria-label={t("Close image viewer")} onClick={onClose} />
+      <button className="image-viewer-backdrop" type="button" aria-label={t("ปิดหน้าดูรูปภาพ")} onClick={onClose} />
       <main className="image-viewer-window" role="dialog" aria-modal="true" aria-label={t("ตัวแก้ไขรูปภาพ")}>
       <header className="image-viewer-toolbar">
         <div className="image-viewer-heading">

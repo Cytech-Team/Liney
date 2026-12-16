@@ -32,7 +32,7 @@ export function liveMessagePreview(message: MessagePreviewLike): string {
     case 7: return "สติกเกอร์";
     case 14: return "ไฟล์";
     case 16: return "มีโพสต์ใหม่";
-    case 17: return richAltText || "Rich message";
+    case 17: return richAltText || "ข้อความ Rich";
     default: return text || "ข้อความใหม่";
   }
 }

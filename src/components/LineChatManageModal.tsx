@@ -173,7 +173,7 @@ export function LineChatManageModal({
           <section className="liney-manage-section">
             <div className="liney-manage-section-heading">
               <div><h3>{t("เชิญเพื่อนเข้ากลุ่ม")}</h3><p>{t("ค้นหาและเลือกรายชื่อจากเพื่อนที่ซิงค์ไว้")}</p></div>
-              <span className="liney-manage-count">{t("{{count}}/20 selected", { count: invitees.length })}</span>
+              <span className="liney-manage-count">{t("{{count}}/20 คน", { count: invitees.length })}</span>
             </div>
             <div className="liney-manage-search"><Search size={17}/><input type="search" value={query} onChange={event => setQuery(event.target.value)} placeholder={t("ค้นหาชื่อเพื่อน…")} aria-label={t("ค้นหาเพื่อนที่จะเชิญ")} /><span>{t("{{count}} รายชื่อ", { count: filtered.length })}</span></div>
             {selected.length > 0 && <div className="liney-manage-selected">
@@ -185,7 +185,7 @@ export function LineChatManageModal({
                 const unavailable = busy || (invitees.length >= 20 && !checked);
                 return <label className={`liney-manage-friend ${checked ? "selected" : ""} ${unavailable ? "is-disabled" : ""}`} key={friend.id}>
                   <span className="liney-friend-avatar">{friend.avatarUrl ? <RemoteImage src={friend.avatarUrl} alt={friend.name} loading="lazy" fallback={friend.name.slice(0, 1) || "?"}/> : (friend.name.slice(0, 1) || "?")}</span>
-                  <span className="liney-friend-name">{friend.name || "LINE User"}</span>
+                  <span className="liney-friend-name">{friend.name || t("ผู้ใช้ LINE")}</span>
                   <input type="checkbox" checked={checked} disabled={unavailable} onChange={() => toggleFriend(friend.id)} aria-label={t("เลือก {{name}}", { name: friend.name })}/>
                 </label>;
               })}

@@ -122,7 +122,7 @@ export function LineServicesSettings() {
         })}>{spin("birthday")} {t("โหลดบอร์ด")}</button>
       </div>
       {birthday ? <>
-        <p>Board: {birthday.boardId || "—"}</p>
+        <p>{t("บอร์ด:")} {birthday.boardId || "—"}</p>
         {birthday.cards.length ? <ul>{birthday.cards.map((card) => <li key={card.cardId}>
           {card.text}{" "}
           {[["like", t("ไลก์")], ["unlike", t("เลิกไลก์")], ["delete_card", t("ลบการ์ด")]].map(([action, label]) => <button key={action} className="secondary-button" type="button" disabled={Boolean(busy)} onClick={() => void run(`${action}-${card.cardId}`, async () => {

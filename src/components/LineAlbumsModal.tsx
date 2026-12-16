@@ -111,23 +111,23 @@ export function LineAlbumsModal({
     <div className="modal-backdrop liney-albums-backdrop" role="presentation" onMouseDown={(event) => {
       if (event.target === event.currentTarget) onClose();
     }}>
-      <section className="liney-albums-panel" role="dialog" aria-modal="true" aria-label={t("LINE albums")}>
+      <section className="liney-albums-panel" role="dialog" aria-modal="true" aria-label={t("อัลบั้ม LINE")}>
         <header className="liney-albums-head">
           {selected ? (
             <button type="button" className="icon-button" onClick={() => {
               if (initialAlbum) { onClose(); return; }
               setSelected(undefined); setPhotos([]); setError(""); setPreview(undefined); setLoading(false);
-            }} aria-label={initialAlbum ? t("Close albums") : t("Back to albums")}><ArrowLeft size={18}/></button>
+            }} aria-label={initialAlbum ? t("ปิดอัลบั้ม") : t("กลับไปยังรายการอัลบั้ม")}><ArrowLeft size={18}/></button>
           ) : <ImageIcon size={20} />}
           <div>
-            <strong>{selected ? td(selected.title) : t("LINE albums")}</strong>
-            <small>{selected ? t("{{count}} photos in album", { count: photos.length }) : t("All albums in this account · Read only")}</small>
+            <strong>{selected ? td(selected.title) : t("อัลบั้ม LINE")}</strong>
+            <small>{selected ? t("รูปในอัลบั้ม · {{count}} รายการ", { count: photos.length }) : t("อัลบั้มทั้งหมดของบัญชี · อ่านอย่างเดียว")}</small>
           </div>
-          <button className="icon-button" type="button" onClick={onClose} aria-label={t("Close albums")}><X size={19}/></button>
+          <button className="icon-button" type="button" onClick={onClose} aria-label={t("ปิดอัลบั้ม")}><X size={19}/></button>
         </header>
         {error ? <p role="alert" className="liney-albums-error">{td(error)}</p> : null}
-        {loading ? <div className="liney-albums-empty"><LoaderCircle className="spin" size={22}/> {t("Loading…")}</div> : null}
-        {!loading && !selected && albums.length === 0 && !error ? <p className="liney-albums-empty">{t("No albums found, or Album service is not supported for this account.")}</p> : null}
+        {loading ? <div className="liney-albums-empty"><LoaderCircle className="spin" size={22}/> {t("กำลังโหลด…")}</div> : null}
+        {!loading && !selected && albums.length === 0 && !error ? <p className="liney-albums-empty">{t("ไม่มีอัลบั้มหรือบัญชีนี้ไม่รองรับบริการ Album")}</p> : null}
         {!loading && !selected ? (
           <div className="liney-albums-list">
             {albums.map((album) => (
@@ -137,10 +137,10 @@ export function LineAlbumsModal({
                       loader={thumbnailLoader}
                       cacheKey={`cover:${album.chatId}:${album.albumId}`}
                       request={{ method: "album.cover.preview", params: { chatId: album.chatId, albumId: album.albumId } }}
-                      className="liney-albums-cover" alt={t("Album cover: {{title}}", { title: td(album.title) })}
+                      className="liney-albums-cover" alt={t("ภาพปก {{title}}", { title: td(album.title) })}
                     />
                   : <span className="liney-albums-cover"><ImageIcon aria-hidden="true" size={21}/></span>}
-                <span><strong>{td(album.title)}</strong><small>{t("{{count}} photos", { count: album.photoCount })} · {t("Chat")} {album.chatId.slice(0, 10)}…</small></span>
+                <span><strong>{td(album.title)}</strong><small>{t("รูป {{count}}", { count: album.photoCount })} · {t("ห้อง")} {album.chatId.slice(0, 10)}…</small></span>
                 <span aria-hidden="true">›</span>
               </button>
             ))}
@@ -148,7 +148,7 @@ export function LineAlbumsModal({
         ) : null}
         {!loading && selected ? (
           <div className="liney-albums-photo-list">
-            {photos.length === 0 && !error ? <p className="liney-albums-empty">{t("No photos found in this album.")}</p> : null}
+            {photos.length === 0 && !error ? <p className="liney-albums-empty">{t("ไม่พบรูปภาพในอัลบั้มนี้")}</p> : null}
             {photos.map((photo) => {
               const video = photo.sid === "v" || /video/i.test(photo.resourceType);
               return (
@@ -159,9 +159,9 @@ export function LineAlbumsModal({
                         loader={thumbnailLoader}
                         cacheKey={`photo:${selected.chatId}:${selected.albumId}:${photo.oid}`}
                         request={{ method: "album.photo.preview", params: { chatId: selected.chatId, albumId: selected.albumId, oid: photo.oid } }}
-                        className="liney-albums-photo-thumb" alt={t("Thumbnail for photo {{id}}", { id: photo.id })}
+                        className="liney-albums-photo-thumb" alt={t("ภาพย่อรูป {{id}}", { id: photo.id })}
                       />}
-                  <small>{video ? t("Video (no preview available)") : previewLoading === photo.id ? t("Loading…") : null}</small>
+                  <small>{video ? t("วิดีโอ (ยังไม่มีพรีวิว)") : previewLoading === photo.id ? t("กำลังโหลด…") : null}</small>
                 </button>
               );
             })}
@@ -169,7 +169,7 @@ export function LineAlbumsModal({
         ) : null}
         {!loading && (selected ? photoCursor : albumCursor) ? (
           <button className="liney-albums-more" disabled={moreLoading} type="button" onClick={() => void loadMore()}>
-            {moreLoading ? t("Loading…") : t("Load more")}
+            {moreLoading ? t("กำลังโหลด…") : t("โหลดเพิ่มเติม")}
           </button>
         ) : null}
       </section>

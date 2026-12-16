@@ -18,7 +18,7 @@ type Note = {
 type NotesPage = { posts: Note[]; nextPostId?: string };
 
 export function LineNotesModal({ homeId, title, onClose }: { homeId: string; title: string; onClose: () => void }) {
-  const { t } = useAppTranslation();
+  const { t, td } = useAppTranslation();
   const [posts, setPosts] = useState<Note[]>([]);
   const [cursor, setCursor] = useState<string>();
   const [loading, setLoading] = useState(true);
@@ -88,7 +88,7 @@ export function LineNotesModal({ homeId, title, onClose }: { homeId: string; tit
   return <div className="modal-backdrop liney-albums-backdrop" role="presentation" onMouseDown={(e) => {
     if (e.target === e.currentTarget) onClose();
   }}>
-    <section className="liney-albums-panel liney-notes-panel" role="dialog" aria-modal="true" aria-label={t("LINE Note of {{title}}", { title })}>
+    <section className="liney-albums-panel liney-notes-panel" role="dialog" aria-modal="true" aria-label={t("LINE Note ของ {{title}}", { title })}>
       <header className="liney-albums-head">
         <div><strong>LINE Note · {title}</strong><small>{t("โน้ตประจำห้อง · LINEJS")}</small></div>
         <button type="button" className="icon-button" aria-label={t("โหลดใหม่")} title={t("โหลดใหม่")} disabled={busy || loading} onClick={() => void load()}><RefreshCw size={18} /></button>
@@ -119,7 +119,7 @@ export function LineNotesModal({ homeId, title, onClose }: { homeId: string; tit
           </div>
         </form>
 
-        {error && <p className="liney-albums-error" role="alert">{error}</p>}
+        {error && <p className="liney-albums-error" role="alert">{td(error)}</p>}
         {loading && <p className="liney-albums-empty"><LoaderCircle size={16} /> {t("กำลังโหลดโน้ต…")}</p>}
         {!loading && !error && posts.length === 0 && <p className="liney-albums-empty">{t("ยังไม่มีโน้ตในกลุ่มนี้")}</p>}
         {posts.map((post) => <article key={post.postId} className="liney-note-card">

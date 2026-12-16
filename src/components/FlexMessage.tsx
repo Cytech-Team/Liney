@@ -545,7 +545,7 @@ function imageFrameStyle(node: FlexNode, context: FlexContext, icon: boolean): C
 function FlexImage({ node, context, icon = false }: { node: FlexNode; context: FlexContext; icon?: boolean }) {
   const url = imageUrl(node.url);
   const [failed, setFailed] = useState(false);
-  const alt = asString(node.altText ?? node.text) || "Flex image";
+  const alt = asString(node.altText ?? node.text) || context.t?.("ภาพ Flex") || "ภาพ Flex";
   const frameStyle = imageFrameStyle(node, context, icon);
   const absolute = asString(node.position).toLowerCase() === "absolute";
   const aspectRatio = safeAspectRatio(node.aspectRatio);
@@ -604,7 +604,7 @@ function FlexVideo({ node, context }: { node: FlexNode; context: FlexContext }) 
         controls
         playsInline
         preload="metadata"
-        aria-label={asString(node.altText) || "Flex video"}
+        aria-label={asString(node.altText) || context.t?.("วิดีโอ Flex") || "วิดีโอ Flex"}
         onError={() => setFailed(true)}
       />
     </div>
@@ -846,7 +846,7 @@ function FlexRoot({ contents, context }: { contents: FlexNode; context: FlexCont
 export function FlexMessage({ data, onAction }: { data: FlexMessageData; onAction?: FlexActionHandler }) {
   const { t } = useAppTranslation();
   return (
-    <div className="flex-message" aria-label={data.altText || "Flex message"} data-flex-version={data.version} data-flex-effect-tag={data.effectTag}>
+    <div className="flex-message" aria-label={data.altText || t("ข้อความ Flex")} data-flex-version={data.version} data-flex-effect-tag={data.effectTag}>
       <FlexRoot contents={data.contents} context={{ onAction, t }} />
     </div>
   );

@@ -96,7 +96,7 @@ export function FriendSyncDiagnostics() {
     <div className="liney-friend-diag-head">
       <div>
         <span className="liney-friend-diag-eyebrow">LINEJS / CONTACT SYNC</span>
-        <h3>Sync Diagnostics</h3>
+        <h3>{t("การวินิจฉัยการซิงก์")}</h3>
         <p>{t("แยกจำนวน MID ที่ LINE ส่งกลับมาจากโปรไฟล์ที่อ่านได้จริง")}</p>
       </div>
       <span className={`liney-friend-diag-state ${report?.phase === "complete" ? "success" : ""}`}>
@@ -120,10 +120,10 @@ export function FriendSyncDiagnostics() {
     </div>
 
     <div className="liney-friend-diag-breakdown">
-      <div><strong>{fmt(report?.viaV3 ?? 0)}</strong><span>Contacts V3</span></div>
-      <div><strong>{fmt(report?.viaV2 ?? 0)}</strong><span>Contacts V2</span></div>
-      <div><strong>{fmt(report?.viaSingle ?? 0)}</strong><span>getUser Fallback</span></div>
-      <div><strong>{fmt(report?.batches ?? 0)}</strong><span>API Batches</span></div>
+      <div><strong>{fmt(report?.viaV3 ?? 0)}</strong><span>{t("รายชื่อติดต่อ V3")}</span></div>
+      <div><strong>{fmt(report?.viaV2 ?? 0)}</strong><span>{t("รายชื่อติดต่อ V2")}</span></div>
+      <div><strong>{fmt(report?.viaSingle ?? 0)}</strong><span>{t("getUser สำรอง")}</span></div>
+      <div><strong>{fmt(report?.batches ?? 0)}</strong><span>{t("ชุดคำขอ API")}</span></div>
       <div><strong>{fmt(report?.splitBatches ?? 0)}</strong><span>{t("Batch ถูกแบ่งย่อย")}</span></div>
     </div>
 

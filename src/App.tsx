@@ -1436,7 +1436,7 @@ function MainApp() {
         setPin("");
         setAuthBusy(false);
         setAuthRecoveryState(null);
-        setAuthError(typeof error?.message === "string" ? error.message : "เข้าสู่ระบบ LINE ไม่สำเร็จ กรุณาลองใหม่");
+        setAuthError(typeof error?.message === "string" ? error.message : translateText(settingsRef.current.language, "เข้าสู่ระบบ LINE ไม่สำเร็จ กรุณาลองใหม่"));
       }
       if (event.type === "auth.ready") {
         notificationsArmedAtRef.current = Date.now();
@@ -4655,7 +4655,7 @@ function NavRail({ section, onSection, onNotifications, onSettings, onProfile, a
   const { t } = useAppTranslation();
   return (
     <aside className="nav-rail" aria-label={t("เมนูหลัก Liney")}>
-      <button className={`brand-orb ${authenticated ? "connected" : ""}`} aria-label="Liney account" onClick={onProfile}>
+      <button className={`brand-orb ${authenticated ? "connected" : ""}`} aria-label={t("บัญชี Liney")} onClick={onProfile}>
         <img className="brand-logo-mark" src="/liney-logo.png" alt="" />
         {authenticated ? <span className="brand-connected-dot" /> : null}
       </button>
@@ -5166,7 +5166,7 @@ function MessageSenderLabel({ message, chat, onOpenOfficialMessage, onMention, o
 }) {
   const { t } = useAppTranslation();
   if (message.author !== "them" || chat.kind === "dm") return null;
-  const name = String(message.senderName ?? "").trim() || "LINE User";
+  const name = String(message.senderName ?? "").trim() || t("ผู้ใช้ LINE");
   if (message.isOfficialAccount) {
     return (
       <div className="message-sender-name">
@@ -5534,7 +5534,7 @@ function Conversation({
         messageId: message.id,
         kind: chat.kind === "openchat" ? "openchat" : "talk",
       }, 180_000);
-      if (!result?.url) throw new Error("LINE ไม่ส่งไฟล์วิดีโอกลับมา");
+      if (!result?.url) throw new Error(t("LINE ไม่ส่งไฟล์วิดีโอกลับมา"));
       setVideoMessageState((current) => ({ ...current, [key]: { status: "ready", url: result.url } }));
     } catch (error) {
       const raw = error instanceof Error ? error.message : String(error);
@@ -6426,13 +6426,13 @@ function Conversation({
               <h2>{chat.name}</h2>
               {chat.kind === "openchat" && <span className="openchat-chip">{t("OpenChat")}</span>}
             </div>
-            <span>{isLikelyBotChat(chat) ? t("บัญชีทางการ") : (chat.detail ?? chat.subtitle)}</span>
+            <span>{isLikelyBotChat(chat) ? t("บัญชีทางการ") : td(chat.detail ?? chat.subtitle)}</span>
             {transportVisible && (
               <span
                 className="liney-transport-indicator"
                 role="status"
                 aria-live="polite"
-                title={transportState === "connected" ? "LINE PUSH connected" : transportState === "reconnecting" ? "LINE transport reconnecting" : transportState === "degraded" ? "LINE message stream reported an error" : "Waiting for LINE transport status"}
+                title={transportState === "connected" ? t("เชื่อมต่อ LINE PUSH แล้ว") : transportState === "reconnecting" ? t("กำลังเชื่อมต่อ LINE ใหม่") : transportState === "degraded" ? t("LINE รายงานข้อผิดพลาดของ message stream") : t("รอสถานะการเชื่อมต่อ LINE")}
                 data-state={transportState}
               >
                 <span className="liney-transport-indicator-dot" />
@@ -6639,7 +6639,7 @@ function Conversation({
             {historyUnavailable && !lineSystemAccount ? (
               <div className="official-history-banner" role="status">
                 <ShieldCheck size={15} />
-                <span><strong>Live mode</strong> · {t("อ่านประวัติเก่าบางส่วนไม่ได้ แต่ข้อความใหม่ใน Liney ใช้งานได้ตามปกติ")}</span>
+                <span><strong>{t("โหมดสด")}</strong> · {t("อ่านประวัติเก่าบางส่วนไม่ได้ แต่ข้อความใหม่ใน Liney ใช้งานได้ตามปกติ")}</span>
               </div>
             ) : null}
             <div className="date-divider"><span>{t("ล่าสุด")}</span></div>
@@ -6727,11 +6727,11 @@ function Conversation({
                             {developerFlexRaw && !rawMessageIds.has(message.id) ? (
                               <div className="liney-raw-inspector">
                                 <div className="liney-raw-actions">
-                                  <span>{message.raw != null ? "Original LINE Payload" : "Parsed message (original unavailable)"}</span>
-                                  <button type="button" onClick={() => void navigator.clipboard.writeText(JSON.stringify(message.raw ?? message.rich ?? message.flex, null, 2))}>Copy JSON</button>
+                                  <span>{message.raw != null ? t("ข้อมูล LINE ต้นฉบับ") : t("ข้อความที่แยกวิเคราะห์ (ไม่มีข้อมูลต้นฉบับ)")}</span>
+                                  <button type="button" onClick={() => void navigator.clipboard.writeText(JSON.stringify(message.raw ?? message.rich ?? message.flex, null, 2))}>{t("คัดลอก JSON")}</button>
                                 </div>
                                 <pre className="liney-raw-json">{JSON.stringify(message.raw ?? message.rich ?? message.flex, null, 2)}</pre>
-                                {message.raw != null ? <details><summary>Parsed Flex / Rich</summary><pre className="liney-raw-json">{JSON.stringify(message.rich ?? message.flex, null, 2)}</pre></details> : null}
+                                {message.raw != null ? <details><summary>{t("Flex / Rich ที่แยกวิเคราะห์")}</summary><pre className="liney-raw-json">{JSON.stringify(message.rich ?? message.flex, null, 2)}</pre></details> : null}
                               </div>
                             ) : message.rich ? (
                               <RichMessage data={message.rich} messageId={message.id} chatId={chat.id} kind={chat.kind} onAction={onFlexAction} onOpenOriginal={() => onOpenOfficialMessage(message)} />
@@ -6781,13 +6781,13 @@ function Conversation({
                               className={`bubble bubble-file ${fileState?.error ? "has-error" : ""}`}
                               onClick={() => void openFileAttachment(message)}
                               disabled={Boolean(fileState?.busy)}
-                              title={fileState?.error ?? t("เปิดไฟล์ด้วยแอปเริ่มต้น")}
+                              title={fileState?.error ? td(fileState.error) : t("เปิดไฟล์ด้วยแอปเริ่มต้น")}
                             >
                               <Paperclip size={16} />
                               <span className="bubble-file-name">{message.filename || t("ไฟล์แนบ")}</span>
                               <span className="bubble-file-state">
                                 {fileState?.error
-                                  ? fileState.error
+                                  ? td(fileState.error)
                                   : fileState?.busy
                                     ? t("กำลังดาวน์โหลด…")
                                     : attachmentExpired
@@ -7179,7 +7179,7 @@ function UserProfileModal({
   onAddFriend?: () => Promise<unknown>;
   onClose: () => void;
 }) {
-  const { t } = useAppTranslation();
+  const { t, td } = useAppTranslation();
   const [profile, setProfile] = useState<{ id: string; name: string; avatarUrl?: string; isOfficialAccount?: boolean } | null>(null);
   const [error, setError] = useState("");
   const [avatarFailed, setAvatarFailed] = useState(false);
@@ -7205,7 +7205,7 @@ function UserProfileModal({
     return () => { valid = false; };
   }, [mid]);
 
-  const name = profile?.name || fallbackName || "LINE User";
+  const name = profile?.name || fallbackName || t("ผู้ใช้ LINE");
   const canAddFriend = Boolean(onAddFriend) && !isFriend && /^u[a-f0-9]{32}$/i.test(mid);
 
   async function addFriend() {
@@ -7246,7 +7246,7 @@ function UserProfileModal({
         <h2 id="user-profile-title">{name}</h2>
         {profile?.isOfficialAccount ? <span className="user-profile-badge">{t("บัญชีทางการ")}</span> : null}
         <p className="user-profile-mid">{mid}</p>
-        {error || actionError ? <p className="user-profile-error" role="alert">{error || actionError}</p> : null}
+        {error || actionError ? <p className="user-profile-error" role="alert">{td(error || actionError)}</p> : null}
         {canCall || canAddFriend ? (
           <div className="user-profile-actions user-profile-primary-actions">
             {canCall ? <button type="button" className="liney-button liney-button-primary" onClick={() => onCall?.()}><Phone size={15} /> {t("โทรเสียง")}</button> : null}
@@ -7452,6 +7452,7 @@ function LinkPreviewFor({ text }: { text: string }) {
 }
 
 function LinkPreview({ url }: { url: string }) {
+  const { t } = useAppTranslation();
   const deferredRef = useRef<HTMLDivElement | null>(null);
   const [shouldLoad, setShouldLoad] = useState(() => !lineyEngine.isNative);
   const [state, setState] = useState<{ title: string; description?: string; image?: string; siteName?: string } | "error" | null>(
@@ -7501,7 +7502,7 @@ function LinkPreview({ url }: { url: string }) {
           <RemoteImage
             className="link-preview-image"
             src={s.image}
-            alt={s.title || s.siteName || "Link preview image"}
+            alt={s.title || s.siteName || t("ภาพตัวอย่างลิงก์")}
             loading="lazy"
             maxAspectRatio={4.5}
             preferProxy
@@ -7532,7 +7533,8 @@ function FoodCard() {
 }
 
 function EnginePill({ state, version, authenticated, syncStatus, onClick }: { state: EngineState; version: string; authenticated: boolean; syncStatus: string; onClick: () => void }) {
-  const copy = syncStatus || (state === "ready" ? `LINEJS ${version} · ${authenticated ? "Signed in" : "Engine ready"}` : state === "starting" ? "Starting LINE engine…" : state === "error" ? "LINE engine offline" : "Browser mock mode");
+  const { t } = useAppTranslation();
+  const copy = syncStatus || (state === "ready" ? `LINEJS ${version} · ${authenticated ? t("ลงชื่อเข้าใช้แล้ว") : t("เอนจินพร้อม")}` : state === "starting" ? t("กำลังเริ่ม LINE engine…") : state === "error" ? t("LINE engine ออฟไลน์") : t("โหมด mock ในเบราว์เซอร์"));
   return (
     <button className={`engine-pill engine-${state}`} onClick={onClick}>
       <span className="engine-led" />
@@ -7552,7 +7554,7 @@ function FullSyncPopup({
   onRetry: () => void;
   onClose: () => void;
 }) {
-  const { t, locale } = useAppTranslation();
+  const { t, td, locale } = useAppTranslation();
   const formatCount = (value: number) => value.toLocaleString(locale);
   const copy = progress.phase === "metadata"
     ? { title: t("กำลังเตรียม Full Sync"), detail: t("กำลังเชื่อมข้อมูลบัญชี LINE") }
@@ -7601,7 +7603,7 @@ function FullSyncPopup({
         <h1 id="full-sync-title">{copy.title}</h1>
         <p id="full-sync-detail">{copy.detail}</p>
         {progress.phase === "error" && progress.error
-          ? <p className="full-sync-error">{progress.error}</p>
+          ? <p className="full-sync-error">{td(progress.error)}</p>
           : null}
         <div
           className={"full-sync-track" + (isIndeterminate ? " sync-progress-indeterminate" : "")}
@@ -7789,7 +7791,7 @@ function AuthModal({
                 <QrCode size={15}/> QR Code
               </button>
               <button type="button" role="tab" aria-selected={authMode === "password"} className={authMode === "password" ? "active" : ""} disabled={authBusy} onClick={() => onModeChange("password")}>
-                <Mail size={15}/> Email / Password
+                <Mail size={15}/> {t("อีเมล / รหัสผ่าน")}
               </button>
             </div>
 
@@ -7846,7 +7848,7 @@ function AuthModal({
           <button className="auth-secondary-danger" onClick={() => void onLogout()}>{t("ออกจากระบบบนเครื่องนี้")}</button>
         ) : null}
         <div className="auth-footnote">
-          <>Client: {clientIdentity?.displayName || "Liney-Linux"} · Credential: {storageMode === "wallet" ? "Wallet / Secret Service" : storageMode === "encrypted-file" ? t("Encrypted local fallback (AES-256-GCM · ย้ายเข้า Wallet อัตโนมัติเมื่อพร้อม)") : t("session-only (ไม่ persist credential)")} · {t("E2EE storage อยู่ที่ ~/.local/share/liney · ไม่มี Liney server กลาง")}</>
+          <>{t("ไคลเอนต์:")} {clientIdentity?.displayName || "Liney-Linux"} · {t("ข้อมูลรับรอง:")} {storageMode === "wallet" ? t("วอลเล็ต / Secret Service") : storageMode === "encrypted-file" ? t("Encrypted local fallback (AES-256-GCM · ย้ายเข้า Wallet อัตโนมัติเมื่อพร้อม)") : t("session-only (ไม่ persist credential)")} · {t("E2EE storage อยู่ที่ ~/.local/share/liney · ไม่มี Liney server กลาง")}</>
         </div>
       </motion.section>
     </motion.div>
@@ -8100,7 +8102,7 @@ function NewChatModal({
                   : requests.length === 0 ? <div className="new-chat-empty"><UserPlus size={22}/><strong>{t("ไม่มีคำขอเป็นเพื่อน")}</strong></div>
                   : requests.map((item) => (
                     <div className="new-chat-friend" key={item.mid}>
-                      <span className="new-chat-friend-copy"><strong>{item.name || "LINE User"}</strong></span>
+                      <span className="new-chat-friend-copy"><strong>{item.name || t("ผู้ใช้ LINE")}</strong></span>
                       <button className="primary-button" type="button" onClick={() => void acceptRequest(item.mid)} disabled={busy}><UserPlus size={15}/> {t("รับเป็นเพื่อน")}</button>
                     </div>
                   ))}
@@ -8341,7 +8343,7 @@ function GeneralSettings({ settings, themeMode, dark, onLanguageChange, onThemeM
           <option value="zh-TW">中文（台灣）</option>
         </select>
       </SettingRow>
-      <SettingRow title={t("ฟอนต์")} subtitle={t("ใช้ฟอนต์ของระบบเป็นค่าเริ่มต้น")}><SelectLike value="System UI" /></SettingRow>
+      <SettingRow title={t("ฟอนต์")} subtitle={t("ใช้ฟอนต์ของระบบเป็นค่าเริ่มต้น")}><SelectLike value={t("อินเทอร์เฟซระบบ")} /></SettingRow>
     </SettingsGroup>
     <SettingsGroup title={t("เริ่มต้นระบบ")}>
       <SettingRow title={t("เปิดแอปพร้อมระบบ")} subtitle={t("เริ่ม Liney เมื่อเข้าสู่เดสก์ท็อป")}><Toggle checked={settings.startup} onChange={(checked) => onSetting("startup", checked)} /></SettingRow>
@@ -8360,8 +8362,8 @@ function AppearanceSettings({ settings, themeMode, dark, onThemeMode, onDensity,
   return <div className="settings-scroll">
     <SettingsGroup title={t("ธีม")}><ThemeCards themeMode={themeMode} dark={dark} onThemeMode={onThemeMode} /></SettingsGroup>
     <SettingsGroup title={t("ความหนาแน่น")}>
-      <SettingRow title={t("ระยะห่างของรายการ")} subtitle={t("กำหนดความแน่นของรายการแชต")}><Segment options={["Compact", "Comfortable", "Spacious"]} selected={settings.density} onChange={(value) => onDensity(value as AppSettings["density"])} /></SettingRow>
-      <SettingRow title={t("มุมโค้ง")} subtitle={t("ใช้มุมโค้งแบบ modern desktop")}><Segment options={["Soft", "Round"]} selected={settings.radius} onChange={(value) => onRadius(value as AppSettings["radius"])} /></SettingRow>
+      <SettingRow title={t("ระยะห่างของรายการ")} subtitle={t("กำหนดความแน่นของรายการแชต")}><Segment options={["Compact", "Comfortable", "Spacious"]} labels={{ Compact: t("กระชับ"), Comfortable: t("กำลังดี"), Spacious: t("โปร่ง") }} selected={settings.density} onChange={(value) => onDensity(value as AppSettings["density"])} /></SettingRow>
+      <SettingRow title={t("มุมโค้ง")} subtitle={t("ใช้มุมโค้งแบบ modern desktop")}><Segment options={["Soft", "Round"]} labels={{ Soft: t("มน"), Round: t("กลม") }} selected={settings.radius} onChange={(value) => onRadius(value as AppSettings["radius"])} /></SettingRow>
     </SettingsGroup>
   </div>;
 }
@@ -8388,8 +8390,8 @@ function OpenChatSettings({ settings, onSetting }: { settings: AppSettings; onSe
   return <div className="settings-scroll">
     <div className="feature-banner">
       <div className="feature-icon"><Sparkles size={21}/></div>
-      <div><strong>{t("OpenChat powered by LINEJS Square")}</strong><p>{t("รายการและ event โหลดจาก LINEJS โดยตรงเมื่อเปิดใช้งาน")}</p></div>
-      <span className="beta-chip">ENGINE READY</span>
+      <div><strong>{t("OpenChat โดย LINEJS Square")}</strong><p>{t("รายการและ event โหลดจาก LINEJS โดยตรงเมื่อเปิดใช้งาน")}</p></div>
+      <span className="beta-chip">{t("เอนจินพร้อม")}</span>
     </div>
     <SettingsGroup title={t("OpenChat")}>
       <SettingRow title={t("แสดง OpenChat แยกจากแชตปกติ")} subtitle={t("เพิ่มแท็บ OpenChat บนแถบซ้าย")}><Toggle checked={settings.openchat} onChange={(checked) => onSetting("openchat", checked)} /></SettingRow>
@@ -8413,7 +8415,7 @@ function ChatSettings({ settings, onSetting, onClearHistory, onClearStickerCache
       <SettingRow title={t("ล้างประวัติในเครื่อง")} subtitle={t("ล้าง SQLite history และ media cache โดยไม่ลบข้อความบน LINE")}><button className="secondary-button danger-outline" type="button" onClick={onClearHistory}>{t("ล้างประวัติ")}</button></SettingRow>
       <SettingRow title={t("ล้างแคชสติกเกอร์")} subtitle={t("ดึงรายการสติกเกอร์ที่เป็นเจ้าของใหม่")}><button className="secondary-button" type="button" onClick={onClearStickerCache}>{t("ล้างแคช")}</button></SettingRow>
     </SettingsGroup>
-    <SettingsGroup title={t("การส่งข้อความ")}><SettingRow title="Outbox recovery" subtitle={t("ข้อความมี local ID, retry และกู้สถานะหลัง timeout")}><span className="settings-status status-good">{t("เปิดใช้งาน")}</span></SettingRow></SettingsGroup>
+    <SettingsGroup title={t("การส่งข้อความ")}><SettingRow title={t("กู้คืน Outbox")} subtitle={t("ข้อความมี local ID, retry และกู้สถานะหลัง timeout")}><span className="settings-status status-good">{t("เปิดใช้งาน")}</span></SettingRow></SettingsGroup>
   </div>;
 }
 
@@ -8426,7 +8428,7 @@ function MediaSettings({ settings, onSetting }: { settings: AppSettings; onSetti
     </SettingsGroup>
     <SettingsGroup title={t("การโหลดสื่อ")}>
       <SettingRow title={t("โหลดรูป OpenChat อัตโนมัติ")} subtitle={t("ปิดได้หากต้องการลดการใช้เน็ตใน OpenChat")}><Toggle checked={settings.autoMedia} onChange={(checked) => onSetting("autoMedia", checked)} /></SettingRow>
-      <SettingRow title={t("รูปในแชต")} subtitle={t("แคช preview ในเครื่องและเปิดรูปเต็มจากหน้าต่างดูรูป")}><span className="settings-status status-good">Cache-first</span></SettingRow>
+      <SettingRow title={t("รูปในแชต")} subtitle={t("แคช preview ในเครื่องและเปิดรูปเต็มจากหน้าต่างดูรูป")}><span className="settings-status status-good">{t("แคชก่อน")}</span></SettingRow>
     </SettingsGroup>
   </div>;
 }
@@ -8475,7 +8477,7 @@ function CallSettings({ available, settings, onSetting, onDeviceChange }: {
     && devices.outputs.length > 0
     && !devices.outputs.some((device) => device.id === settings.callOutputDevice || device.name === settings.callOutputDevice);
   return <div className="settings-scroll">
-    <div className="feature-banner"><div className="feature-icon"><Phone size={21}/></div><div><strong>{t("เสียง 1:1")}</strong><p>{available ? t("PipeWire + Opus พร้อม · ขาออกใช้ PLANET และขาเข้าใช้ Andromeda answer flow") : t("ยังไม่รองรับบนระบบนี้")}</p></div><span className={`beta-chip ${available ? "status-good" : ""}`}>{available ? "CALL READY" : "DISABLED"}</span></div>
+    <div className="feature-banner"><div className="feature-icon"><Phone size={21}/></div><div><strong>{t("เสียง 1:1")}</strong><p>{available ? t("PipeWire + Opus พร้อม · ขาออกใช้ PLANET และขาเข้าใช้ Andromeda answer flow") : t("ยังไม่รองรับบนระบบนี้")}</p></div><span className={`beta-chip ${available ? "status-good" : ""}`}>{available ? t("พร้อมโทร") : t("ปิดใช้งาน")}</span></div>
     <SettingsGroup title={t("อุปกรณ์สำหรับการโทร")}>
       <SettingRow title={t("ไมโครโฟน")} subtitle={t("เลือกแหล่งเสียงขาเข้าสำหรับการโทรครั้งถัดไป")}>
         <div className="settings-device-control">
@@ -8523,11 +8525,11 @@ function CallSettings({ available, settings, onSetting, onDeviceChange }: {
     <SettingsGroup title={t("ขอบเขตการโทร")}>
       <SettingRow title={t("เสียง 1:1 ขาออก")} subtitle={t("PLANET/Cassini · โทรออก mute เลือกลำโพง และวางสาย")}><span className={`settings-status ${available ? "status-good" : ""}`}>{available ? t("เปิดใช้งาน") : t("ยังไม่พร้อม")}</span></SettingRow>
       <SettingRow title={t("สายเรียกเข้า")} subtitle="Andromeda INVITE → 100/180/200 → ACK + SRTP/Opus"><span className={`settings-status ${available ? "status-good" : ""}`}>{available ? t("Experimental · เปิดรับสาย") : t("ยังไม่พร้อม")}</span></SettingRow>
-      <SettingRow title={t("ปฏิเสธสาย")} subtitle={t("ปิดหน้ารับสายในเครื่อง; LINEJS 3.4.2 ยังไม่มี reject RPC ระดับสูง")}><span className="settings-status">Local dismiss</span></SettingRow>
+      <SettingRow title={t("ปฏิเสธสาย")} subtitle={t("ปิดหน้ารับสายในเครื่อง; LINEJS 3.4.2 ยังไม่มี reject RPC ระดับสูง")}><span className="settings-status">{t("ปิดในเครื่อง")}</span></SettingRow>
       <SettingRow title={t("วิดีโอ / group call / LiveTalk")} subtitle={t("ยังไม่เปิดจนกว่า media lifecycle และ live test จะครบ")}><span className="settings-status">{t("ปิดไว้")}</span></SettingRow>
     </SettingsGroup>
     <SettingsGroup title={t("ข้อจำกัดของวิดีโอคอล")}>
-      <SettingRow title="LINEJS video receive" subtitle={t("ไลบรารี 3.6.x ยังไม่เปิด API รับวิดีโอ จึงคงวิดีโอคอลเป็น experimental")}><span className="settings-status">{t("รอ upstream")}</span></SettingRow>
+      <SettingRow title={t("การรับวิดีโอของ LINEJS")} subtitle={t("ไลบรารี 3.6.x ยังไม่เปิด API รับวิดีโอ จึงคงวิดีโอคอลเป็น experimental")}><span className="settings-status">{t("รอ upstream")}</span></SettingRow>
     </SettingsGroup>
   </div>;
 }
@@ -8539,14 +8541,14 @@ function FeatureSettings({ title, body }: { title: string; body: string }) {
 
 function AdvancedSettings({ onClearHistory, onFullSync }: { onClearHistory: () => void; onFullSync: () => void }) {
   const { t } = useAppTranslation();
-  return <div className="settings-scroll"><SettingsGroup title={t("การดูแลข้อมูล")}><SettingRow title={t("ล้างข้อมูลในเครื่อง")} subtitle={t("ใช้เมื่อจะส่งต่อเครื่องหรือแก้ปัญหา database")}><button className="secondary-button danger-outline" type="button" onClick={onClearHistory}>{t("ล้างประวัติ")}</button></SettingRow></SettingsGroup><SettingsGroup title={t("การเชื่อมต่อ")}><SettingRow title="Full sync" subtitle={t("ซิงก์ friends, Talk, OpenChat และประวัติล่าสุดเมื่อสั่งแบบเต็ม")}><button className="secondary-button" type="button" onClick={onFullSync}>{t("เริ่ม Full sync")}</button></SettingRow></SettingsGroup></div>;
+  return <div className="settings-scroll"><SettingsGroup title={t("การดูแลข้อมูล")}><SettingRow title={t("ล้างข้อมูลในเครื่อง")} subtitle={t("ใช้เมื่อจะส่งต่อเครื่องหรือแก้ปัญหา database")}><button className="secondary-button danger-outline" type="button" onClick={onClearHistory}>{t("ล้างประวัติ")}</button></SettingRow></SettingsGroup><SettingsGroup title={t("การเชื่อมต่อ")}><SettingRow title={t("ซิงก์ทั้งหมด")} subtitle={t("ซิงก์ friends, Talk, OpenChat และประวัติล่าสุดเมื่อสั่งแบบเต็ม")}><button className="secondary-button" type="button" onClick={onFullSync}>{t("เริ่ม Full sync")}</button></SettingRow></SettingsGroup></div>;
 }
 
 function DeveloperSettings({ settings, onSetting }: { settings: AppSettings; onSetting: (key: keyof AppSettings, value: boolean) => void }) {
   const { t } = useAppTranslation();
   return <div className="settings-scroll">
     <SettingsGroup title={t("เครื่องมือสำหรับนักพัฒนา")}>
-      <SettingRow title="Flex / Rich → Raw JSON" subtitle={t("แสดง JSON แทนการ์ดข้อความ Flex และ Rich เพื่อ Debug สามารถสลับกลับในแต่ละข้อความได้ และอาจมีข้อมูลส่วนตัวของข้อความ")}>
+      <SettingRow title={t("Flex / Rich → JSON ดิบ")} subtitle={t("แสดง JSON แทนการ์ดข้อความ Flex และ Rich เพื่อ Debug สามารถสลับกลับในแต่ละข้อความได้ และอาจมีข้อมูลส่วนตัวของข้อความ")}>
         <Toggle checked={settings.developerFlexRaw} onChange={(enabled) => onSetting("developerFlexRaw", enabled)} />
       </SettingRow>
     </SettingsGroup>
@@ -8595,13 +8597,13 @@ function AboutSettings() {
   const notes = update.releaseNotes ? releaseNotesText(update.releaseNotes) : "";
   const canCheck = !busy && !update.managed && update.status !== "checking" && update.status !== "downloading";
   return <div className="settings-scroll about-settings">
-    <div className="settings-placeholder about-hero"><div className="placeholder-orb"><Info size={25}/></div><h3>Liney — LINE, made for Linux.</h3><p>Unofficial LINE client สำหรับ Linux · React + Electron · LINEJS Worker · SQLite history</p><span className="settings-status about-version">Version {update.version || "—"} · {update.channel === "stable" ? "Stable" : "Preview"}{update.packageKind ? ` · ${update.packageKind.toUpperCase()}` : ""}</span></div>
-    <SettingsGroup title="Software Updates">
+    <div className="settings-placeholder about-hero"><div className="placeholder-orb"><Info size={25}/></div><h3>{t("Liney — LINE ที่สร้างมาเพื่อ Linux")}</h3><p>{t("Unofficial LINE client สำหรับ Linux · React + Electron · LINEJS Worker · SQLite history")}</p><span className="settings-status about-version">{t("เวอร์ชัน")} {update.version || "—"} · {update.channel === "stable" ? t("เสถียร") : t("ทดลอง")}{update.packageKind ? ` · ${update.packageKind.toUpperCase()}` : ""}</span></div>
+    <SettingsGroup title={t("อัปเดตซอฟต์แวร์")}>
       <div className="setting-row update-status-row"><div><strong>{statusHeadline}</strong><span>{statusDetail}</span></div><div className="setting-control"><button type="button" className="settings-action-button" disabled={!canCheck} onClick={() => void run("check_for_updates")}><RefreshCw size={14}/> {t("ตรวจสอบ")}</button></div></div>
       {update.status === "available" && update.availableVersion !== deferredVersion && <div className="update-action"><div className="update-action-copy"><strong>{t("พร้อมอัปเดต")}</strong><span>{t("ดาวน์โหลดและติดตั้งภายหลังได้")}</span></div><div className="update-actions"><button type="button" className="settings-action-button" onClick={() => setDeferredVersion(update.availableVersion || null)}>{t("ไว้ภายหลัง")}</button><button type="button" className="settings-action-button primary" disabled={busy} onClick={() => void run("download_update")}>{t("ดาวน์โหลด")}</button></div></div>}
       {update.status === "downloading" && <div className="update-progress"><progress max="100" value={update.percent ?? 0}/><span>{update.percent ?? 0}%</span></div>}
-      {update.status === "downloaded" && <div className="update-action"><div className="update-action-copy"><strong>{t("พร้อมติดตั้ง")}</strong><span>{t("ไฟล์อัปเดตผ่านการตรวจสอบความถูกต้องแล้ว")}</span></div><div className="update-actions"><button type="button" className="settings-action-button primary" onClick={() => void run("install_update")}>{t(update.packageKind === "deb" || update.packageKind === "rpm" ? "ติดตั้งแพ็กเกจและรีสตาร์ต" : "Restart & Update")}</button></div></div>}
-      {notes && (update.status === "available" || update.status === "downloaded") && <div className="update-release-notes"><strong>{t("Release notes")}</strong><p>{notes}</p></div>}
+      {update.status === "downloaded" && <div className="update-action"><div className="update-action-copy"><strong>{t("พร้อมติดตั้ง")}</strong><span>{t("ไฟล์อัปเดตผ่านการตรวจสอบความถูกต้องแล้ว")}</span></div><div className="update-actions"><button type="button" className="settings-action-button primary" onClick={() => void run("install_update")}>{t(update.packageKind === "deb" || update.packageKind === "rpm" ? "ติดตั้งแพ็กเกจและรีสตาร์ต" : "รีสตาร์ตและอัปเดต")}</button></div></div>}
+      {notes && (update.status === "available" || update.status === "downloaded") && <div className="update-release-notes"><strong>{t("บันทึกประจำรุ่น")}</strong><p>{notes}</p></div>}
       {(update.status === "error" || update.status === "unconfigured") && update.error && <p className="update-error">{update.error}</p>}
       <p className="update-footnote">{t("ช่องทาง Preview และ Stable แยกจากกัน · ตรวจสอบ SHA-512 จาก metadata ของแพ็กเกจ · รองรับ AppImage, DEB และ RPM · Flatpak อัปเดตผ่าน Flathub")}</p>
     </SettingsGroup>
@@ -8624,15 +8626,16 @@ function SelectLike({ value }: { value: string }) {
   return <output className="settings-static-value">{value}</output>;
 }
 
-function Segment({ options, selected, onChange }: { options: string[]; selected: string; onChange: (value: string) => void }) {
-  return <div className="segment">{options.map((item) => <button type="button" key={item} className={selected === item ? "active" : ""} onClick={() => onChange(item)}>{item}</button>)}</div>;
+function Segment({ options, labels, selected, onChange }: { options: string[]; labels?: Record<string, string>; selected: string; onChange: (value: string) => void }) {
+  return <div className="segment">{options.map((item) => <button type="button" key={item} className={selected === item ? "active" : ""} onClick={() => onChange(item)}>{labels?.[item] ?? item}</button>)}</div>;
 }
 
 function ThemeCards({ themeMode, dark, onThemeMode }: { themeMode: ThemeMode; dark: boolean; onThemeMode: (v: ThemeMode) => void }) {
+  const { t } = useAppTranslation();
   return <div className="theme-cards">
-    <button className={`theme-card ${themeMode === "system" ? "active" : ""}`} onClick={() => onThemeMode("system")}><Monitor size={18}/><div className={`theme-preview ${dark ? "dark-preview" : "light-preview"}`}><i/><i/><i/></div><span>System</span></button>
-    <button className={`theme-card ${themeMode === "light" ? "active" : ""}`} onClick={() => onThemeMode("light")}><Sun size={18}/><div className="theme-preview light-preview"><i/><i/><i/></div><span>Light</span></button>
-    <button className={`theme-card ${themeMode === "dark" ? "active" : ""}`} onClick={() => onThemeMode("dark")}><Moon size={18}/><div className="theme-preview dark-preview"><i/><i/><i/></div><span>Dark</span></button>
+    <button className={`theme-card ${themeMode === "system" ? "active" : ""}`} onClick={() => onThemeMode("system")}><Monitor size={18}/><div className={`theme-preview ${dark ? "dark-preview" : "light-preview"}`}><i/><i/><i/></div><span>{t("ตามระบบ")}</span></button>
+    <button className={`theme-card ${themeMode === "light" ? "active" : ""}`} onClick={() => onThemeMode("light")}><Sun size={18}/><div className="theme-preview light-preview"><i/><i/><i/></div><span>{t("สว่าง")}</span></button>
+    <button className={`theme-card ${themeMode === "dark" ? "active" : ""}`} onClick={() => onThemeMode("dark")}><Moon size={18}/><div className="theme-preview dark-preview"><i/><i/><i/></div><span>{t("มืด")}</span></button>
   </div>;
 }
 
