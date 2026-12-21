@@ -1,0 +1,48 @@
+# DRAFT Flathub manifest (not yet submitted). Unlike ../com.cyoriasmp.liney.stable.yml,
+# every source is a pinned URL + checksum so flatpak-builder can run offline from
+# this single file. Untested: no flatpak-builder was available when drafted.
+# Per release, bump the tag, the deb URL and its sha256 (sha256sum Liney-X-amd64.deb).
+app-id: com.cyoriasmp.liney
+runtime: org.gnome.Platform
+runtime-version: '50'
+sdk: org.gnome.Sdk
+command: liney-electron
+finish-args:
+  - --share=network
+  - --share=ipc
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --socket=pulseaudio
+  - --device=dri
+  - --talk-name=org.freedesktop.secrets
+  - --talk-name=org.kde.StatusNotifierWatcher
+  - --talk-name=org.freedesktop.portal.Desktop
+  - --filesystem=xdg-run/pipewire-0
+modules:
+  - name: liney-electron
+    buildsystem: simple
+    build-commands:
+      - mkdir -p deb-extract
+      - ar x Liney.deb
+      - tar -xf data.tar.* -C deb-extract
+      - install -d /app/opt/Liney
+      - cp -a deb-extract/opt/Liney/. /app/opt/Liney/
+      - install -Dm755 liney-src/packaging/flatpak/liney-electron.sh /app/bin/liney-electron
+      - install -Dm644 liney-src/packaging/flatpak/com.cyoriasmp.liney.stable.desktop /app/share/applications/com.cyoriasmp.liney.desktop
+      - install -Dm644 liney-src/branding/icons/icon.png /app/share/icons/hicolor/512x512/apps/com.cyoriasmp.liney.png
+      - install -Dm644 liney-src/packaging/flatpak/com.cyoriasmp.liney.stable.metainfo.xml /app/share/metainfo/com.cyoriasmp.liney.metainfo.xml
+    sources:
+      - type: file
+        dest-filename: Liney.deb
+        url: https://github.com/Cytech-Team/Liney/releases/download/v1.3.28/Liney-1.3.28-amd64.deb
+        sha256: 9f9ee061c41492808084b8743ac8b7f21eae95ac570516d3e2da405735e9ba9e
+        only-arches: [x86_64]
+        x-checker-data:
+          type: json
+          url: https://api.github.com/repos/Cytech-Team/Liney/releases/latest
+          version-query: .tag_name | sub("^v"; "")
+          url-query: .assets[] | select(.name=="Liney-" + $version + "-amd64.deb") | .browser_download_url
+      - type: git
+        url: https://github.com/Cytech-Team/Liney.git
+        tag: v1.3.28
+        dest: liney-src
