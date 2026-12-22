@@ -3,8 +3,8 @@ import yaml from "js-yaml";
 
 /**
  * Helpers for updating native packages. electron-updater only replaces
- * AppImages; DEB/RPM installs need the matching release asset and the system
- * package manager, and Flatpak updates belong to Flathub (issue follow-up).
+ * AppImages; DEB/RPM/pacman installs need the matching release asset and the
+ * system package manager, and a Flatpak bundle is handed to the software center.
  */
 
 export function normalizeVersion(value) {
@@ -18,6 +18,8 @@ export function updateAssetName(kind, version) {
   if (kind === "deb") return `Liney-${normalized}-amd64.deb`;
   if (kind === "rpm") return `Liney-${normalized}-x86_64.rpm`;
   if (kind === "appimage") return `Liney-${normalized}-x86_64.AppImage`;
+  if (kind === "pacman") return `Liney-${normalized}-x86_64.pacman`;
+  if (kind === "flatpak") return `Liney-${normalized}-x86_64.flatpak`;
   return "";
 }
 
@@ -65,6 +67,9 @@ export function systemInstallCommand(kind, filePath, tool = "auto") {
     if (tool === "rpm") return { command: "pkexec", args: ["rpm", "-Uvh", filePath] };
     return { command: "pkexec", args: ["dnf", "install", "-y", filePath] };
   }
+  if (kind === "pacman") {
+    return { command: "pkexec", args: ["pacman", "-U", "--noconfirm", filePath] };
+  }
   return null;
 }
 
@@ -86,16 +91,4 @@ export function detectSystemPackage({ execFile, packageName = "liney" } = {}) {
     if (installed("pacman", ["-Q", name])) return "pacman";
   }
   return "";
-}
-
-/** AUR RPC v5 info URL for one package. */
-export function aurInfoUrl(packageName) {
-  return `https://aur.archlinux.org/rpc/v5/info?arg[]=${encodeURIComponent(packageName)}`;
-}
-
-/** Upstream version from an AUR RPC info response ("1:1.3.30-2" -> "1.3.30"). */
-export function parseAurVersion(response) {
-  const result = Array.isArray(response?.results) ? response.results[0] : null;
-  const raw = String(result?.Version ?? "").replace(/^\d+:/, "").replace(/-\d+$/, "");
-  return normalizeVersion(raw);
 }

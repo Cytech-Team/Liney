@@ -134,6 +134,7 @@ jobs:
             release-electron/*.AppImage
             release-electron/*.deb
             release-electron/*.rpm
+            release-electron/*.pacman
             release-electron/*.yml
             release-electron/*.blockmap
           if-no-files-found: error
@@ -249,9 +250,16 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p release-assets
-          cp release-electron/*.AppImage release-electron/*.deb release-electron/*.rpm release-electron/*.yml release-assets/
+          cp release-electron/*.AppImage release-electron/*.deb release-electron/*.rpm release-electron/*.pacman release-electron/*.yml release-assets/
           cp release-electron/*.blockmap release-assets/ 2>/dev/null || echo "No blockmap (differential update disabled)"
           cp release-electron/*.flatpak release-assets/
+          # electron-builder does not know about the Flatpak bundle; the in-app
+          # updater needs its checksum in the same manifest.
+          for bundle in release-assets/*.flatpak; do
+            entry="  - url: $(basename "$bundle")\n    sha512: $(openssl dgst -sha512 -binary "$bundle" | base64 -w0)\n    size: $(stat -c %s "$bundle")"
+            sed -i "s|^files:$|files:\n${entry}|" release-assets/latest-linux.yml
+            grep -Fq "url: $(basename "$bundle")" release-assets/latest-linux.yml
+          done
           ls -lh release-assets
       - name: Publish GitHub Release assets
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2

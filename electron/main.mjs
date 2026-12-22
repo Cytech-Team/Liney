@@ -18,7 +18,7 @@ import semver from "semver";
 import { getEditActionCalls, hasNativeEditShortcuts, installFindShortcut, installNativeEditMenu, installNativeEditShortcuts, installQuitShortcut, resetEditActionCalls } from "./edit-menu.mjs";
 import { resolveUpdaterConfig } from "./updater-config.mjs";
 import {
-  assetEntry, aurInfoUrl, detectSystemPackage, parseAurVersion, parseLatestYml, selectLatestRelease, systemInstallCommand, updateAssetName,
+  assetEntry, detectSystemPackage, parseLatestYml, selectLatestRelease, systemInstallCommand, updateAssetName,
 } from "./package-updater.mjs";
 import { channelFromManifest, resolveRuntimePaths } from "./runtime-paths.mjs";
 import { isPermittedNavigation } from "./navigation.mjs";
@@ -147,7 +147,6 @@ let updateState = {
   version: app.getVersion(),
   packageKind: updaterConfig.packageKind ?? null,
   managed: Boolean(updaterConfig.managed),
-  updateCommand: updaterConfig.updateCommand ?? null,
   availableVersion: null,
   releaseNotes: "",
   percent: 0,
@@ -162,7 +161,6 @@ function publishUpdateState(patch) {
     version: app.getVersion(),
     packageKind: updaterConfig.packageKind ?? null,
     managed: Boolean(updaterConfig.managed),
-    updateCommand: updaterConfig.updateCommand ?? null,
   };
   broadcast("liney:desktop:event", { name: "liney:updater:event", payload: updateState });
 }
@@ -186,7 +184,7 @@ async function rememberNotifiedUpdate(version) {
 function configureUpdater() {
   // DEB/RPM builds use the release asset + system package manager instead of
   // electron-updater, which only knows how to replace an AppImage.
-  if (updaterConfig.installer === "package" || updaterConfig.installer === "aur") return true;
+  if (updaterConfig.installer === "package") return true;
   if (!updaterConfig.configured) return false;
   autoUpdater.autoDownload = false;
   autoUpdater.autoInstallOnAppQuit = false;
@@ -234,7 +232,6 @@ function configureUpdater() {
 }
 async function checkForUpdates() {
   if (updaterConfig.installer === "package") return checkPackageUpdate();
-  if (updaterConfig.installer === "aur") return checkAurUpdate();
   if (!updateConfigured) {
     const reason = updaterConfig.reason || "Update feed is not configured";
     publishUpdateState({ status: "unconfigured", error: reason });
@@ -308,24 +305,6 @@ function githubRepoBase() {
 
 function githubAssetUrl(tag, name) {
   return `${githubRepoBase()}/releases/download/${tag}/${encodeURIComponent(name)}`;
-}
-
-async function checkAurUpdate() {
-  publishUpdateState({ status: "checking", error: null });
-  try {
-    const response = await net.fetch(aurInfoUrl(updaterConfig.aurPackage), { headers: updateHeaders(), redirect: "follow" });
-    if (!response.ok) throw new Error(`AUR returned HTTP ${response.status}`);
-    const version = parseAurVersion(await response.json());
-    if (!version) throw new Error(`${updaterConfig.aurPackage} was not found in the AUR`);
-    if (!semver.gt(version, app.getVersion())) {
-      publishUpdateState({ status: "current", availableVersion: null, releaseNotes: "", percent: 0, error: null });
-      return updateState;
-    }
-    publishUpdateState({ status: "available", availableVersion: version, releaseNotes: "", percent: 0, error: null });
-  } catch (error) {
-    publishUpdateState({ status: "error", availableVersion: null, error: String(error?.message || error).slice(0, 500) });
-  }
-  return updateState;
 }
 
 async function checkPackageUpdate() {
@@ -450,6 +429,16 @@ async function downloadPackageUpdate() {
 
 async function installPackageUpdate() {
   if (!packageUpdate?.file) throw new Error("Update has not been downloaded and verified");
+  // The sandbox cannot install a bundle itself; the portal opens it in the
+  // software center and the user confirms there.
+  if (updaterConfig.packageKind === "flatpak") {
+    const failure = await shell.openPath(packageUpdate.file);
+    if (failure) {
+      publishUpdateState({ status: "error", error: `Could not open the Flatpak bundle: ${failure}` });
+      throw new Error(failure);
+    }
+    return true;
+  }
   let tool = "auto";
   if (updaterConfig.packageKind === "rpm") {
     tool = commandAvailable("dnf") ? "dnf" : commandAvailable("zypper") ? "zypper" : "rpm";
@@ -724,14 +713,12 @@ async function runDesktopCommand(command,args={},owner=null) {
     case "check_for_updates":
       return checkForUpdates();
     case "download_update":
-      if (updaterConfig.installer === "aur") throw new Error(`Update with: ${updaterConfig.updateCommand}`);
       if (updaterConfig.installer === "package") return downloadPackageUpdate();
       if (!updateConfigured || updateState.status !== "available") throw new Error("No verified update is available to download");
       publishUpdateState({ status: "downloading", percent: 0, error: null });
       await autoUpdater.downloadUpdate();
       return updateState;
     case "install_update":
-      if (updaterConfig.installer === "aur") throw new Error(`Update with: ${updaterConfig.updateCommand}`);
       if (updaterConfig.installer === "package") return installPackageUpdate();
       if (!updateConfigured || updateState.status !== "downloaded") throw new Error("Update has not been downloaded and verified");
       prepareUpdateRestart();
@@ -1053,7 +1040,7 @@ app.whenReady().then(async()=>{
   }
   configureUpdater();
   createWindow();
-  if (updateConfigured || updaterConfig.installer === "package" || updaterConfig.installer === "aur") {
+  if (updateConfigured || updaterConfig.installer === "package") {
     setTimeout(() => { void checkForUpdates().catch(() => {}); }, 30000);
   }
 });

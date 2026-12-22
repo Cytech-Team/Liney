@@ -30,7 +30,9 @@ for tool in file dpkg-deb rpm rpm2cpio cpio xvfb-run xdotool timeout ldd; do
   }
 done
 
-for artifact in "$APPIMAGE" "$DEB" "$RPM"; do
+PACMAN="$OUTPUT_DIR/${ARTIFACT_PREFIX}-${VERSION}-x86_64.pacman"
+
+for artifact in "$APPIMAGE" "$DEB" "$RPM" "$PACMAN"; do
   test -s "$artifact"
   file "$artifact"
 done
@@ -46,6 +48,9 @@ YML="$OUTPUT_DIR/latest-linux.yml"
 test -s "$YML"
 grep -Fq "version: $VERSION" "$YML"
 grep -Fq "sha512" "$YML"
+grep -Fq "$(basename "$PACMAN")" "$YML"
+[[ "$CHANNEL" == "stable" ]] && PACMAN_NAME="liney-bin" || PACMAN_NAME="liney-preview"
+bsdtar -xOf "$PACMAN" .PKGINFO | grep -Fqx "pkgname = ${PACMAN_NAME}"
 
 # Validate package metadata without relying on a host RPM database.
 [[ "$(dpkg-deb --field "$DEB" Package)" == "$PACKAGE_NAME" ]]
