@@ -609,9 +609,31 @@ const mediaDiskCache = new LineyMediaCache(join(dataPath(), "media"));
 const videoCache = new LineyVideoCache(join(dataPath(), "video-cache"));
 const mediaUploadTempDir = join(dataPath(), "media-upload-tmp");
 let syncCoordinator: SyncCoordinator | null = null;
+/**
+ * Counts-only journal of sync outcomes in auth-diagnostics.jsonl so a user can
+ * report "sync finished but history is empty" without sharing chat data. Room
+ * ids are never written and error text goes through the diagnostics redactor.
+ */
+function recordSyncDiagnostic(payload: unknown): void {
+  const event = payload as { type?: string; [key: string]: unknown } | null;
+  if (!event || typeof event.type !== "string") return;
+  if (event.type === "sync.ready") {
+    authDiagnostics.record("sync.ready", { mode: event.mode, ...(event.summary as Record<string, unknown>) });
+  } else if (event.type === "sync.room_error") {
+    authDiagnostics.record("sync.room_error", { kind: event.kind, error: event.error });
+  } else if (event.type === "sync.metadata_error") {
+    authDiagnostics.record("sync.metadata_error", { kind: event.kind, error: event.error, usingCache: event.usingCache });
+  } else if (event.type === "sync.error") {
+    authDiagnostics.record("sync.error", { mode: event.mode, error: event.error });
+  }
+}
+
 function getSyncCoordinator(): SyncCoordinator {
   if (syncCoordinator) return syncCoordinator;
-  syncCoordinator = new SyncCoordinator(database, emit, {
+  syncCoordinator = new SyncCoordinator(database, (payload) => {
+    recordSyncDiagnostic(payload);
+    emit(payload);
+  }, {
     currentAccountId: () => ACCOUNT_ID,
     loadFriends: () => loadFriendsList(false),
     loadChats: () => loadChatsList(false),
@@ -3365,6 +3387,18 @@ async function fetchTalkMessagesNormalized(
     list = [...byId.values()].sort((left, right) =>
       Number(left?.raw?.createdTime ?? left?.createdTime ?? 0)
         - Number(right?.raw?.createdTime ?? right?.createdTime ?? 0));
+    if (!list.length) {
+      authDiagnostics.record("history.empty", {
+        room: chatId.startsWith("u") ? "dm" : "group",
+        hadCursor: Boolean(cursor),
+        boxKnown: Boolean(box),
+        boxHasLastMessages: Boolean(box?.lastMessages?.length),
+        routeLists: sourceLists.map((batch) => batch.length),
+        routeErrors: routeErrors.length,
+        lastError: routeErrors.length ? errorInfo(routeErrors.at(-1)).message : undefined,
+        historyState: talkMessageBoxHistoryState(box),
+      });
+    }
     if (!list.length && routeErrors.length) throw routeErrors.at(-1);
   }
   const rows = list.map((message: any) => {
