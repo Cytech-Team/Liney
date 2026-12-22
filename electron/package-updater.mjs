@@ -81,5 +81,21 @@ export function detectSystemPackage({ execFile, packageName = "liney" } = {}) {
   };
   if (installed("dpkg-query", ["-W", "-f=${Status}", packageName])) return "deb";
   if (installed("rpm", ["-q", packageName])) return "rpm";
+  // Arch: the AUR `liney-bin` package (or a local PKGBUILD) owns the files.
+  for (const name of [packageName, `${packageName}-bin`]) {
+    if (installed("pacman", ["-Q", name])) return "pacman";
+  }
   return "";
+}
+
+/** AUR RPC v5 info URL for one package. */
+export function aurInfoUrl(packageName) {
+  return `https://aur.archlinux.org/rpc/v5/info?arg[]=${encodeURIComponent(packageName)}`;
+}
+
+/** Upstream version from an AUR RPC info response ("1:1.3.30-2" -> "1.3.30"). */
+export function parseAurVersion(response) {
+  const result = Array.isArray(response?.results) ? response.results[0] : null;
+  const raw = String(result?.Version ?? "").replace(/^\d+:/, "").replace(/-\d+$/, "");
+  return normalizeVersion(raw);
 }

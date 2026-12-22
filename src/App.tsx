@@ -8591,7 +8591,7 @@ function DeveloperSettings({ settings, onSetting }: { settings: AppSettings; onS
 function AboutSettings() {
   const { t } = useAppTranslation();
   // app.getVersion() arrives with updater_state; never invent a version here.
-  const [update, setUpdate] = useState<{status:string;channel:string;version:string;packageKind?:string|null;managed?:boolean;availableVersion?:string|null;releaseNotes?:string;percent?:number;error?:string|null}>({status:"idle",channel:"preview",version:""});
+  const [update, setUpdate] = useState<{status:string;channel:string;version:string;packageKind?:string|null;managed?:boolean;updateCommand?:string|null;availableVersion?:string|null;releaseNotes?:string;percent?:number;error?:string|null}>({status:"idle",channel:"preview",version:""});
   const [busy, setBusy] = useState(false);
   const [deferredVersion, setDeferredVersion] = useState<string | null>(null);
   useEffect(() => {
@@ -8633,12 +8633,13 @@ function AboutSettings() {
     <div className="settings-placeholder about-hero"><div className="placeholder-orb"><Info size={25}/></div><h3>{t("Liney — LINE ที่สร้างมาเพื่อ Linux")}</h3><p>{t("Unofficial LINE client สำหรับ Linux · React + Electron · LINEJS Worker · SQLite history")}</p><span className="settings-status about-version">{t("เวอร์ชัน")} {update.version || "—"} · {update.channel === "stable" ? t("เสถียร") : t("ทดลอง")}{update.packageKind ? ` · ${update.packageKind.toUpperCase()}` : ""}</span></div>
     <SettingsGroup title={t("อัปเดตซอฟต์แวร์")}>
       <div className="setting-row update-status-row"><div><strong>{statusHeadline}</strong><span>{statusDetail}</span></div><div className="setting-control"><button type="button" className="settings-action-button" disabled={!canCheck} onClick={() => void run("check_for_updates")}><RefreshCw size={14}/> {t("ตรวจสอบ")}</button></div></div>
-      {update.status === "available" && update.availableVersion !== deferredVersion && <div className="update-action"><div className="update-action-copy"><strong>{t("พร้อมอัปเดต")}</strong><span>{t("ดาวน์โหลดและติดตั้งภายหลังได้")}</span></div><div className="update-actions"><button type="button" className="settings-action-button" onClick={() => setDeferredVersion(update.availableVersion || null)}>{t("ไว้ภายหลัง")}</button><button type="button" className="settings-action-button primary" disabled={busy} onClick={() => void run("download_update")}>{t("ดาวน์โหลด")}</button></div></div>}
+      {update.status === "available" && update.updateCommand && <div className="update-action"><div className="update-action-copy"><strong>{t("มีเวอร์ชันใหม่ใน AUR")}</strong><span><code>{update.updateCommand}</code></span></div><div className="update-actions"><button type="button" className="settings-action-button primary" onClick={() => void navigator.clipboard?.writeText(update.updateCommand || "").catch(() => {})}><Copy size={14}/> {t("คัดลอกคำสั่ง")}</button></div></div>}
+      {update.status === "available" && !update.updateCommand && update.availableVersion !== deferredVersion && <div className="update-action"><div className="update-action-copy"><strong>{t("พร้อมอัปเดต")}</strong><span>{t("ดาวน์โหลดและติดตั้งภายหลังได้")}</span></div><div className="update-actions"><button type="button" className="settings-action-button" onClick={() => setDeferredVersion(update.availableVersion || null)}>{t("ไว้ภายหลัง")}</button><button type="button" className="settings-action-button primary" disabled={busy} onClick={() => void run("download_update")}>{t("ดาวน์โหลด")}</button></div></div>}
       {update.status === "downloading" && <div className="update-progress"><progress max="100" value={update.percent ?? 0}/><span>{update.percent ?? 0}%</span></div>}
       {update.status === "downloaded" && <div className="update-action"><div className="update-action-copy"><strong>{t("พร้อมติดตั้ง")}</strong><span>{t("ไฟล์อัปเดตผ่านการตรวจสอบความถูกต้องแล้ว")}</span></div><div className="update-actions"><button type="button" className="settings-action-button primary" onClick={() => void run("install_update")}>{t(update.packageKind === "deb" || update.packageKind === "rpm" ? "ติดตั้งแพ็กเกจและรีสตาร์ต" : "รีสตาร์ตและอัปเดต")}</button></div></div>}
       {notes && (update.status === "available" || update.status === "downloaded") && <div className="update-release-notes"><strong>{t("บันทึกประจำรุ่น")}</strong><p>{notes}</p></div>}
       {(update.status === "error" || update.status === "unconfigured") && update.error && <p className="update-error">{update.error}</p>}
-      <p className="update-footnote">{t("ช่องทาง Preview และ Stable แยกจากกัน · ตรวจสอบ SHA-512 จาก metadata ของแพ็กเกจ · รองรับ AppImage, DEB และ RPM · Flatpak อัปเดตผ่าน Flathub")}</p>
+      <p className="update-footnote">{t("ช่องทาง Preview และ Stable แยกจากกัน · ตรวจสอบ SHA-512 จาก metadata ของแพ็กเกจ · รองรับ AppImage, DEB และ RPM · Flatpak อัปเดตผ่าน Flathub · AUR ใช้ yay")}</p>
     </SettingsGroup>
   </div>;
 }

@@ -21,7 +21,22 @@ describe("resolveUpdaterConfig", () => {
       updateChannelEnv: "preview",
     });
     expect(result.configured).toBe(false);
-    expect(result.reason).toMatch(/AppImage/i);
+    expect(result.reason).toMatch(/not recognised/i);
+  });
+
+  test("pacman/AUR installs report AUR updates and give a yay command", () => {
+    const result = resolveUpdaterConfig({
+      isPackaged: true,
+      appImagePath: undefined,
+      packageKind: "pacman",
+      feedUrlEnv: "",
+      updateChannelEnv: "stable",
+    });
+    expect(result.configured).toBe(true);
+    expect(result.installer).toBe("aur");
+    expect(result.packageKind).toBe("pacman");
+    expect(result.aurPackage).toBe("liney-bin");
+    expect(result.updateCommand).toBe("yay -Syu liney-bin");
   });
 
   test("uses baked-in GitHub feed for packaged AppImage without custom env", () => {
