@@ -119,7 +119,8 @@
       "target": [
         "AppImage",
         "deb",
-        "rpm"
+        "rpm",
+        "pacman"
       ],
       "syncDesktopName": true,
       "maintainer": "Cytech Team Development",
@@ -145,6 +146,9 @@
     },
     "rpm": {
       "artifactName": "Liney-Electron-Preview-${version}-${arch}.rpm"
+    },
+    "pacman": {
+      "depends": ["gtk3", "nss", "libnotify", "libxss", "libxtst", "xdg-utils", "at-spi2-core", "util-linux-libs", "libsecret", "alsa-lib"]
     },
     "publish": {
       "provider": "github",

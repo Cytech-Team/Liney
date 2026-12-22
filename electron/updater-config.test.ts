@@ -24,19 +24,19 @@ describe("resolveUpdaterConfig", () => {
     expect(result.reason).toMatch(/not recognised/i);
   });
 
-  test("pacman/AUR installs report AUR updates and give a yay command", () => {
-    const result = resolveUpdaterConfig({
-      isPackaged: true,
-      appImagePath: undefined,
-      packageKind: "pacman",
-      feedUrlEnv: "",
-      updateChannelEnv: "stable",
-    });
-    expect(result.configured).toBe(true);
-    expect(result.installer).toBe("aur");
-    expect(result.packageKind).toBe("pacman");
-    expect(result.aurPackage).toBe("liney-bin");
-    expect(result.updateCommand).toBe("yay -Syu liney-bin");
+  test("pacman and Flatpak installs use the in-app package updater", () => {
+    for (const packageKind of ["pacman", "flatpak"]) {
+      const result = resolveUpdaterConfig({
+        isPackaged: true,
+        appImagePath: undefined,
+        packageKind,
+        feedUrlEnv: "",
+        updateChannelEnv: "stable",
+      });
+      expect(result.configured).toBe(true);
+      expect(result.installer).toBe("package");
+      expect(result.packageKind).toBe(packageKind);
+    }
   });
 
   test("uses baked-in GitHub feed for packaged AppImage without custom env", () => {
@@ -100,19 +100,6 @@ describe("resolveUpdaterConfig", () => {
     expect(result.provider).toBe("generic");
     expect(result.url).toBe("https://updates.example.com/preview/");
     expect(result.installer).toBe("package");
-  });
-
-  test("marks flatpak updates as system-managed", () => {
-    const result = resolveUpdaterConfig({
-      isPackaged: true,
-      appImagePath: undefined,
-      packageKind: "flatpak",
-      feedUrlEnv: "",
-      updateChannelEnv: "stable",
-    });
-    expect(result.configured).toBe(false);
-    expect(result.managed).toBe(true);
-    expect(result.reason).toMatch(/Flathub/i);
   });
 
   test("custom generic feed keeps channel in URL and default yml name", () => {

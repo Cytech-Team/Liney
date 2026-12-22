@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
-  assetEntry, aurInfoUrl, detectSystemPackage, parseAurVersion, normalizeVersion, parseLatestYml, selectLatestRelease,
+  assetEntry, detectSystemPackage, normalizeVersion, parseLatestYml, selectLatestRelease,
   systemInstallCommand, updateAssetName,
 } from "./package-updater.mjs";
 
@@ -23,7 +23,7 @@ describe("package updater helpers", () => {
     expect(updateAssetName("deb", "1.3.25")).toBe("Liney-1.3.25-amd64.deb");
     expect(updateAssetName("rpm", "v1.3.25")).toBe("Liney-1.3.25-x86_64.rpm");
     expect(updateAssetName("appimage", "1.3.25")).toBe("Liney-1.3.25-x86_64.AppImage");
-    expect(updateAssetName("flatpak", "1.3.25")).toBe("");
+    expect(updateAssetName("snap", "1.3.25")).toBe("");
     expect(updateAssetName("deb", "not-a-version")).toBe("");
     expect(normalizeVersion("v1.3.25")).toBe("1.3.25");
   });
@@ -90,11 +90,12 @@ describe("package updater helpers", () => {
     expect(detectSystemPackage({})).toBe("");
   });
 
-  test("reads the upstream version from an AUR RPC response", () => {
-    expect(aurInfoUrl("liney-bin")).toBe("https://aur.archlinux.org/rpc/v5/info?arg[]=liney-bin");
-    expect(parseAurVersion({ results: [{ Version: "1.3.30-2" }] })).toBe("1.3.30");
-    expect(parseAurVersion({ results: [{ Version: "1:1.3.30-1" }] })).toBe("1.3.30");
-    expect(parseAurVersion({ results: [] })).toBe("");
-    expect(parseAurVersion(null)).toBe("");
+  test("names and installs pacman and Flatpak updates", () => {
+    expect(updateAssetName("pacman", "1.3.31")).toBe("Liney-1.3.31-x86_64.pacman");
+    expect(updateAssetName("flatpak", "1.3.31")).toBe("Liney-1.3.31-x86_64.flatpak");
+    expect(systemInstallCommand("pacman", "/tmp/liney.pacman")).toEqual({
+      command: "pkexec", args: ["pacman", "-U", "--noconfirm", "/tmp/liney.pacman"],
+    });
+    expect(systemInstallCommand("flatpak", "/tmp/liney.flatpak")).toBeNull();
   });
 });
