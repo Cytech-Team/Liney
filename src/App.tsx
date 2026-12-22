@@ -2314,6 +2314,34 @@ function MainApp() {
     && callAvailable
     && (profileIsFriend || (liveChats ?? []).some((chat) => chat.kind === "dm" && chat.id === profileTarget.mid)),
   );
+  const profileCanMessage = Boolean(
+    profileTarget && authenticated && /^u[a-f0-9]{32}$/i.test(profileTarget.mid),
+  );
+  function messageProfileTarget() {
+    if (!profileTarget || !profileCanMessage) return;
+    const { mid, fallbackName, fallbackAvatarUrl } = profileTarget;
+    setProfileTarget(null);
+    const existing = (liveChats ?? []).find((chat) => chat.kind === "dm" && chat.id === mid);
+    if (existing) {
+      setSection("messages");
+      setListFilter("all");
+      setQuery("");
+      selectChat(mid);
+      return;
+    }
+    const friend = (liveFriends ?? []).find((item) => item.id === mid);
+    const name = fallbackName?.trim() || "LINE User";
+    startDirectChat(friend ?? {
+      id: mid,
+      name,
+      subtitle: "LINE",
+      time: "",
+      kind: "dm",
+      avatar: initials(name),
+      avatarUrl: fallbackAvatarUrl || undefined,
+      accent: avatarColor(0),
+    });
+  }
   const callBaseChat = activePool.find((chat) => chat.id === callPeer);
   const callResolvedIdentity = callIdentity?.peer === callPeer ? callIdentity : null;
   const callDisplayName = (
@@ -4368,6 +4396,7 @@ function MainApp() {
             fallbackAvatarUrl={profileTarget.fallbackAvatarUrl}
             isFriend={profileIsFriend}
             canCall={profileCanCall}
+            onMessage={profileCanMessage ? messageProfileTarget : undefined}
             experimentalVideo={settings.experimentalVideoCalls}
             onVideoCall={() => { const peer = profileTarget.mid; setProfileTarget(null); void startCall("VIDEO", peer); }}
             onCall={() => { const peer = profileTarget.mid; setProfileTarget(null); void startCall("AUDIO", peer); }}
@@ -7164,6 +7193,7 @@ function UserProfileModal({
   isFriend = false,
   canCall = false,
   experimentalVideo = false,
+  onMessage,
   onCall,
   onVideoCall,
   onAddFriend,
@@ -7175,6 +7205,7 @@ function UserProfileModal({
   isFriend?: boolean;
   canCall?: boolean;
   experimentalVideo?: boolean;
+  onMessage?: () => void;
   onCall?: () => void;
   onVideoCall?: () => void;
   onAddFriend?: () => Promise<unknown>;
@@ -7248,8 +7279,9 @@ function UserProfileModal({
         {profile?.isOfficialAccount ? <span className="user-profile-badge">{t("บัญชีทางการ")}</span> : null}
         <p className="user-profile-mid">{mid}</p>
         {error || actionError ? <p className="user-profile-error" role="alert">{td(error || actionError)}</p> : null}
-        {canCall || canAddFriend ? (
+        {onMessage || canCall || canAddFriend ? (
           <div className="user-profile-actions user-profile-primary-actions">
+            {onMessage ? <button type="button" className="liney-button liney-button-primary" onClick={onMessage}><MessageCircle size={15} /> {t("ส่งข้อความ")}</button> : null}
             {canCall ? <button type="button" className="liney-button liney-button-primary" onClick={() => onCall?.()}><Phone size={15} /> {t("โทรเสียง")}</button> : null}
             {canCall ? <button type="button" className="liney-button liney-button-secondary" disabled={!experimentalVideo} onClick={onVideoCall} title={experimentalVideo ? t("วิดีโอคอล (ทดลอง)") : t("วิดีโอคอลยังไม่รองรับในเวอร์ชันนี้")}><Video size={16} /> {t("วิดีโอคอล")}</button> : null}
             {canAddFriend ? (
