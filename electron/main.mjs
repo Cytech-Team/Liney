@@ -124,7 +124,7 @@ const detectedSystemPackage = flatpakRuntime
 // Diagnostic override for support and headless tests; normal launches never
 // need it because the package can be detected from APPIMAGE/dpkg/rpm/flatpak.
 const packageKindOverride = String(process.env.LINEY_PACKAGE_KIND || "").trim();
-const packageKind = ["appimage", "deb", "rpm", "flatpak"].includes(packageKindOverride)
+const packageKind = ["appimage", "deb", "rpm", "flatpak", "pacman"].includes(packageKindOverride)
   ? packageKindOverride
   : flatpakRuntime
     ? "flatpak"

@@ -81,5 +81,9 @@ export function detectSystemPackage({ execFile, packageName = "liney" } = {}) {
   };
   if (installed("dpkg-query", ["-W", "-f=${Status}", packageName])) return "deb";
   if (installed("rpm", ["-q", packageName])) return "rpm";
+  // Arch: the AUR `liney-bin` package (or a local PKGBUILD) owns the files.
+  for (const name of [packageName, `${packageName}-bin`]) {
+    if (installed("pacman", ["-Q", name])) return "pacman";
+  }
   return "";
 }

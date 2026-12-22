@@ -21,7 +21,21 @@ describe("resolveUpdaterConfig", () => {
       updateChannelEnv: "preview",
     });
     expect(result.configured).toBe(false);
-    expect(result.reason).toMatch(/AppImage/i);
+    expect(result.reason).toMatch(/not recognised/i);
+  });
+
+  test("reports pacman/AUR installs as managed by the package manager", () => {
+    const result = resolveUpdaterConfig({
+      isPackaged: true,
+      appImagePath: undefined,
+      packageKind: "pacman",
+      feedUrlEnv: "",
+      updateChannelEnv: "stable",
+    });
+    expect(result.configured).toBe(false);
+    expect(result.managed).toBe(true);
+    expect(result.packageKind).toBe("pacman");
+    expect(result.reason).toMatch(/pacman|AUR/i);
   });
 
   test("uses baked-in GitHub feed for packaged AppImage without custom env", () => {

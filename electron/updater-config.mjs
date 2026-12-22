@@ -4,7 +4,8 @@
  * Renderer shows "Update feed is not configured" whenever the main process
  * reports `configured: false`. Packaged AppImage builds must resolve to the
  * baked-in GitHub Releases feed so auto-update works without manual env vars.
- * System packages (deb/rpm/flatpak) update via their package manager.
+ * DEB/RPM update through the in-app package updater; Flatpak and pacman/AUR
+ * installs are managed by their own package manager.
  */
 
 const DEFAULT_OWNER = "Cytech-Team";
@@ -35,6 +36,18 @@ export function resolveUpdaterConfig({ isPackaged, appImagePath, packageKind = "
       autoUpdaterChannel: null,
       packageKind: "flatpak",
       reason: "Flatpak updates are handled by Flathub or your software center",
+    };
+  }
+
+  if (kind === "pacman") {
+    return {
+      configured: false,
+      managed: true,
+      displayChannel,
+      allowPrerelease,
+      autoUpdaterChannel: null,
+      packageKind: "pacman",
+      reason: "Installed with pacman/AUR: update with your AUR helper or pacman",
     };
   }
 
@@ -73,7 +86,7 @@ export function resolveUpdaterConfig({ isPackaged, appImagePath, packageKind = "
       allowPrerelease,
       autoUpdaterChannel: null,
       packageKind: kind || null,
-      reason: "Automatic updates require the AppImage package",
+      reason: "This install was not recognised as AppImage, DEB or RPM. Update it with the tool you installed it with, or download the latest release",
     };
   }
 

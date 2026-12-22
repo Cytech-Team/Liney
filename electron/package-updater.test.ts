@@ -73,8 +73,14 @@ describe("package updater helpers", () => {
     };
     expect(detectSystemPackage({ execFile: query((args) => args.includes("liney")) })).toBe("deb");
     expect(detectSystemPackage({
-      execFile: query((args) => !args.includes("liney")),
+      execFile: () => { throw new Error("not installed"); },
     })).toBe("");
+    expect(detectSystemPackage({
+      execFile: (command, args) => {
+        if (command === "pacman" && args.includes("liney-bin")) return;
+        throw new Error("missing");
+      },
+    })).toBe("pacman");
     expect(detectSystemPackage({
       execFile: (command, args) => {
         if (command === "rpm" && args.includes("liney")) return;
