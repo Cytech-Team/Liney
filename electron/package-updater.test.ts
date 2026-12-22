@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
-  assetEntry, detectSystemPackage, normalizeVersion, parseLatestYml, selectLatestRelease,
+  assetEntry, aurInfoUrl, detectSystemPackage, parseAurVersion, normalizeVersion, parseLatestYml, selectLatestRelease,
   systemInstallCommand, updateAssetName,
 } from "./package-updater.mjs";
 
@@ -88,5 +88,13 @@ describe("package updater helpers", () => {
       },
     })).toBe("rpm");
     expect(detectSystemPackage({})).toBe("");
+  });
+
+  test("reads the upstream version from an AUR RPC response", () => {
+    expect(aurInfoUrl("liney-bin")).toBe("https://aur.archlinux.org/rpc/v5/info?arg[]=liney-bin");
+    expect(parseAurVersion({ results: [{ Version: "1.3.30-2" }] })).toBe("1.3.30");
+    expect(parseAurVersion({ results: [{ Version: "1:1.3.30-1" }] })).toBe("1.3.30");
+    expect(parseAurVersion({ results: [] })).toBe("");
+    expect(parseAurVersion(null)).toBe("");
   });
 });

@@ -87,3 +87,15 @@ export function detectSystemPackage({ execFile, packageName = "liney" } = {}) {
   }
   return "";
 }
+
+/** AUR RPC v5 info URL for one package. */
+export function aurInfoUrl(packageName) {
+  return `https://aur.archlinux.org/rpc/v5/info?arg[]=${encodeURIComponent(packageName)}`;
+}
+
+/** Upstream version from an AUR RPC info response ("1:1.3.30-2" -> "1.3.30"). */
+export function parseAurVersion(response) {
+  const result = Array.isArray(response?.results) ? response.results[0] : null;
+  const raw = String(result?.Version ?? "").replace(/^\d+:/, "").replace(/-\d+$/, "");
+  return normalizeVersion(raw);
+}
