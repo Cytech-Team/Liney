@@ -1,12 +1,26 @@
 # Flathub submission draft
 
-`com.cyoriasmp.liney.yml` is a self-contained manifest for a PR to `flathub/flathub`
-(issue #80). Open items before submitting:
+**Do not submit `com.cyoriasmp.liney.yml` from this folder.** Checked 2026-12-23
+against the [Flathub requirements](https://docs.flathub.org/docs/for-app-authors/requirements):
 
-- Test with `flatpak-builder --user --install --force-clean build com.cyoriasmp.liney.yml`.
-- aarch64: the release publishes x86_64 only, so the manifest is x86_64-only.
-- App ID `com.cyoriasmp.liney` needs a domain/namespace Flathub can verify.
-- The metainfo `<releases>` list is stale (0.1.5) and the license is `LicenseRef-proprietary`
-  while the repo ships TLL-1.1; Flathub reviewers will check both.
-- `--no-sandbox` in `liney-electron.sh` and the PipeWire filesystem access will be questioned in review.
-- Flathub PRs must be opened from the maintainers' own GitHub account.
+- Flathub manifests must not contain AI-generated or AI-assisted content, and AI
+  tools must not open or automate submission PRs or write their text. This draft
+  was co-authored by an AI (commit a966f5f), so a maintainer has to write a new
+  manifest by hand.
+- AI-generated code or packaging material elsewhere in the app must be disclosed
+  in the submission. Reviewers may reject based on its extent.
+- Source-available apps must be built entirely from source, without network
+  access during the build. Extracting the release DEB, as the draft does, is not
+  accepted.
+
+Open items (issue #80):
+
+- Manifest written by a maintainer, building from source with all dependencies
+  declared as sources.
+- License files installed to `$FLATPAK_DEST/share/licenses/$FLATPAK_ID`.
+- App ID: confirm the project controls cyoriasmp.com, or choose an ID under
+  another domain it controls before the first submission.
+- Name and icon must not imply affiliation with LINE.
+- At least one real screenshot in the metainfo, linked at a tag or commit.
+- Justify or remove `--no-sandbox` and the PipeWire filesystem access.
+- Test with `flatpak-builder` and `flatpak-builder-lint`.

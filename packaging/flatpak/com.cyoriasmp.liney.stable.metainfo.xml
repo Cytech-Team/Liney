@@ -4,7 +4,7 @@
   <name>Liney</name>
   <summary>Independent unofficial LINE desktop client</summary>
   <metadata_license>CC0-1.0</metadata_license>
-  <project_license>LicenseRef-proprietary</project_license>
+  <project_license>LicenseRef-proprietary=https://github.com/Cytech-Team/Liney/blob/v1.3.31/LICENSE</project_license>
   <developer id="dev.cytechteam">
     <name>Cytech Team Development</name>
   </developer>
@@ -16,8 +16,9 @@
   <url type="bugtracker">https://github.com/Cytech-Team/Liney/issues</url>
   <content_rating type="oars-1.1" />
   <releases>
-    <release version="0.1.5" date="2026-11-13" />
-    <release version="0.1.4" date="2026-11-06" />
-    <release version="0.1.3" date="2026-11-06" />
+    <release version="1.3.31" date="2026-12-22" />
+    <release version="1.3.30" date="2026-12-22" />
+    <release version="1.3.29" date="2026-12-21" />
+    <release version="1.3.28" date="2026-12-16" />
   </releases>
 </component>
