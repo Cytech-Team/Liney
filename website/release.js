@@ -166,7 +166,7 @@
       case "rpm":
         return "cd ~/Downloads\nsudo dnf install ./" + filename;
       case "flatpak":
-        return "cd ~/Downloads\nflatpak install --user ./" + filename + "\nflatpak run com.cyoriasmp.liney";
+        return "cd ~/Downloads\nflatpak install --user ./" + filename + "\nflatpak run dev.cytechteam.liney";
       default:
         return L("# ไม่มีคำสั่งติดตั้งสำหรับแพ็กเกจนี้");
     }

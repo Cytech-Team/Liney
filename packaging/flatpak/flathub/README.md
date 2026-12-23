@@ -18,8 +18,9 @@ Open items (issue #80):
 - Manifest written by a maintainer, building from source with all dependencies
   declared as sources.
 - License files installed to `$FLATPAK_DEST/share/licenses/$FLATPAK_ID`.
-- App ID: confirm the project controls cyoriasmp.com, or choose an ID under
-  another domain it controls before the first submission.
+- App ID: use `dev.cytechteam.liney` (the draft still has the old
+  `com.cyoriasmp.liney`). Verification needs
+  `https://cytechteam.dev/.well-known/org.flathub.VerifiedApps.txt`.
 - Name and icon must not imply affiliation with LINE.
 - At least one real screenshot in the metainfo, linked at a tag or commit.
 - Justify or remove `--no-sandbox` and the PipeWire filesystem access.

@@ -187,9 +187,9 @@ jobs:
           ls -lh "$BUNDLE"
           flatpak build-bundle --help >/dev/null
           flatpak install --user --noninteractive --assumeyes --bundle "$BUNDLE"
-          flatpak info --show-ref com.cyoriasmp.liney | grep -Fx "app/com.cyoriasmp.liney/x86_64/${BRANCH}"
-          METADATA="$(flatpak info --show-metadata com.cyoriasmp.liney)"
-          grep -Fx 'name=com.cyoriasmp.liney' <<<"$METADATA"
+          flatpak info --show-ref dev.cytechteam.liney | grep -Fx "app/dev.cytechteam.liney/x86_64/${BRANCH}"
+          METADATA="$(flatpak info --show-metadata dev.cytechteam.liney)"
+          grep -Fx 'name=dev.cytechteam.liney' <<<"$METADATA"
           grep -Fx 'runtime=org.gnome.Platform/x86_64/50' <<<"$METADATA"
           grep -Fx "command=${COMMAND}" <<<"$METADATA"
           LOG="$(mktemp)"
@@ -199,7 +199,7 @@ jobs:
               --env=LINEY_DISABLE_AUTO_RESTORE=1 \
               --env=LINEY_ELECTRON_SMOKE=1 \
               --env=LINEY_ELECTRON_SMOKE_SKIP_SHORTCUT_INPUT=1 \
-              com.cyoriasmp.liney >"$LOG" 2>&1
+              dev.cytechteam.liney >"$LOG" 2>&1
           SMOKE_STATUS=$?
           set -e
           cat "$LOG"
@@ -215,7 +215,7 @@ jobs:
             '"enginePong":true'; do
             grep -Fq "$marker" "$LOG"
           done
-          flatpak uninstall --user --noninteractive --assumeyes com.cyoriasmp.liney
+          flatpak uninstall --user --noninteractive --assumeyes dev.cytechteam.liney
       - name: Upload Flatpak artifact
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:

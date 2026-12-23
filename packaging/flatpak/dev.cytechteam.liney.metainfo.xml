@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <component type="desktop-application">
-  <id>com.cyoriasmp.liney</id>
+  <id>dev.cytechteam.liney</id>
   <name>Liney</name>
   <summary>Independent unofficial LINE desktop client</summary>
   <metadata_license>CC0-1.0</metadata_license>
@@ -11,7 +11,7 @@
   <description>
     <p>Liney is an independent, unofficial desktop client for LINE. This preview build uses the Electron desktop runtime.</p>
   </description>
-  <launchable type="desktop-id">com.cyoriasmp.liney.desktop</launchable>
+  <launchable type="desktop-id">dev.cytechteam.liney.desktop</launchable>
   <url type="homepage">https://github.com/Cytech-Team/Liney</url>
   <url type="bugtracker">https://github.com/Cytech-Team/Liney/issues</url>
   <content_rating type="oars-1.1" />

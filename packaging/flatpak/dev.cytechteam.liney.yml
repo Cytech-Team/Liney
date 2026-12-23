@@ -1,4 +1,4 @@
-app-id: com.cyoriasmp.liney
+app-id: dev.cytechteam.liney
 runtime: org.gnome.Platform
 runtime-version: '50'
 sdk: org.gnome.Sdk
@@ -25,17 +25,17 @@ modules:
       - install -d "/app/opt/LineyPreview"
       - cp -a "deb-extract/opt/LineyPreview/." "/app/opt/LineyPreview/"
       - install -Dm755 liney-electron-preview.sh /app/bin/liney-electron-preview
-      - install -Dm644 com.cyoriasmp.liney.desktop /app/share/applications/com.cyoriasmp.liney.desktop
-      - install -Dm644 icon.png /app/share/icons/hicolor/512x512/apps/com.cyoriasmp.liney.png
-      - install -Dm644 com.cyoriasmp.liney.metainfo.xml /app/share/metainfo/com.cyoriasmp.liney.metainfo.xml
+      - install -Dm644 dev.cytechteam.liney.desktop /app/share/applications/dev.cytechteam.liney.desktop
+      - install -Dm644 icon.png /app/share/icons/hicolor/512x512/apps/dev.cytechteam.liney.png
+      - install -Dm644 dev.cytechteam.liney.metainfo.xml /app/share/metainfo/dev.cytechteam.liney.metainfo.xml
     sources:
       - type: file
         path: Liney-Electron-Preview.deb
       - type: file
         path: liney-electron-preview.sh
       - type: file
-        path: com.cyoriasmp.liney.desktop
+        path: dev.cytechteam.liney.desktop
       - type: file
-        path: com.cyoriasmp.liney.metainfo.xml
+        path: dev.cytechteam.liney.metainfo.xml
       - type: file
         path: ../../branding/icons/icon.png
