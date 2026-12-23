@@ -69,3 +69,6 @@ website/dist/
 
 # agent scratch
 .superpowers/
+
+# Cargo output for the native helpers
+/native/*/target/

@@ -17,6 +17,8 @@ Open items (issue #80):
 
 - Manifest written by a maintainer, building from source with all dependencies
   declared as sources.
+- Native helpers: use `npm run electron:helpers:source` (or the same Cargo
+  builds), never `electron:helpers`, which downloads prebuilt binaries.
 - License files installed to `$FLATPAK_DEST/share/licenses/$FLATPAK_ID`.
 - App ID: use `dev.cytechteam.liney` (the draft still has the old
   `com.cyoriasmp.liney`). Verification needs
