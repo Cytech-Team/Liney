@@ -7,8 +7,8 @@ Liney is an AI-assisted software project. Artificial intelligence tools were use
 - **Source Code:** AI-generated and AI-assisted code.
 - **Branding:** AI-generated logo and visual assets.
 - **Packaging:** AI-assisted packaging development and configuration.
-- **Documentation:** [Specify actual AI involvement.]
-- **Testing:** [Specify actual AI involvement.]
+- **Documentation:** AI-generated and AI-assisted documentation, including README content, technical guides, and project documentation.
+- **Testing:** AI-assisted test design, test case generation, debugging, and validation workflows.
 
 **Human responsibility:**
 
