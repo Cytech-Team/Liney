@@ -33,8 +33,8 @@ Open items for the maintainer-written manifest (issue #80):
   `https://cytechteam.dev/.well-known/org.flathub.VerifiedApps.txt` listing that
   ID.
 - Add at least one real screenshot to the metainfo, linked at a tag or commit.
-  Metainfo license and release history are refreshed to TLL-1.1 and `1.3.31`,
-  but the screenshot is still missing.
+  Metainfo license and release history are refreshed to TLL-1.1 and the latest
+  release, but the screenshot is still missing.
 - Justify or remove `--no-sandbox`, the PipeWire filesystem access, and
   `--filesystem=~/.var/app/com.cyoriasmp.liney` (only for the one-time data
   migration from the old app ID).

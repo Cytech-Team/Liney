@@ -95,10 +95,11 @@ describe("Flatpak packaging", () => {
   });
 
   test("metainfo declares the TLL-1.1 license and current release history", () => {
+    const version = JSON.parse(read("package.json")).version;
     for (const channel of channels) {
       const metainfo = read(`packaging/flatpak/${channel.metainfo}`);
       expect(metainfo).toContain("<project_license>LicenseRef-TLL-1.1=https://github.com/Cytech-Team/Liney/blob/master/LICENSE</project_license>");
-      expect(metainfo).toContain('<release version="1.3.31"');
+      expect(metainfo).toContain(`<release version="${version}"`);
       expect(metainfo).not.toContain("LicenseRef-proprietary");
       expect(metainfo).not.toContain('version="0.1.5"');
     }
