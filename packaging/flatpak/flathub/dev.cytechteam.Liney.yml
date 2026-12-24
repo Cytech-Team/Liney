@@ -1,8 +1,9 @@
-# DRAFT Flathub manifest (not yet submitted). Unlike ../com.cyoriasmp.liney.stable.yml,
+# DRAFT Flathub manifest (not yet submitted). Unlike ../dev.cytechteam.Liney.stable.yml,
 # every source is a pinned URL + checksum so flatpak-builder can run offline from
 # this single file. Untested: no flatpak-builder was available when drafted.
-# Per release, bump the tag, the deb URL and its sha256 (sha256sum Liney-X-amd64.deb).
-app-id: com.cyoriasmp.liney
+# Per release, bump the tag, the deb URL and its sha256 (sha256sum Liney-X-amd64.deb)
+# to a release that includes the dev.cytechteam.Liney file names.
+app-id: dev.cytechteam.Liney
 runtime: org.gnome.Platform
 runtime-version: '50'
 sdk: org.gnome.Sdk
@@ -18,6 +19,8 @@ finish-args:
   - --talk-name=org.kde.StatusNotifierWatcher
   - --talk-name=org.freedesktop.portal.Desktop
   - --filesystem=xdg-run/pipewire-0
+  # One-time migration from the old Flatpak app data directory.
+  - --filesystem=~/.var/app/com.cyoriasmp.liney
 modules:
   - name: liney-electron
     buildsystem: simple
@@ -28,9 +31,9 @@ modules:
       - install -d /app/opt/Liney
       - cp -a deb-extract/opt/Liney/. /app/opt/Liney/
       - install -Dm755 liney-src/packaging/flatpak/liney-electron.sh /app/bin/liney-electron
-      - install -Dm644 liney-src/packaging/flatpak/com.cyoriasmp.liney.stable.desktop /app/share/applications/com.cyoriasmp.liney.desktop
-      - install -Dm644 liney-src/branding/icons/icon.png /app/share/icons/hicolor/512x512/apps/com.cyoriasmp.liney.png
-      - install -Dm644 liney-src/packaging/flatpak/com.cyoriasmp.liney.stable.metainfo.xml /app/share/metainfo/com.cyoriasmp.liney.metainfo.xml
+      - install -Dm644 liney-src/packaging/flatpak/dev.cytechteam.Liney.stable.desktop /app/share/applications/dev.cytechteam.Liney.desktop
+      - install -Dm644 liney-src/branding/icons/icon.png /app/share/icons/hicolor/512x512/apps/dev.cytechteam.Liney.png
+      - install -Dm644 liney-src/packaging/flatpak/dev.cytechteam.Liney.stable.metainfo.xml /app/share/metainfo/dev.cytechteam.Liney.metainfo.xml
     sources:
       - type: file
         dest-filename: Liney.deb

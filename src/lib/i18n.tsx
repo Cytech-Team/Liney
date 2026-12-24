@@ -1089,6 +1089,16 @@ const ENGLISH_TRANSLATIONS: Record<string, string> = {
   "กิจกรรมในแชต: {{values}}": "Chat activity: {{values}}",
   "บัญชี Liney": "Liney account",
   "ผู้ใช้ LINE": "LINE User",
+  "ย้ายข้อมูลจาก Flatpak เดิม": "Migrate data from old Flatpak",
+  "ย้ายข้อมูลจาก Liney เดิม?": "Move data from the old Liney app?",
+  "ข้อมูลจาก {{path}} จะถูกคัดลอกมาแทนที่ข้อมูลในแอปนี้ และลบโฟลเดอร์เดิมหลังสำเร็จ Liney จะปิดและต้องเปิดใหม่อีกครั้ง": "Data from {{path}} will replace the current app data, and the old folder will be removed after success. Liney will close and must be opened again.",
+  "กำลังเตรียมย้ายข้อมูล…": "Preparing migration…",
+  "บันทึกคำขอย้ายข้อมูลแล้ว กำลังปิด Liney…": "Migration queued. Closing Liney…",
+  "พร้อมย้ายข้อมูล": "Ready to migrate",
+  "ย้ายข้อมูลสำเร็จแล้ว": "Data migrated",
+  "คัดลอกข้อมูลแล้วและลบโฟลเดอร์เดิมเรียบร้อย": "Data was copied and the old folder was removed.",
+  "ย้ายข้อมูลและลบข้อมูลเดิม": "Move data and delete old folder",
+  "ย้ายข้อมูลไม่สำเร็จ: {{error}}": "Migration failed: {{error}}",
 };
 
 const ZH_TW_TRANSLATIONS: Record<string, string> = {
@@ -2171,6 +2181,16 @@ const ZH_TW_TRANSLATIONS: Record<string, string> = {
   "ดาวน์โหลดและติดตั้งภายหลังได้": "可下載並稍後安裝",
   "บัญชี Liney": "Liney 帳號",
   "ผู้ใช้ LINE": "LINE 使用者",
+  "ย้ายข้อมูลจาก Flatpak เดิม": "從舊版 Flatpak 移轉資料",
+  "ย้ายข้อมูลจาก Liney เดิม?": "要從舊版 Liney 應用程式移轉資料嗎？",
+  "ข้อมูลจาก {{path}} จะถูกคัดลอกมาแทนที่ข้อมูลในแอปนี้ และลบโฟลเดอร์เดิมหลังสำเร็จ Liney จะปิดและต้องเปิดใหม่อีกครั้ง": "來自 {{path}} 的資料將覆蓋此應用程式目前的資料，成功後會刪除舊資料夾。Liney 將關閉，需重新開啟。",
+  "กำลังเตรียมย้ายข้อมูล…": "正在準備移轉…",
+  "บันทึกคำขอย้ายข้อมูลแล้ว กำลังปิด Liney…": "已排定移轉，正在關閉 Liney…",
+  "พร้อมย้ายข้อมูล": "準備移轉",
+  "ย้ายข้อมูลสำเร็จแล้ว": "資料移轉完成",
+  "คัดลอกข้อมูลแล้วและลบโฟลเดอร์เดิมเรียบร้อย": "資料已複製，舊資料夾已刪除。",
+  "ย้ายข้อมูลและลบข้อมูลเดิม": "移轉資料並刪除舊資料夾",
+  "ย้ายข้อมูลไม่สำเร็จ: {{error}}": "移轉失敗：{{error}}",
 };
 
 const LanguageContext = createContext<AppLanguage>("th");

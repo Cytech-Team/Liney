@@ -11,14 +11,14 @@ BUILD_DIR=".flatpak-builder"
 case "$CHANNEL" in
   stable)
     DEB="release-electron/Liney-${VERSION}-amd64.deb"
-    MANIFEST="$FLATPAK_DIR/com.cyoriasmp.liney.stable.yml"
+    MANIFEST="$FLATPAK_DIR/dev.cytechteam.Liney.stable.yml"
     BRANCH="stable"
     SOURCE_NAME="Liney.deb"
     OUTPUT="release-electron/Liney-${VERSION}-x86_64.flatpak"
     ;;
   preview)
     DEB="release-electron/Liney-Electron-Preview-${VERSION}-amd64.deb"
-    MANIFEST="$FLATPAK_DIR/com.cyoriasmp.liney.yml"
+    MANIFEST="$FLATPAK_DIR/dev.cytechteam.Liney.yml"
     BRANCH="preview"
     SOURCE_NAME="Liney-Electron-Preview.deb"
     OUTPUT="release-electron/Liney-Electron-Preview-${VERSION}-x86_64.flatpak"
@@ -43,5 +43,5 @@ trap cleanup EXIT HUP INT TERM
 rm -rf "$BUILD_DIR"
 cp "$DEB" "$SOURCE"
 flatpak-builder --verbose --disable-rofiles-fuse --default-branch="$BRANCH" --force-clean --repo="$REPO" "$BUILD_DIR" "$MANIFEST"
-flatpak build-bundle "$REPO" "$OUTPUT" com.cyoriasmp.liney "$BRANCH"
+flatpak build-bundle "$REPO" "$OUTPUT" dev.cytechteam.Liney "$BRANCH"
 echo "Built $OUTPUT"

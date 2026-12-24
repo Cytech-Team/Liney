@@ -30,6 +30,7 @@
     "electron:build:appimage": "npm run electron:engine && npm run electron:web && npm run electron:helpers && electron-builder --linux AppImage --publish never",
     "electron:smoke": "LINEY_DISABLE_AUTO_RESTORE=1 LINEY_ELECTRON_SMOKE=1 electron .",
     "electron:helpers": "node scripts/electron-stage-helpers.mjs",
+    "electron:helpers:source": "sh scripts/build-native-helpers.sh",
     "build:flatpak": "sh scripts/build-flatpak.sh"
   },
   "dependencies": {

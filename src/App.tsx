@@ -8360,9 +8360,76 @@ function SettingsModal({ initialTab, themeMode, dark, settings, callAvailable, o
   );
 }
 
+type FlatpakMigrationStatus = {
+  available: boolean;
+  oldPath: string;
+  scheduled?: boolean;
+  result?: {
+    ran?: boolean;
+    status?: "migrated" | "error";
+    error?: string;
+    migratedFiles?: number;
+    migratedSymlinks?: number;
+    skippedEntries?: number;
+    bytes?: number;
+  } | null;
+};
+
+function FlatpakMigrationSettings() {
+  const { t } = useAppTranslation();
+  const [status, setStatus] = useState<FlatpakMigrationStatus | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    if (!window.lineyDesktop) return;
+    let active = true;
+    void window.lineyDesktop.invoke<FlatpakMigrationStatus>("flatpak_migration_status")
+      .then((value) => { if (active) setStatus(value); })
+      .catch(() => {});
+    return () => { active = false; };
+  }, []);
+  if (!status || (!status.available && status.result?.status !== "migrated" && status.result?.status !== "error")) return null;
+  const migrated = status.result?.status === "migrated";
+  const failed = status.result?.status === "error";
+  const closing = busy || Boolean(status.scheduled);
+  const detailText = t("ข้อมูลจาก {{path}} จะถูกคัดลอกมาแทนที่ข้อมูลในแอปนี้ และลบโฟลเดอร์เดิมหลังสำเร็จ Liney จะปิดและต้องเปิดใหม่อีกครั้ง", { path: status.oldPath });
+  const detail = closing
+    ? t("บันทึกคำขอย้ายข้อมูลแล้ว กำลังปิด Liney…")
+    : migrated
+      ? t("คัดลอกข้อมูลแล้วและลบโฟลเดอร์เดิมเรียบร้อย")
+      : failed
+        ? t("ย้ายข้อมูลไม่สำเร็จ: {{error}}", { error: status.result?.error || "" })
+        : detailText;
+  const migrate = async () => {
+    if (busy || !status.available || !window.lineyDesktop) return;
+    if (!window.confirm(`${t("ย้ายข้อมูลจาก Liney เดิม?")}\n${detailText}`)) return;
+    setBusy(true);
+    setError("");
+    try {
+      const next = await window.lineyDesktop.invoke<FlatpakMigrationStatus>("migrate_flatpak_data");
+      setStatus(next);
+      if (!next.scheduled) setBusy(false);
+    } catch (cause) {
+      setBusy(false);
+      setError(t("ย้ายข้อมูลไม่สำเร็จ: {{error}}", { error: String((cause as Error)?.message || cause).slice(0, 300) }));
+    }
+  };
+  return <SettingsGroup title={t("ย้ายข้อมูลจาก Flatpak เดิม")}>
+    <div className="setting-row update-status-row">
+      <div>
+        <strong>{closing ? t("กำลังเตรียมย้ายข้อมูล…") : migrated ? t("ย้ายข้อมูลสำเร็จแล้ว") : t("พร้อมย้ายข้อมูล")}</strong>
+        <span>{detail}</span>
+      </div>
+      {status.available && !closing && <div className="setting-control"><button type="button" className="settings-action-button primary" onClick={() => void migrate()}>{t("ย้ายข้อมูลและลบข้อมูลเดิม")}</button></div>}
+    </div>
+    {error && <p className="update-error">{error}</p>}
+  </SettingsGroup>;
+}
+
 function GeneralSettings({ settings, themeMode, dark, onLanguageChange, onThemeMode, onSetting }: { settings: AppSettings; themeMode: ThemeMode; dark: boolean; onLanguageChange: (value: AppLanguage) => void; onThemeMode: (v: ThemeMode) => void; onSetting: (key: keyof AppSettings, value: boolean) => void }) {
   const { t } = useAppTranslation();
   return <div className="settings-scroll">
+    <FlatpakMigrationSettings />
     <SettingsGroup title={t("ภาษาและฟอนต์")}>
       <SettingRow title={t("ภาษา")} subtitle={t("ภาษาที่ใช้แสดงในแอป")}>
         <select
