@@ -6,6 +6,10 @@
     return typeof window.lineyT === "function" ? window.lineyT(thai, vars) : String(thai).replace(/\{(\w+)\}/g, function (m, k) { return vars && k in vars ? vars[k] : m; });
   }
 
+  var siteConfig = window.LINEY_SITE_CONFIG || {};
+  var flathubAppId = siteConfig.flathubAppId || "dev.cytechteam.Liney";
+  var flathubUrl = typeof siteConfig.flathubUrl === "string" ? siteConfig.flathubUrl.trim() : "";
+  var flathubEnabled = flathubUrl.length > 0;
   var state = "";
   var repository = "Cytech-Team/Liney";
   var latestUrl = "https://github.com/" + repository + "/releases/latest";
@@ -24,7 +28,8 @@
     AppImage: { title: "AppImage", description: "ดาวน์โหลดไฟล์ AppImage แล้วให้สิทธิ์ Execute จากนั้นเปิดแอปได้โดยตรง ไม่ต้องติดตั้งแพ็กเกจลงระบบ" },
     deb: { title: "DEB · Debian / Ubuntu", description: "ใช้ apt ติดตั้งไฟล์ .deb ในโฟลเดอร์ Downloads; apt จะจัดการ dependency ให้ด้วย" },
     rpm: { title: "RPM · Fedora", description: "ตัวอย่างคำสั่งสำหรับ Fedora และดิสโทรที่ใช้ dnf โดยติดตั้งจากไฟล์ .rpm ที่ดาวน์โหลดมา" },
-    flatpak: { title: "Flatpak bundle", description: "ต้องติดตั้ง Flatpak ไว้ก่อน คำสั่งนี้ติดตั้ง bundle ที่ดาวน์โหลดจาก GitHub Release โดยตรง ไม่ใช่การติดตั้งจาก Flathub" }
+    flatpak: { title: "Flatpak bundle", description: "ต้องติดตั้ง Flatpak ไว้ก่อน คำสั่งนี้ติดตั้ง bundle ที่ดาวน์โหลดจาก GitHub Release โดยตรง ไม่ใช่การติดตั้งจาก Flathub" },
+    flathub: { title: "Flathub", description: "ติดตั้งจาก Flathub ร้านค้า Flatpak ทางการ พร้อมอัปเดตผ่าน Flathub" }
   };
   var supportedArchitectures = ["x86_64", "aarch64"];
 
@@ -147,6 +152,9 @@
   }
 
   function installCommand(type) {
+    if (type === "flathub") {
+      return "flatpak install flathub " + flathubAppId + "\nflatpak run " + flathubAppId;
+    }
     var asset = findAsset(type, getArch());
     if (release && !asset) {
       return L("# Release {tag} ไม่มีไฟล์ {type} สำหรับ {arch}", { tag: release.tag_name, type: type, arch: getArch() }) +
@@ -166,7 +174,7 @@
       case "rpm":
         return "cd ~/Downloads\nsudo dnf install ./" + filename;
       case "flatpak":
-        return "cd ~/Downloads\nflatpak install --user ./" + filename + "\nflatpak run com.cyoriasmp.liney";
+        return "cd ~/Downloads\nflatpak install --user ./" + filename + "\nflatpak run dev.cytechteam.Liney";
       default:
         return L("# ไม่มีคำสั่งติดตั้งสำหรับแพ็กเกจนี้");
     }
@@ -199,6 +207,23 @@
       renderInstall();
     });
   });
+  function applyFlathubAvailability() {
+    document.querySelectorAll("[data-flathub-card]").forEach(function (card) {
+      card.style.display = flathubEnabled ? "" : "none";
+    });
+    document.querySelectorAll('[data-install-tab="flathub"]').forEach(function (tab) {
+      tab.style.display = flathubEnabled ? "" : "none";
+      tab.disabled = !flathubEnabled;
+    });
+    if (!flathubEnabled) return;
+    document.querySelectorAll("[data-flathub-link]").forEach(function (link) {
+      link.href = flathubUrl;
+    });
+    document.querySelectorAll("[data-flathub-id]").forEach(function (node) {
+      node.textContent = flathubAppId;
+    });
+  }
+  applyFlathubAvailability();
 
   var copy = document.getElementById("copy-install-command");
   if (copy) copy.addEventListener("click", function () {

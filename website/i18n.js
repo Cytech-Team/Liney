@@ -478,7 +478,9 @@
     "มีแพ็กเกจ liney-bin บน AUR ติดตั้งด้วย yay -S liney-bin ทีม Liney ฝากให้ novesce เป็นผู้เผยแพร่ เพราะ AUR ปิดรับสมัครบัญชีใหม่ เวอร์ชันอาจตามรุ่นล่าสุดช้ากว่า GitHub Releases ตรวจเวอร์ชันที่หน้า AUR ก่อนติดตั้ง": "The liney-bin package is on the AUR; install it with yay -S liney-bin. The Liney team asked novesce to publish it because AUR is closed to new account registrations. Its version may lag behind GitHub Releases, so check the version on the AUR page before installing.",
     "ได้ มีแพ็กเกจ liney-bin บน AUR ติดตั้งด้วย yay -S liney-bin ทีม Liney ฝากให้ novesce เผยแพร่ เพราะ AUR ปิดรับสมัครบัญชีใหม่ จึงอาจตามรุ่นล่าสุดช้ากว่า GitHub Releases หรือใช้ AppImage จาก GitHub Releases แทนก็ได้": "Yes. The liney-bin package is on the AUR; install it with yay -S liney-bin. The Liney team asked novesce to publish it because AUR is closed to new account registrations, so it may lag behind GitHub Releases. You can also use the AppImage from GitHub Releases instead.",
     "แพ็กเกจที่เผยแพร่ตอนนี้เป็น x86_64 ยังไม่มี Windows หรือ macOS และยังไม่มีบน Flathub ส่วนบน AUR มีแพ็กเกจ liney-bin ที่ novesce เผยแพร่ให้ทีม": "The packages published today are x86_64. There is no Windows or macOS version and nothing on Flathub yet. On the AUR there is a liney-bin package that novesce publishes on the team's behalf.",
-    "Flathub และ aarch64 ยังไม่มีแผนที่ยืนยัน ตอนนี้ทีมเผยแพร่เป็นไฟล์ใน GitHub Releases ส่วน AUR มีแพ็กเกจ liney-bin ที่ novesce เผยแพร่ให้ทีม": "Flathub and aarch64 have no confirmed plan. For now the team publishes files on GitHub Releases; the AUR has a liney-bin package that novesce publishes on the team's behalf."
+    "Flathub และ aarch64 ยังไม่มีแผนที่ยืนยัน ตอนนี้ทีมเผยแพร่เป็นไฟล์ใน GitHub Releases ส่วน AUR มีแพ็กเกจ liney-bin ที่ novesce เผยแพร่ให้ทีม": "Flathub and aarch64 have no confirmed plan. For now the team publishes files on GitHub Releases; the AUR has a liney-bin package that novesce publishes on the team's behalf.",
+    "ติดตั้งจาก Flathub ร้านค้า Flatpak ทางการ พร้อมอัปเดตผ่าน Flathub": "Install from Flathub, the official Flatpak store, with updates through Flathub.",
+    "เปิด Flathub ↗": "Open Flathub ↗"
    },
    "zh-TW": {
     "ข้ามไปยังเนื้อหา": "跳到內容",
@@ -955,7 +957,9 @@
     "มีแพ็กเกจ liney-bin บน AUR ติดตั้งด้วย yay -S liney-bin ทีม Liney ฝากให้ novesce เป็นผู้เผยแพร่ เพราะ AUR ปิดรับสมัครบัญชีใหม่ เวอร์ชันอาจตามรุ่นล่าสุดช้ากว่า GitHub Releases ตรวจเวอร์ชันที่หน้า AUR ก่อนติดตั้ง": "AUR 上有 liney-bin 套件，可用 yay -S liney-bin 安裝。由於 AUR 目前不開放註冊新帳號，Liney 團隊請 novesce 代為發佈。版本可能落後於 GitHub Releases，安裝前請先在 AUR 頁面確認版本。",
     "ได้ มีแพ็กเกจ liney-bin บน AUR ติดตั้งด้วย yay -S liney-bin ทีม Liney ฝากให้ novesce เผยแพร่ เพราะ AUR ปิดรับสมัครบัญชีใหม่ จึงอาจตามรุ่นล่าสุดช้ากว่า GitHub Releases หรือใช้ AppImage จาก GitHub Releases แทนก็ได้": "可以。AUR 上有 liney-bin 套件，可用 yay -S liney-bin 安裝。由於 AUR 目前不開放註冊新帳號，Liney 團隊請 novesce 代為發佈，因此可能落後於 GitHub Releases；你也可以改用 GitHub Releases 的 AppImage。",
     "แพ็กเกจที่เผยแพร่ตอนนี้เป็น x86_64 ยังไม่มี Windows หรือ macOS และยังไม่มีบน Flathub ส่วนบน AUR มีแพ็กเกจ liney-bin ที่ novesce เผยแพร่ให้ทีม": "目前發佈的安裝包為 x86_64。尚無 Windows 或 macOS 版本，Flathub 上也還沒有。AUR 上有由 novesce 代表團隊發佈的 liney-bin 套件。",
-    "Flathub และ aarch64 ยังไม่มีแผนที่ยืนยัน ตอนนี้ทีมเผยแพร่เป็นไฟล์ใน GitHub Releases ส่วน AUR มีแพ็กเกจ liney-bin ที่ novesce เผยแพร่ให้ทีม": "Flathub 與 aarch64 目前沒有確定的計畫。現階段團隊以 GitHub Releases 上的檔案發佈；AUR 上有由 novesce 代表團隊發佈的 liney-bin 套件。"
+    "Flathub และ aarch64 ยังไม่มีแผนที่ยืนยัน ตอนนี้ทีมเผยแพร่เป็นไฟล์ใน GitHub Releases ส่วน AUR มีแพ็กเกจ liney-bin ที่ novesce เผยแพร่ให้ทีม": "Flathub 與 aarch64 目前沒有確定的計畫。現階段團隊以 GitHub Releases 上的檔案發佈；AUR 上有由 novesce 代表團隊發佈的 liney-bin 套件。",
+    "ติดตั้งจาก Flathub ร้านค้า Flatpak ทางการ พร้อมอัปเดตผ่าน Flathub": "從 Flathub（官方 Flatpak 商店）安裝，並透過 Flathub 更新。",
+    "เปิด Flathub ↗": "開啟 Flathub ↗"
    }
   };
   var LANGS = [

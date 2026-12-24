@@ -56,13 +56,20 @@ website/dist/
 
 /electron/dist/
 
-# Verified, packaged Linux Native Helpers (downloaded from pinned release)
+# Verified, packaged Linux Native Helpers (downloaded from pinned release or built from source)
 /electron/native/
 /.cache/electron-native/
+
+# Cargo output for native helpers built from source
+/native/*/target/
 
 # Flatpak build output
 /.flatpak-builder/
 /packaging/flatpak/Liney-Electron-Preview.deb
+/packaging/flatpak/Liney.deb
+
+# Cargo output for native helpers built from source
+/native/*/target/
 
 # Graft repo-index cache (tooling, not source)
 /graft/

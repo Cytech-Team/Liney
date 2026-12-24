@@ -21,6 +21,7 @@ import {
   assetEntry, detectSystemPackage, parseLatestYml, selectLatestRelease, systemInstallCommand, updateAssetName,
 } from "./package-updater.mjs";
 import { channelFromManifest, resolveRuntimePaths } from "./runtime-paths.mjs";
+import { getFlatpakMigrationStatus, runPendingFlatpakMigration, scheduleFlatpakMigration } from "./flatpak-migration.mjs";
 import { isPermittedNavigation } from "./navigation.mjs";
 import { CONTENT_SECURITY_POLICY } from "./csp.mjs";
 import { normalizeExternalUrl } from "./external-links.mjs";
@@ -72,6 +73,18 @@ const icon = path.join(root, "branding/icons/128x128.png");
 // silently focus an old process and discard the build the user just started.
 const primaryInstance = app.requestSingleInstanceLock({ version: appVersion });
 if (!primaryInstance) app.quit();
+let flatpakMigrationResult = null;
+if (primaryInstance) {
+  // Run before app ready / BrowserWindow creation so no Chromium profile or
+  // engine database is open while the migrated files are swapped in.
+  const pendingFlatpakMigration = runPendingFlatpakMigration({ env: process.env, home: app.getPath("home") });
+  if (pendingFlatpakMigration.ran) {
+    flatpakMigrationResult = pendingFlatpakMigration;
+    if (pendingFlatpakMigration.status === "error") {
+      console.error("Flatpak data migration failed:", pendingFlatpakMigration.error);
+    }
+  }
+}
 
 // Bundled helpers are executed by LINEJS's Node Worker, not by Chromium.
 // When packaged, all five are unpacked next to app.asar, so we never depend
@@ -153,6 +166,9 @@ let updateState = {
   error: null,
 };
 let updateConfigured = false;
+function flatpakMigrationStatus() {
+  return getFlatpakMigrationStatus({ env: process.env, home: app.getPath("home"), result: flatpakMigrationResult });
+}
 function publishUpdateState(patch) {
   updateState = {
     ...updateState,
@@ -710,6 +726,25 @@ async function runDesktopCommand(command,args={},owner=null) {
     }
     case "updater_state":
       return updateState;
+    case "flatpak_migration_status":
+      return flatpakMigrationStatus();
+    case "migrate_flatpak_data": {
+      const status = flatpakMigrationStatus();
+      if (!status.available) return status;
+      scheduleFlatpakMigration({ env: process.env, home: app.getPath("home") });
+      setTimeout(async () => {
+        try {
+          await stopEngine();
+        } catch {
+          // The app is about to quit; the worker exits with this process.
+        }
+        // The pending migration runs before the window is created on the next
+        // start, so Chromium and the engine never have files open while data
+        // is being replaced.
+        app.quit();
+      }, 200);
+      return { ...status, scheduled: true };
+    }
     case "check_for_updates":
       return checkForUpdates();
     case "download_update":

@@ -81,6 +81,17 @@ missing artifacts; if the API is unavailable, users are sent to GitHub Releases.
 AUR cannot be promoted before an actual AUR listing exists. GitHub's Flatpak bundle
 is not an official listing on Flathub.
 
+### Flathub readiness switch
+
+`site-config.js` defines `flathubAppId: "dev.cytechteam.Liney"` and leaves
+`flathubUrl` empty until the listing is approved. While it is empty, the Flathub
+package card and install tab stay hidden and the site continues to offer only the
+GitHub Release `.flatpak` bundle. After Flathub approves the app at
+`https://flathub.org/apps/dev.cytechteam.Liney`, set `flathubUrl` to that URL and
+rebuild; the card, install tab and `flatpak install flathub ...` command appear
+without touching the page markup. Also remove the remaining "not on Flathub yet"
+copy in the landing page, FAQ and roadmap once the listing is live.
+
 For local previews run the build and inspect both x86_64 and aarch64 download states.
 Browser-side GitHub API reads do not involve LINE credentials.
 
