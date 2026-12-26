@@ -244,7 +244,7 @@ function filterHiddenFriends<T extends { id?: unknown }>(friends: T[]): T[] {
   const hidden = new Set(database.listHiddenItems(ACCOUNT_ID, "friend").map((item) => item.id));
   return hidden.size ? friends.filter((friend) => !hidden.has(String(friend?.id ?? ""))) : friends;
 }
-const CONTACT_WRITE_METHODS = new Set(["friend.rename", "friend.favorite", "friend.mute", "friend.hide", "friend.remove", "friend.block", "friend.unblock", "friend.add_by_mid", "friend.add_by_phone"]);
+const CONTACT_WRITE_METHODS = new Set(["friend.rename", "friend.favorite", "friend.mute", "friend.hide", "friend.remove", "friend.block", "friend.unblock", "friend.add_by_id", "friend.add_by_mid", "friend.add_by_phone"]);
 const METHODS_NEEDING_DELTA_SYNC = new Set(["group.invitation", "group.join_by_link", "group.kick", "group.invite"]);
 let deltaSyncTimer: ReturnType<typeof setTimeout> | undefined;
 /** Coalesce bursts of membership changes into a single delta sync. */
@@ -6799,6 +6799,30 @@ async function handle(request: any) {
           if (preSyncedOpenChats) preSyncedOpenChats = preSyncedOpenChats.filter((chat: any) => String(chat?.id ?? "") !== chatId);
           break;
         }
+        case "friend.add_by_id": {
+          const userId = String(params.userId ?? "").trim();
+          if (!userId) throw new Error("LINE ID is required");
+          if (userId.length > 100) throw new Error("LINE ID is too long");
+
+          const contact: any = await LineJsAdapter.findContactBySearchIdOrTicketV3(client, userId);
+          const mid = String(contact?.mid ?? "").trim();
+          if (!mid.startsWith("u")) throw new Error("LINE ID นี้ไม่พบผู้ใช้ที่เพิ่มเป็นเพื่อนได้");
+          await LineJsAdapter.addFriendByUserId(client, userId);
+          database.setHiddenItem(ACCOUNT_ID, "friend", mid, false);
+
+          // Refresh the durable friend cache so the new friend is immediately
+          // available to New Chat without restarting Liney.
+          const friends = await loadFriendsList(true);
+          result = friends.find((item: any) => String(item?.id ?? "") === mid) ?? {
+            id: mid,
+            name: String(contact?.displayNameOverridden || contact?.displayName || userId),
+            kind: "dm",
+            avatarUrl: talkProfileImageUrl(mid, contact?.pictureStatus || contact?.picturePath),
+            statusMessage: String(contact?.statusMessage ?? ""),
+          };
+          emit({ type: "event.chats.updated", kind: "friends", chats: friends });
+          break;
+        }
         case "friend.add_by_mid": {
           const mid = String(params.mid ?? "").trim();
           if (!/^u[a-f0-9]{32}$/i.test(mid)) throw new Error("valid user mid is required");
@@ -7308,32 +7332,6 @@ async function handle(request: any) {
         if (cached.length) emit({ id, ok: true, result: cached });
         else throw error;
       }
-      return;
-    }
-
-    if (method === "friend.add_by_id") {
-      const userId = String(request?.params?.userId ?? "").trim();
-      if (!userId) throw new Error("LINE ID is required");
-      if (userId.length > 100) throw new Error("LINE ID is too long");
-
-      const contact: any = await LineJsAdapter.findContactBySearchIdOrTicketV3(client, userId);
-      const mid = String(contact?.mid ?? "").trim();
-      if (!mid.startsWith("u")) throw new Error("LINE ID นี้ไม่พบผู้ใช้ที่เพิ่มเป็นเพื่อนได้");
-      await LineJsAdapter.addFriendByUserId(client, userId);
-      database.setHiddenItem(ACCOUNT_ID, "friend", mid, false);
-
-      // Refresh the durable friend cache so the new friend is immediately
-      // available to New Chat without restarting Liney.
-      const friends = await loadFriendsList(true);
-      const friend = friends.find((item: any) => String(item?.id ?? "") === mid) ?? {
-        id: mid,
-        name: String(contact?.displayNameOverridden || contact?.displayName || userId),
-        kind: "dm",
-        avatarUrl: talkProfileImageUrl(mid, contact?.pictureStatus || contact?.picturePath),
-        statusMessage: String(contact?.statusMessage ?? ""),
-      };
-      emit({ id, ok: true, result: friend });
-      emit({ type: "event.chats.updated", kind: "friends", chats: friends });
       return;
     }
 
