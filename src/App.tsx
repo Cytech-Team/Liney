@@ -8,7 +8,7 @@ import { emitTo, listen } from "./lib/desktop-api/event";
 import { getCurrentWindow } from "./lib/desktop-api/window";
 import { reduceLineTransportState } from "./transport-status";
 import { WebviewWindow } from "./lib/desktop-api/webview-window";
-import { releaseNotesText } from "./lib/release-notes";
+import { ReleaseNotes } from "./components/ReleaseNotes";
 import { createPortal } from "react-dom";
 import {
   ArrowLeft,
@@ -8694,7 +8694,7 @@ function AboutSettings() {
         : update.status === "downloading"
           ? t("กำลังดาวน์โหลดในพื้นหลัง")
           : update.error || t("ตรวจสอบเวอร์ชันใหม่จาก Cytech Team");
-  const notes = update.releaseNotes ? releaseNotesText(update.releaseNotes) : "";
+  const notes = update.releaseNotes ?? "";
   const canCheck = !busy && !update.managed && update.status !== "checking" && update.status !== "downloading";
   return <div className="settings-scroll about-settings">
     <div className="settings-placeholder about-hero"><div className="placeholder-orb"><Info size={25}/></div><h3>{t("Liney — LINE ที่สร้างมาเพื่อ Linux")}</h3><p>{t("Unofficial LINE client สำหรับ Linux · React + Electron · LINEJS Worker · SQLite history")}</p><span className="settings-status about-version">{t("เวอร์ชัน")} {update.version || "—"} · {update.channel === "stable" ? t("เสถียร") : t("ทดลอง")}{update.packageKind ? ` · ${update.packageKind.toUpperCase()}` : ""}</span></div>
@@ -8703,7 +8703,7 @@ function AboutSettings() {
       {update.status === "available" && update.availableVersion !== deferredVersion && <div className="update-action"><div className="update-action-copy"><strong>{t("พร้อมอัปเดต")}</strong><span>{t("ดาวน์โหลดและติดตั้งภายหลังได้")}</span></div><div className="update-actions"><button type="button" className="settings-action-button" onClick={() => setDeferredVersion(update.availableVersion || null)}>{t("ไว้ภายหลัง")}</button><button type="button" className="settings-action-button primary" disabled={busy} onClick={() => void run("download_update")}>{t("ดาวน์โหลด")}</button></div></div>}
       {update.status === "downloading" && <div className="update-progress"><progress max="100" value={update.percent ?? 0}/><span>{update.percent ?? 0}%</span></div>}
       {update.status === "downloaded" && <div className="update-action"><div className="update-action-copy"><strong>{t("พร้อมติดตั้ง")}</strong><span>{t("ไฟล์อัปเดตผ่านการตรวจสอบความถูกต้องแล้ว")}</span></div><div className="update-actions"><button type="button" className="settings-action-button primary" onClick={() => void run("install_update")}>{t(update.packageKind === "flatpak" ? "เปิดตัวติดตั้ง" : ["deb", "rpm", "pacman"].includes(update.packageKind ?? "") ? "ติดตั้งแพ็กเกจและรีสตาร์ต" : "รีสตาร์ตและอัปเดต")}</button></div></div>}
-      {notes && (update.status === "available" || update.status === "downloaded") && <div className="update-release-notes"><strong>{t("บันทึกประจำรุ่น")}</strong><p>{notes}</p></div>}
+      {notes && (update.status === "available" || update.status === "downloaded") && <div className="update-release-notes"><strong>{t("บันทึกประจำรุ่น")}</strong><ReleaseNotes value={notes}/></div>}
       {(update.status === "error" || update.status === "unconfigured") && update.error && <p className="update-error">{update.error}</p>}
       <p className="update-footnote">{t("ช่องทาง Preview และ Stable แยกจากกัน · ตรวจสอบ SHA-512 จาก metadata ของแพ็กเกจ · รองรับ AppImage, DEB, RPM, pacman และ Flatpak")}</p>
     </SettingsGroup>

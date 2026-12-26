@@ -1827,8 +1827,17 @@ button.message-mention:focus-visible { outline: 2px solid color-mix(in srgb, #16
 .update-progress progress::-webkit-progress-value { background:var(--green); border-radius:999px; }
 .update-progress span { color:var(--muted); font-size:11px; min-width:40px; text-align:right; font-variant-numeric:tabular-nums; }
 .update-release-notes { padding:13px 14px 14px; border-top:1px solid var(--border); background:var(--panel); }
-.update-release-notes strong { display:block; margin-bottom:6px; font-size:12px; }
-.update-release-notes p { margin:0; max-height:210px; overflow:auto; white-space:pre-wrap; overflow-wrap:anywhere; color:var(--muted); font-size:11px; line-height:1.65; scrollbar-width:thin; }
+.update-release-notes > strong { display:block; margin-bottom:6px; font-size:12px; }
+.release-notes-body { max-height:210px; overflow:auto; overflow-wrap:anywhere; color:var(--muted); font-size:11px; line-height:1.65; scrollbar-width:thin; }
+.release-notes-body > :first-child { margin-top:0; }
+.release-notes-body > :last-child { margin-bottom:0; }
+.release-notes-body :is(h1,h2,h3,h4,h5,h6) { margin:10px 0 4px; color:var(--text); font-size:12px; }
+.release-notes-body :is(p,ul,ol,pre,table,blockquote) { margin:4px 0; }
+.release-notes-body :is(ul,ol) { padding-left:18px; }
+.release-notes-body a { color:var(--green); }
+.release-notes-body hr { margin:10px 0; border:0; border-top:1px solid var(--border); }
+.release-notes-body pre { overflow-x:auto; }
+.release-notes-body :is(th,td) { padding:2px 8px; border:1px solid var(--border); }
 .update-footnote { margin:12px 14px 14px; color:var(--muted); font-size:10px; line-height:1.6; }
 .update-error { margin:0 14px 12px; color:var(--danger, #d34b4b); font-size:11px; line-height:1.5; }
 .settings-action-button:hover { background:var(--panel-3); }

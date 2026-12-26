@@ -51,6 +51,8 @@
     "qrcode.react": "^4.2.0",
     "react": "^19.2.8",
     "react-dom": "^19.2.8",
+    "react-markdown": "^10.1.0",
+    "remark-gfm": "^4.0.1",
     "sax": "^1.6.1",
     "semver": "~7.7.3",
     "tiny-typed-emitter": "^2.1.0",
