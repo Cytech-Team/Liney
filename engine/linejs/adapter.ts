@@ -121,7 +121,7 @@ export const LineJsAdapter = {
   getChat,
   getChatMetadataBatch,
   findContactBySearchIdOrTicketV3,
-  addFriendByUserId,
+  addFriendByUserIdResolved,
   findContactByPhoneV3,
   addFriendByPhoneResolved,
   addFriendByMid,
@@ -326,8 +326,16 @@ export async function getChatMetadataBatch(client: Client, chatMids: string[]): 
   }));
 }
 
-export function findContactBySearchIdOrTicketV3(client: LineClient, searchId: string) {
-  return (client as any).base.relation.findContactBySearchIdOrTicketV3({ searchId });
+/** Same "API method not capable" answer as the phone search below, so fall back to the older Talk lookup. */
+export async function findContactBySearchIdOrTicketV3(client: LineClient, searchId: string) {
+  const base = (client as any).base;
+  try {
+    return await base.relation.findContactBySearchIdOrTicketV3({ searchId });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    if (!/API method not capable/i.test(message)) throw error;
+  }
+  return base.talk.findContactByUserid({ searchId });
 }
 
 /**
@@ -357,8 +365,17 @@ export function addFriendByPhoneResolved(client: LineClient, mid: string, phone:
   });
 }
 
-export function addFriendByUserId(client: LineClient, userId: string) {
-  return (client as any).base.relation.addFriendByUserId({ userId });
+/**
+ * Adds a contact that was already resolved from a LINE ID. LINEJS addFriendByUserId is not used
+ * because it repeats the V3 search, which some sessions are not allowed to call.
+ */
+export function addFriendByUserIdResolved(client: LineClient, mid: string, userId: string) {
+  return (client as any).base.relation.addFriendByMid({
+    mid,
+    reference: '{"screen":"friendAdd:idSearch","spec":"native"}',
+    trackingMetaType: 3,
+    trackingMetaHint: userId,
+  });
 }
 
 export function addFriendByMid(client: LineClient, mid: string) {

@@ -6807,7 +6807,7 @@ async function handle(request: any) {
           const contact: any = await LineJsAdapter.findContactBySearchIdOrTicketV3(client, userId);
           const mid = String(contact?.mid ?? "").trim();
           if (!mid.startsWith("u")) throw new Error("LINE ID นี้ไม่พบผู้ใช้ที่เพิ่มเป็นเพื่อนได้");
-          await LineJsAdapter.addFriendByUserId(client, userId);
+          await LineJsAdapter.addFriendByUserIdResolved(client, mid, userId);
           database.setHiddenItem(ACCOUNT_ID, "friend", mid, false);
 
           // Refresh the durable friend cache so the new friend is immediately
