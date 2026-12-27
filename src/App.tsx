@@ -9,6 +9,7 @@ import { getCurrentWindow } from "./lib/desktop-api/window";
 import { reduceLineTransportState } from "./transport-status";
 import { WebviewWindow } from "./lib/desktop-api/webview-window";
 import { ReleaseNotes } from "./components/ReleaseNotes";
+import { isSendShortcut, type SendKey } from "./lib/send-key";
 import { createPortal } from "react-dom";
 import {
   ArrowLeft,
@@ -350,6 +351,7 @@ type AppSettings = {
   liveTalk: boolean;
   autoMedia: boolean;
   markReadOnBottom: boolean;
+  sendKey: SendKey;
   showUnreadDivider: boolean;
   autoScrollNewMessages: boolean;
   showReadCount: boolean;
@@ -385,6 +387,7 @@ const defaultSettings: AppSettings = {
   liveTalk: false,
   autoMedia: true,
   markReadOnBottom: true,
+  sendKey: "enter",
   showUnreadDivider: true,
   autoScrollNewMessages: true,
   showReadCount: true,
@@ -4307,6 +4310,7 @@ function MainApp() {
         onMergeHistory={(sourceMid, targetMid) => mergeDuplicateChats(sourceMid, targetMid)}
         composer={composer}
         onComposer={setComposer}
+        sendKey={settings.sendKey}
         onSend={sendMessage}
         onSendSticker={sendSticker}
         onSendEmoji={sendLineEmoji}
@@ -4406,7 +4410,7 @@ function MainApp() {
         )}
         {notesRoom && <LineNotesModal homeId={notesRoom.id} title={notesRoom.title} onClose={() => setNotesRoom(null)} />}
         {managedChat && (managedChat.kind === "dm" || managedChat.kind === "group") && <LineChatManageModal room={{ id: managedChat.id, kind: managedChat.kind, name: managedChat.name }} friends={allFriends} onUpdated={() => loadLiveFriends()} onClose={() => setManagedChat(null)} />}
-        {settingsOpen && <SettingsModal initialTab={settingsInitialTab} themeMode={themeMode} dark={dark} settings={settings} callAvailable={callAvailable} onLanguageChange={(value) => updateSetting("language", value)} onThemeMode={setThemeMode} onSetting={updateAppSettings} onDensity={(value) => updateSetting("density", value)} onRadius={(value) => updateSetting("radius", value)} onClearHistory={() => void clearLocalHistory()} onClearStickerCache={() => void clearStickerCache()} onFullSync={() => void startFullSync()} onDeviceChange={(key, value) => updateSetting(key, value)} onProfileChange={setProfile} onClose={() => setSettingsOpen(false)} />}
+        {settingsOpen && <SettingsModal initialTab={settingsInitialTab} themeMode={themeMode} dark={dark} settings={settings} callAvailable={callAvailable} onLanguageChange={(value) => updateSetting("language", value)} onThemeMode={setThemeMode} onSetting={updateAppSettings} onSendKey={(value) => updateSetting("sendKey", value)} onDensity={(value) => updateSetting("density", value)} onRadius={(value) => updateSetting("radius", value)} onClearHistory={() => void clearLocalHistory()} onClearStickerCache={() => void clearStickerCache()} onFullSync={() => void startFullSync()} onDeviceChange={(key, value) => updateSetting(key, value)} onProfileChange={setProfile} onClose={() => setSettingsOpen(false)} />}
         {callOpen && <CallModal chat={callChat} peer={callPeer} state={callState} muted={callMuted} microphoneAvailable={callMicrophoneAvailable} speakerAvailable={callSpeakerAvailable} error={callError} incomingSupported={callIncomingAvailable} outputDevices={callOutputs} outputTarget={callOutputTarget} onAccept={() => void acceptCall("AUDIO")} onAcceptVideo={() => void acceptCall("VIDEO")} experimentalVideo={settings.experimentalVideoCalls} videoEnabled={callVideoEnabled} cameraAvailable={callCameraAvailable} screenAvailable={callScreenShareAvailable} screenSharing={callScreenSharing} screenTargets={callScreenTargets} screenTarget={callScreenTarget} remoteVideoFrame={callRemoteVideoFrame} videoCapable={callVideoCapable} onToggleVideo={() => void toggleCallVideo()} onToggleScreen={() => void toggleCallScreenShare()} onScreenTarget={setCallScreenTarget} onReject={() => void rejectCall()} onMute={() => void toggleCallMute()} onOutput={(target) => void changeCallOutput(target)} onClose={() => void endCall()} />}
         {usesEngineRuntime && authenticated && syncProgress.visible && (
           <FullSyncPopup
@@ -5364,6 +5368,7 @@ function Conversation({
   messages,
   composer,
   onComposer,
+  sendKey,
   onSend,
   onSendSticker,
   onSendEmoji,
@@ -5421,6 +5426,7 @@ function Conversation({
   messages: Message[] | undefined;
   composer: string;
   onComposer: (value: string) => void;
+  sendKey: SendKey;
   onSend: () => void | Promise<void>;
   onSendSticker: (sticker: RecentSticker) => void | Promise<void>;
   onSendEmoji: (emoji: RecentEmoji) => void | Promise<void>;
@@ -7079,13 +7085,13 @@ function Conversation({
                 if (mentionTrigger) setDismissedMentionStart(mentionTrigger.start);
                 return;
               }
-              if ((e.key === "Enter" && !e.shiftKey) || e.key === "Tab") {
+              if ((e.key === "Enter" && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey) || e.key === "Tab") {
                 e.preventDefault();
                 if (activeMention) chooseMention(activeMention);
                 return;
               }
             }
-            if (e.key === "Enter" && !e.shiftKey) {
+            if (isSendShortcut(sendKey, e)) {
               // Do not preventDefault: the IME needs this Enter to commit.
               if (composing) return;
               e.preventDefault();
@@ -8254,7 +8260,7 @@ function NewChatModal({
   );
 }
 
-function SettingsModal({ initialTab, themeMode, dark, settings, callAvailable, onLanguageChange, onThemeMode, onSetting, onDeviceChange, onDensity, onRadius, onClearHistory, onClearStickerCache, onFullSync, onProfileChange, onClose }: {
+function SettingsModal({ initialTab, themeMode, dark, settings, callAvailable, onLanguageChange, onThemeMode, onSetting, onDeviceChange, onSendKey, onDensity, onRadius, onClearHistory, onClearStickerCache, onFullSync, onProfileChange, onClose }: {
   initialTab: string;
   themeMode: ThemeMode;
   dark: boolean;
@@ -8264,6 +8270,7 @@ function SettingsModal({ initialTab, themeMode, dark, settings, callAvailable, o
   onThemeMode: (value: ThemeMode) => void;
   onSetting: (key: keyof AppSettings, value: boolean) => void;
   onDeviceChange: (key: "callInputDevice" | "callOutputDevice" | "callCameraDevice", value: string) => void;
+  onSendKey: (value: SendKey) => void;
   onDensity: (value: AppSettings["density"]) => void;
   onRadius: (value: AppSettings["radius"]) => void;
   onClearHistory: () => void;
@@ -8346,7 +8353,7 @@ function SettingsModal({ initialTab, themeMode, dark, settings, callAvailable, o
           {tab === "Appearance" && <AppearanceSettings settings={settings} themeMode={themeMode} dark={dark} onThemeMode={onThemeMode} onDensity={onDensity} onRadius={onRadius} />}
           {tab === "OpenChat" && <OpenChatSettings settings={settings} onSetting={onSetting} />}
           {tab === "การแจ้งเตือน" && <NotificationSettings settings={settings} onSetting={onSetting} />}
-          {tab === "แชต" && <ChatSettings settings={settings} onSetting={onSetting} onClearHistory={onClearHistory} onClearStickerCache={onClearStickerCache} />}
+          {tab === "แชต" && <ChatSettings settings={settings} onSetting={onSetting} onSendKey={onSendKey} onClearHistory={onClearHistory} onClearStickerCache={onClearStickerCache} />}
           {tab === "รูปภาพ" && <MediaSettings settings={settings} onSetting={onSetting} />}
           {tab === "โทร" && <CallSettings available={callAvailable} settings={settings} onSetting={onSetting} onDeviceChange={onDeviceChange} />}
           {tab === "เพื่อน" && <div className="settings-scroll"><FriendSyncDiagnostics /></div>}
@@ -8502,7 +8509,7 @@ function OpenChatSettings({ settings, onSetting }: { settings: AppSettings; onSe
   </div>;
 }
 
-function ChatSettings({ settings, onSetting, onClearHistory, onClearStickerCache }: { settings: AppSettings; onSetting: (key: keyof AppSettings, value: boolean) => void; onClearHistory: () => void; onClearStickerCache: () => void }) {
+function ChatSettings({ settings, onSetting, onSendKey, onClearHistory, onClearStickerCache }: { settings: AppSettings; onSetting: (key: keyof AppSettings, value: boolean) => void; onSendKey: (value: SendKey) => void; onClearHistory: () => void; onClearStickerCache: () => void }) {
   const { t } = useAppTranslation();
   return <div className="settings-scroll">
     <SettingsGroup title={t("การอ่านข้อความ")}>
@@ -8515,7 +8522,7 @@ function ChatSettings({ settings, onSetting, onClearHistory, onClearStickerCache
       <SettingRow title={t("ล้างประวัติในเครื่อง")} subtitle={t("ล้าง SQLite history และ media cache โดยไม่ลบข้อความบน LINE")}><button className="secondary-button danger-outline" type="button" onClick={onClearHistory}>{t("ล้างประวัติ")}</button></SettingRow>
       <SettingRow title={t("ล้างแคชสติกเกอร์")} subtitle={t("ดึงรายการสติกเกอร์ที่เป็นเจ้าของใหม่")}><button className="secondary-button" type="button" onClick={onClearStickerCache}>{t("ล้างแคช")}</button></SettingRow>
     </SettingsGroup>
-    <SettingsGroup title={t("การส่งข้อความ")}><SettingRow title={t("กู้คืน Outbox")} subtitle={t("ข้อความมี local ID, retry และกู้สถานะหลัง timeout")}><span className="settings-status status-good">{t("เปิดใช้งาน")}</span></SettingRow></SettingsGroup>
+    <SettingsGroup title={t("การส่งข้อความ")}><SettingRow title={t("ปุ่มส่งข้อความ")} subtitle={t("Shift + Enter ขึ้นบรรทัดใหม่เสมอ")}><select className="settings-select" aria-label={t("ปุ่มส่งข้อความ")} value={settings.sendKey} onChange={(event) => onSendKey(event.target.value as SendKey)}><option value="enter">Enter</option><option value="ctrl-enter">Ctrl + Enter</option><option value="alt-enter">Alt + Enter</option></select></SettingRow><SettingRow title={t("กู้คืน Outbox")} subtitle={t("ข้อความมี local ID, retry และกู้สถานะหลัง timeout")}><span className="settings-status status-good">{t("เปิดใช้งาน")}</span></SettingRow></SettingsGroup>
   </div>;
 }
 
