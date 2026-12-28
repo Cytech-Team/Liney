@@ -132,8 +132,11 @@ export async function previewLineAlbumPhoto(
     oid: id(options.oid, "photo object id"),
     prefix: "album/a",
   });
-  if (!(bytes instanceof Uint8Array) || bytes.length === 0 || bytes.length > MAX_PREVIEW_BYTES) {
-    throw new Error("album photo preview is empty or exceeds the 10 MB limit");
+  if (!(bytes instanceof Uint8Array) || bytes.length === 0) {
+    throw new Error("album photo preview is empty");
+  }
+  if (bytes.length > MAX_PREVIEW_BYTES) {
+    throw new Error(`album photo is ${(bytes.length / 1024 / 1024).toFixed(1)} MB, over the 10 MB preview limit`);
   }
   // The album service returns original bytes; restrict preview to recognisable still images.
   const header = Buffer.from(bytes.subarray(0, 12));
