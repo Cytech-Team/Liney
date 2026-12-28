@@ -1,6 +1,7 @@
 const TALK_WIRE_NAMES: Record<string, string> = {
   "25": "SEND_MESSAGE",
   "26": "RECEIVE_MESSAGE",
+  "40": "SEND_CHAT_CHECKED",
   "50": "NOTIFIED_RECEIVED_CALL",
   "51": "CANCEL_CALL",
   "55": "NOTIFIED_READ_MESSAGE",

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { EventEmitter } from "node:events";
-import { EDIT_MENU_TEMPLATE, getEditActionCalls, hasNativeEditShortcuts, installFindShortcut, installNativeEditMenu, installNativeEditShortcuts, installQuitShortcut, resetEditActionCalls } from "./edit-menu.mjs";
+import { contextMenuTemplate, EDIT_MENU_TEMPLATE, getEditActionCalls, hasNativeEditShortcuts, installFindShortcut, installNativeEditMenu, installNativeEditShortcuts, installQuitShortcut, resetEditActionCalls } from "./edit-menu.mjs";
 
 describe("Electron native Edit menu", () => {
   test("registers explicit Control/Command accelerators for all four edit actions", () => {
@@ -148,5 +148,14 @@ describe("Electron native Edit menu", () => {
 
     expect(hasNativeEditShortcuts(incompleteMenu)).toBe(false);
     expect(hasNativeEditShortcuts(null)).toBe(false);
+  });
+});
+
+describe("context menu", () => {
+  test("offers editing actions in fields, Copy for selections, nothing otherwise", () => {
+    const labels = (params) => contextMenuTemplate(params).map((item) => item.label).filter(Boolean);
+    expect(labels({ isEditable: true })).toEqual(["Cut", "Copy", "Paste", "Select All"]);
+    expect(labels({ selectionText: "hello" })).toEqual(["Copy"]);
+    expect(labels({ selectionText: "  " })).toEqual([]);
   });
 });

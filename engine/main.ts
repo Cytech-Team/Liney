@@ -4557,6 +4557,19 @@ async function handleTalkOperation(next: LineClient, operation: any): Promise<vo
   } else if (type === "DUMMY") {
     void trackLineSystemAccount(next, `op:${type}`).catch(() => undefined);
   }
+  if (type === "SEND_CHAT_CHECKED") {
+    // This account read a chat, possibly on another device. param1=chat MID.
+    const chatId = canonicalTalkIdentityMid(String(operation?.param1 ?? "").trim());
+    if (chatId) {
+      database.markChatRead(ACCOUNT_ID, chatId);
+      const cachedChat = preSyncedChats?.find((chat) => String(chat?.id ?? "") === chatId);
+      if (cachedChat) cachedChat.unread = 0;
+      const box: any = talkMessageBoxCache.get(chatId);
+      if (box) box.unreadCount = 0;
+      emit({ type: "event.chat.read", source: "talk", chatId });
+    }
+    return;
+  }
   if (type === "NOTIFIED_READ_MESSAGE") {
     // LINE sends this as param1=chat MID, param2=reader MID and
     // param3=the highest message id they have read. It is a peer event, not
