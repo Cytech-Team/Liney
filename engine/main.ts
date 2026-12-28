@@ -7733,7 +7733,8 @@ async function handle(request: any) {
       // Incoming E2EE files have no plaintext filename and must be fetched
       // through the E2EE object path; the ordinary message-data endpoint
       // cannot decrypt them.
-      const e2ee = kind !== "openchat" && LineJsAdapter.isE2EEFileMessage(stored.raw);
+      // Also used by Save As for voice messages, so do not limit this to files.
+      const e2ee = kind !== "openchat" && forwardMediaSource(stored.raw).useE2EE;
       const downloaded = e2ee
         ? await LineJsAdapter.downloadMediaByE2EE(client, stored.raw).catch((error: unknown) => {
           // Do not leak LINEJS's "reading 'privKey'" TypeError to the bubble.

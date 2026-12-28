@@ -3285,6 +3285,9 @@ function MainApp() {
       .finally(() => setAuthBusy(false));
   }
 
+  // Bumped by each send action so the timeline jumps to the newest message (#100).
+  const [sentNonce, setSentNonce] = useState(0);
+
   async function sendMessage(textOverride?: string) {
     const text = (textOverride ?? composer).trim();
     if (!text) return;
@@ -3329,6 +3332,7 @@ function MainApp() {
     const pendingQueue = recentSentRef.current.get(sentKey) ?? [];
     pendingQueue.push({ at: now, localId: id });
     recentSentRef.current.set(sentKey, pendingQueue);
+    setSentNonce((nonce) => nonce + 1);
     setMessageMap((current) => ({
       ...current,
       [chatId]: [...(current[chatId] ?? []), message],
@@ -3403,6 +3407,7 @@ function MainApp() {
     const chatId = activeChat.id;
     const chatKind = activeChat.kind;
     const stickerUrl = `https://stickershop.line-scdn.net/stickershop/v1/sticker/${encodeURIComponent(sticker.stickerId)}/android/${sticker.option === "A" ? "sticker_animation.png" : "sticker.png"}`;
+    setSentNonce((nonce) => nonce + 1);
     setMessageMap((current) => ({
       ...current,
       [chatId]: [...(current[chatId] ?? []), { id, author: "me", time: formatTime(now), createdTime: now, contentType: 7, stickerUrl, status: "sending" }],
@@ -3445,6 +3450,7 @@ function MainApp() {
     const chatId = activeChat.id;
     const chatKind = activeChat.kind;
     const emojiUrl = lineEmojiUrl(emoji);
+    setSentNonce((nonce) => nonce + 1);
     setMessageMap((current) => ({
       ...current,
       [chatId]: [...(current[chatId] ?? []), { id, author: "me", time: formatTime(now), createdTime: now, emojiUrl, status: "sending" }],
@@ -3659,6 +3665,7 @@ function MainApp() {
       ...(reply ? { replyTo: reply, replyToId: reply.id } : {}),
       status: "sending",
     };
+    setSentNonce((nonce) => nonce + 1);
     setMessageMap((current) => ({ ...current, [chatId]: [...(current[chatId] ?? []), message] }));
     setLiveChats((current) => current?.map((chat) => chat.id === chatId
       ? { ...chat, subtitle: mediaLabel(contentType, filename), time: formatListTime(now), lastMessageTime: now, unread: undefined, historyState: "available" }
@@ -4377,6 +4384,7 @@ function MainApp() {
         developerFlexRaw={settings.developerFlexRaw}
         onReadLatest={(lastMessageId, lastMessageTime) => void markChatReadAtBottom(activeChat, lastMessageId, lastMessageTime)}
         onLoadOlder={(before) => loadOlderTimelineMessages(activeChat, before)}
+        sentNonce={sentNonce}
         jumpToMessageId={notificationJump?.chatId === activeChat.id ? notificationJump.messageId : undefined}
         jumpNonce={notificationJump?.chatId === activeChat.id ? notificationJump.nonce : 0}
       />
@@ -5435,6 +5443,7 @@ function Conversation({
   onLoadOlder,
   jumpToMessageId,
   jumpNonce,
+  sentNonce,
 }: {
   chat: Chat;
   transportState: "unknown" | "connected" | "reconnecting" | "degraded";
@@ -5493,6 +5502,7 @@ function Conversation({
   onLoadOlder: (before: Message) => Promise<{ added: number; hasMore: boolean }>;
   jumpToMessageId?: string;
   jumpNonce: number;
+  sentNonce: number;
 }) {
   const { language, t, td } = useAppTranslation();
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -5637,6 +5647,35 @@ function Conversation({
         ...current,
         [message.id]: { error: /404|not found|expired|expire/i.test(raw) ? t("ไฟล์นี้หมดอายุหรือถูกลบจาก LINE แล้ว") : formatSendError(raw) },
       }));
+    }
+  }
+  async function saveMessageAs(message: Message) {
+    const type = Number(message.contentType ?? 0);
+    const target = { chatId: chat.id, messageId: message.id, kind: chat.kind === "openchat" ? "openchat" : "talk" };
+    showNotice(t("กำลังดาวน์โหลด…"));
+    try {
+      let source: { url: string } | { path: string };
+      let suggestedName = message.filename || `liney-${Date.now()}`;
+      if (type === 14 || type === 3) {
+        const file = await lineyEngine.request<{ path: string; name: string }>("media.file.download", target, 120_000);
+        source = { path: file.path };
+        suggestedName = message.filename || (type === 3 ? `${suggestedName}.m4a` : file.name);
+      } else if (type === 2) {
+        const video = await lineyEngine.request<{ url?: string }>("media.video", target, 180_000);
+        if (!video?.url) throw new Error(t("LINE ไม่ส่งไฟล์วิดีโอกลับมา"));
+        source = { url: video.url };
+        if (!message.filename) suggestedName += ".mp4";
+      } else {
+        const image = await lineyEngine.request<MediaPreviewResult>("media.preview", { ...target, full: true }, 90_000);
+        if (!image?.dataUrl) throw new Error(t("บันทึกรูปไม่สำเร็จ"));
+        source = { url: image.dataUrl };
+        const extension = /^data:image\/(png|webp|gif)/.exec(image.dataUrl)?.[1] ?? "jpg";
+        if (!message.filename) suggestedName += `.${extension}`;
+      }
+      const result = await invoke<{ saved?: boolean; path?: string }>("save_file", { ...source, suggestedName });
+      showNotice(result?.saved && result.path ? t("บันทึกแล้วที่ {{path}}", { path: result.path }) : "");
+    } catch (error) {
+      showNotice(t("บันทึกไม่สำเร็จ: {{error}}", { error: td(error instanceof Error ? error.message : String(error)) }));
     }
   }
   const [stickerPickerOpen, setStickerPickerOpen] = useState(false);
@@ -5890,7 +5929,11 @@ function Conversation({
   const notifyReplyJumpMissing = () => {
     // The quoted message can be gone (unsent) or outside everything LINE
     // still serves. Silently doing nothing looked like a broken button.
-    setReplyJumpNotice(t("ไม่พบข้อความต้นฉบับ — อาจถูกลบหรืออยู่นอกประวัติที่โหลดไว้"));
+    showNotice(t("ไม่พบข้อความต้นฉบับ — อาจถูกลบหรืออยู่นอกประวัติที่โหลดไว้"));
+  };
+  /** Short-lived toast at the bottom of the timeline; "" hides it. */
+  const showNotice = (text: string) => {
+    setReplyJumpNotice(text);
     if (replyJumpNoticeTimerRef.current !== null) window.clearTimeout(replyJumpNoticeTimerRef.current);
     replyJumpNoticeTimerRef.current = window.setTimeout(() => {
       setReplyJumpNotice("");
@@ -6356,6 +6399,15 @@ function Conversation({
     const frame = requestAnimationFrame(() => scrollToBottom("auto"));
     return () => cancelAnimationFrame(frame);
   }, [chat.id, chat.unread, messages?.length, lastMessageId, lastMessageImage, showUnreadDivider, autoScrollNewMessages, scrollToBottom, unreadStartIndex, messageVirtualizer]);
+
+  // Own sends always jump, whatever the scroll position or auto-scroll setting.
+  const handledSentNonceRef = useRef(sentNonce);
+  useEffect(() => {
+    if (handledSentNonceRef.current === sentNonce) return;
+    handledSentNonceRef.current = sentNonce;
+    stickToBottomRef.current = true;
+    requestAnimationFrame(() => scrollToBottom("auto"));
+  }, [sentNonce, scrollToBottom]);
 
   const handleMessageScroll = () => {
     const stage = messageStageRef.current;
@@ -7014,6 +7066,9 @@ function Conversation({
               <button type="button" onClick={() => { setMessageMenuId(null); onReply(activeMenuMessage); }}><Reply size={15} />{t("ตอบกลับ")}</button>
               {activeMenuMessage.text ? (
                 <button type="button" onClick={() => { setMessageMenuId(null); void navigator.clipboard.writeText(activeMenuMessage.text ?? ""); }}><Copy size={15} />{t("คัดลอก")}</button>
+              ) : null}
+              {lineyEngine.isNative && (Boolean(activeMenuMessage.image && activeMenuMessage.image !== "food") || [1, 2, 3, 14].includes(Number(activeMenuMessage.contentType ?? 0))) && !activeMenuMessage.rich && !activeMenuMessage.unsent ? (
+                <button type="button" onClick={() => { setMessageMenuId(null); void saveMessageAs(activeMenuMessage); }}><Download size={15} />{t("บันทึกเป็น…")}</button>
               ) : null}
               {isForwardableMessage(activeMenuMessage) ? (
                 <button type="button" onClick={() => { setMessageMenuId(null); onForward(activeMenuMessage); }}><Forward size={15} />{t("ส่งต่อ")}</button>

@@ -2,6 +2,15 @@
  * Pure helpers for the Save As path. The Electron dialog itself is host UI;
  * everything that decides bytes, names and limits is tested here (#73).
  */
+import path from "node:path";
+
+/** A renderer-supplied path is only trusted inside Liney's own download cache. */
+export function cachedFilePath(value, stateDir) {
+  const target = path.resolve(String(value ?? ""));
+  if (!target.startsWith(path.resolve(stateDir, "file-cache") + path.sep)) throw new Error("Path is outside the Liney file cache");
+  return target;
+}
+
 export const MAX_SAVE_BYTES = 50 * 1024 * 1024;
 
 export function sanitizeSuggestedName(value) {
