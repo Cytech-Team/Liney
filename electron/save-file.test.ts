@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { assertSaveSize, decodeDataUrl, MAX_SAVE_BYTES, sanitizeSuggestedName, savePayloadBytes } from "./save-file.mjs";
+import { assertSaveSize, cachedFilePath, decodeDataUrl, MAX_SAVE_BYTES, sanitizeSuggestedName, savePayloadBytes } from "./save-file.mjs";
 
 describe("save file helpers", () => {
   test("decodes base64 and percent-encoded data URLs", () => {
@@ -33,4 +33,10 @@ describe("save file helpers", () => {
     expect(() => assertSaveSize(Buffer.alloc(MAX_SAVE_BYTES + 1))).toThrow();
     expect(() => assertSaveSize(Buffer.alloc(0))).toThrow();
   });
+});
+
+test("cachedFilePath only accepts files inside the download cache", () => {
+  expect(cachedFilePath("/state/file-cache/a.pdf", "/state")).toBe("/state/file-cache/a.pdf");
+  expect(() => cachedFilePath("/state/file-cache/../auth.json", "/state")).toThrow();
+  expect(() => cachedFilePath("/etc/passwd", "/state")).toThrow();
 });

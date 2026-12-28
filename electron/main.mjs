@@ -7,7 +7,7 @@ import updater from "electron-updater";
 const { autoUpdater } = updater;
 import { Worker } from "node:worker_threads";
 import { createHash, randomUUID } from "node:crypto";
-import { writeFile, mkdir, rename, stat } from "node:fs/promises";
+import { copyFile, writeFile, mkdir, rename, stat } from "node:fs/promises";
 import { createWriteStream, existsSync, readFileSync, statSync, unlinkSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -29,7 +29,7 @@ import { normalizeExternalUrl } from "./external-links.mjs";
 import { autostartEntry } from "./autostart.mjs";
 import { handleLineyMediaRequest } from "./media-protocol.mjs";
 import { resolveDownloadFolder, uniqueDownloadPath } from "./download-paths.mjs";
-import { assertSaveSize, sanitizeSuggestedName, savePayloadBytes } from "./save-file.mjs";
+import { assertSaveSize, cachedFilePath, sanitizeSuggestedName, savePayloadBytes } from "./save-file.mjs";
 
 protocol.registerSchemesAsPrivileged([
   {scheme:"lineyapp",privileges:{standard:true,secure:true,supportFetchAPI:true,stream:true}},
@@ -742,6 +742,7 @@ async function runDesktopCommand(command,args={},owner=null) {
         downloadsPath: app.getPath("downloads"),
         homePath: app.getPath("home"),
       });
+      const cached = args?.path ? cachedFilePath(args.path, stateDir) : null;
       const options = {
         title: "Save file",
         defaultPath: uniqueDownloadPath(folder, suggested),
@@ -749,6 +750,10 @@ async function runDesktopCommand(command,args={},owner=null) {
       };
       const result = owner ? await dialog.showSaveDialog(owner, options) : await dialog.showSaveDialog(options);
       if (result.canceled || !result.filePath) return { saved: false, canceled: true };
+      if (cached) {
+        await copyFile(cached, result.filePath);
+        return { saved: true, path: result.filePath };
+      }
       const bytes = assertSaveSize(await savePayloadBytes(args, (url) => session.defaultSession.fetch(url)));
       await writeFile(result.filePath, bytes, { mode: 0o600 });
       return { saved: true, path: result.filePath };
@@ -791,9 +796,7 @@ async function runDesktopCommand(command,args={},owner=null) {
     case "open_path": {
       // Only files Liney downloaded into its own cache can be opened from the
       // renderer; never hand shell.openPath an arbitrary path.
-      const target = path.resolve(String(args.path || ""));
-      const cacheRoot = path.resolve(stateDir, "file-cache") + path.sep;
-      if (!target.startsWith(cacheRoot)) throw new Error("Path is outside the Liney file cache");
+      const target = cachedFilePath(args.path, stateDir);
       const failure = await shell.openPath(target);
       if (failure) throw new Error(failure);
       return true;
