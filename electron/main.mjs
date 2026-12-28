@@ -2,7 +2,7 @@
  * Liney Electron shell. React UI and LINEJS are reused verbatim.
  * This is an isolated preview until live session, packaging and security QA pass.
  */
-import { app, BrowserWindow, ipcMain, dialog, Notification, shell, clipboard, ClipboardItem, Menu, Tray, protocol, net, session } from "electron";
+import { app, BrowserWindow, ipcMain, dialog, Notification, shell, clipboard, ClipboardItem, Menu, Tray, protocol, net, session, nativeImage } from "electron";
 import updater from "electron-updater";
 const { autoUpdater } = updater;
 import { Worker } from "node:worker_threads";
@@ -15,7 +15,8 @@ import { execFile, execFileSync } from "node:child_process";
 import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import semver from "semver";
-import { getEditActionCalls, hasNativeEditShortcuts, installFindShortcut, installNativeEditMenu, installNativeEditShortcuts, installQuitShortcut, resetEditActionCalls } from "./edit-menu.mjs";
+import { contextMenuTemplate, getEditActionCalls, hasNativeEditShortcuts, installFindShortcut, installNativeEditMenu, installNativeEditShortcuts, installQuitShortcut, resetEditActionCalls } from "./edit-menu.mjs";
+import { drawUnreadDot } from "./tray-badge.mjs";
 import { resolveUpdaterConfig } from "./updater-config.mjs";
 import {
   assetEntry, detectSystemPackage, parseLatestYml, selectLatestRelease, systemInstallCommand, updateAssetName,
@@ -480,6 +481,30 @@ function broadcast(type, payload) {
   }
 }
 
+let unreadCount = 0;
+// Held so a chat's notifications can be withdrawn once it is read; docks such
+// as Ubuntu's count the ones still listed by the desktop.
+const messageNotifications = new Map();
+
+function trayImage() {
+  if (!unreadCount) return icon;
+  const size = 32;
+  const base = nativeImage.createFromPath(icon).resize({ width: size, height: size });
+  return nativeImage.createFromBitmap(drawUnreadDot(base.toBitmap(), size), { width: size, height: size });
+}
+
+function setUnreadState(count, readChatIds) {
+  const next = Number.isFinite(count) && count > 0 ? Math.floor(count) : 0;
+  for (const chatId of Array.isArray(readChatIds) ? readChatIds : []) {
+    for (const toast of messageNotifications.get(String(chatId)) ?? []) toast.close();
+    messageNotifications.delete(String(chatId));
+  }
+  const dotChanged = Boolean(next) !== Boolean(unreadCount);
+  unreadCount = next;
+  app.setBadgeCount(next);
+  if (dotChanged && tray && !tray.isDestroyed()) tray.setImage(trayImage());
+}
+
 function destroyTray() {
   if (!tray) return;
   try { tray.destroy(); } catch (error) {
@@ -492,7 +517,7 @@ function destroyTray() {
 function createTray() {
   if (tray && !tray.isDestroyed()) return true;
   try {
-    const nextTray = new Tray(icon);
+    const nextTray = new Tray(trayImage());
     // A stale close-to-tray process is otherwise invisible; the tooltip is the
     // one place a user can see which build is holding the instance lock (#71).
     nextTray.setToolTip(`Liney ${appVersion}`);
@@ -628,6 +653,10 @@ function createWindow(label="main", opts={}) {
   // window menu means there is nothing for Alt to open.
   win.setMenu(null);
   installNativeEditShortcuts(win.webContents);
+  win.webContents.on("context-menu", (_event, params) => {
+    const items = contextMenuTemplate(params, win.webContents);
+    if (items.length) Menu.buildFromTemplate(items).popup({ window: win });
+  });
   installQuitShortcut(win.webContents, quitApp);
   if (label === "main") {
     installFindShortcut(win.webContents, () => {
@@ -824,8 +853,16 @@ async function runDesktopCommand(command,args={},owner=null) {
           win.focus();
           if (hasTarget) win.webContents.send("liney:desktop:event", { name: eventName, payload: target });
         });
+        if (!isCall && hasTarget) {
+          const shown = messageNotifications.get(target.chatId) ?? [];
+          messageNotifications.set(target.chatId, [...shown, toast].slice(-20));
+        }
         toast.show();
       }
+      return null;
+    }
+    case "set_unread_state": {
+      setUnreadState(Number(args.count), args.readChatIds);
       return null;
     }
     case "open_external_url": {

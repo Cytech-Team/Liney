@@ -278,7 +278,7 @@ button { border: 0; background: none; cursor: pointer; }
 .message-action-menu .danger-action { color: #df6471; }
 .message-action-menu-title { padding: 6px 8px 4px; color: var(--muted); font-size: 10px; font-weight: 750; }
 .reaction-picker { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 3px; }
-.reaction-choice { justify-content: center; border: 1px solid var(--border) !important; color: var(--muted) !important; font-size: 10px !important; }
+.reaction-choice { justify-content: center; border: 1px solid var(--border) !important; color: var(--muted) !important; font-size: 18px !important; }
 .reaction-choice:hover { color: var(--text) !important; border-color: var(--green) !important; }
 .message-action-back { justify-content: center; margin-top: 3px; color: var(--muted) !important; border-top: 1px solid var(--border); border-radius: 0 !important; }
 .reply-reference { width: min(100%, 340px); margin-bottom: 5px; padding: 7px 9px; display: flex; align-items: flex-start; gap: 7px; border-left: 2px solid var(--green); border-radius: 8px; color: var(--muted); background: var(--panel-3); font-size: 10px; }

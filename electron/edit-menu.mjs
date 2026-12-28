@@ -132,6 +132,25 @@ export function installNativeEditMenu(Menu, options = {}) {
 }
 
 /**
+ * Right-click items for Chromium's "context-menu" event. Returns an empty list
+ * where there is nothing to act on, so no menu is shown.
+ */
+export function contextMenuTemplate(params, webContents) {
+  const flags = params?.editFlags ?? {};
+  const item = (label, action, enabled) => ({ label, enabled: enabled !== false, click: () => runEditAction(action, webContents) });
+  if (params?.isEditable) {
+    return [
+      item("Cut", "cut", flags.canCut),
+      item("Copy", "copy", flags.canCopy),
+      item("Paste", "paste", flags.canPaste),
+      { type: "separator" },
+      item("Select All", "selectAll", flags.canSelectAll),
+    ];
+  }
+  return params?.selectionText?.trim() ? [item("Copy", "copy", flags.canCopy)] : [];
+}
+
+/**
  * Ctrl/Cmd+F at the per-window input boundary. Chromium can consume the
  * find-in-page chord before the renderer sees a keydown, so the main process
  * forwards it explicitly instead of relying on the DOM.

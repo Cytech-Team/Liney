@@ -131,7 +131,7 @@ export function ForwardModal({
                     <span className="forward-check">{checked ? <Check size={14} /> : null}</span>
                     <span className="forward-row-copy">
                       <strong>{item.name}</strong>
-                      <small>{item.kind === "openchat" ? t("OpenChat") : item.subtitle ?? (item.kind === "group" ? t("กลุ่ม") : t("เพื่อน"))}</small>
+                      <small>{item.kind === "openchat" ? t("OpenChat") : item.subtitle ? td(item.subtitle) : (item.kind === "group" ? t("กลุ่ม") : t("เพื่อน"))}</small>
                     </span>
                   </button>
                 );

@@ -96,6 +96,7 @@ import { notificationAvatarUrl, prepareNotificationArtwork } from "./lib/notific
 import { chooseCallInput, chooseCallOutput } from "./lib/call-output";
 import { isLikelyBotChat } from "./lib/chat-bot";
 import { shouldNotifyMessage } from "./lib/notification-policy";
+import { readChatIds, reconcileUnread } from "./lib/unread";
 import { LineServicesSettings } from "./components/LineServicesSettings";
 import { defaultDialCode, normalizePhoneE164 } from "./lib/phone";
 import { parseInlineEmoji, type InlineEmoji } from "./lib/inline-emoji";
@@ -311,13 +312,13 @@ function messageIdAtOrBefore(messageId: string, boundary: string): boolean {
 }
 
 const reactionOptions = [
-  { type: 1, label: "เอาออก" },
-  { type: 2, label: "ถูกใจ" },
-  { type: 3, label: "รัก" },
-  { type: 4, label: "สนุก" },
-  { type: 5, label: "สุดยอด" },
-  { type: 6, label: "เศร้า" },
-  { type: 7, label: "OMG" },
+  { type: 1, emoji: "✕", label: "เอาออก" },
+  { type: 2, emoji: "👍", label: "ถูกใจ" },
+  { type: 3, emoji: "❤️", label: "รัก" },
+  { type: 4, emoji: "😆", label: "สนุก" },
+  { type: 5, emoji: "😮", label: "สุดยอด" },
+  { type: 6, emoji: "😢", label: "เศร้า" },
+  { type: 7, emoji: "😱", label: "OMG" },
 ] as const;
 
 function optimisticReactions(reactions: Message["reactions"], type: number): Message["reactions"] {
@@ -1351,9 +1352,7 @@ function MainApp() {
               const mapped = mapLiveChatResult(item, index);
               const prior = previousById.get(mapped.id);
               const readThrough = localReadThroughTimeRef.current.get(mapped.id) ?? 0;
-              const unread = (mapped.lastMessageTime ?? 0) <= readThrough
-                ? undefined
-                : Math.max(mapped.unread ?? 0, prior?.unread ?? 0) || undefined;
+              const unread = reconcileUnread(mapped, prior, readThrough);
               return { ...mapped, unread };
             });
           const remoteIds = new Set(mappedRemote.map((chat) => chat.id));
@@ -1619,6 +1618,17 @@ function MainApp() {
             ...current,
             [chatId]: (current[chatId] ?? []).map((item) => item.id === messageId ? { ...item, reactions } : item),
           }));
+        }
+      }
+      if (event.type === "event.chat.read") {
+        const chatId = String(event.chatId ?? "").trim();
+        if (chatId) {
+          setLiveChats((current) => {
+            if (!current) return current;
+            const next = current.map((chat) => chat.id === chatId ? { ...chat, unread: undefined } : chat);
+            liveChatsRef.current = next;
+            return next;
+          });
         }
       }
       if (event.type === "event.message.read") {
@@ -2172,6 +2182,14 @@ function MainApp() {
     () => allChats.reduce((sum, chat) => sum + Math.max(0, chat.unread ?? 0), 0),
     [allChats],
   );
+  // Mirror unread state to the launcher counter, tray icon and notifications.
+  const unreadChatIdsRef = useRef<string[]>([]);
+  useEffect(() => {
+    const unreadIds = allChats.filter((chat) => (chat.unread ?? 0) > 0).map((chat) => chat.id);
+    const read = readChatIds(unreadChatIdsRef.current, unreadIds);
+    unreadChatIdsRef.current = unreadIds;
+    if (lineyEngine.isNative) void invoke("set_unread_state", { count: totalUnread, readChatIds: read }).catch(() => undefined);
+  }, [allChats, totalUnread]);
   const unreadChatCount = useMemo(
     () => allChats.filter((chat) => (chat.unread ?? 0) > 0 && chat.id !== "__liney__").length,
     [allChats],
@@ -2933,9 +2951,7 @@ function MainApp() {
       const mapped = mapLiveChatResult(item, index);
       const prior = previousById.get(mapped.id);
       const readThrough = localReadThroughTimeRef.current.get(mapped.id) ?? 0;
-      const unread = (mapped.lastMessageTime ?? 0) <= readThrough
-        ? undefined
-        : Math.max(mapped.unread ?? 0, prior?.unread ?? 0) || undefined;
+      const unread = reconcileUnread(mapped, prior, readThrough);
       return { ...mapped, unread };
     });
     const mappedById = new Map<string, Chat>();
@@ -6724,6 +6740,15 @@ function Conversation({
                   <MessageSenderLabel message={message} chat={chat} onOpenOfficialMessage={onOpenOfficialMessage} onMention={tagSender} onOpenProfile={onOpenProfile} />
                   <div
                     className="message-action-anchor"
+                    onContextMenu={(event) => {
+                      // A selection, link or field keeps the native Cut/Copy/Paste menu.
+                      if (message.unsent || message.status === "sending") return;
+                      if (window.getSelection()?.toString() || (event.target as HTMLElement).closest("a, input, textarea")) return;
+                      event.preventDefault();
+                      setMessageMenuPosition({ left: 8, top: 8, ready: false });
+                      setMessageMenuId(message.id);
+                      setReactionMenuId(null);
+                    }}
                     ref={(element) => {
                       if (element) messageActionAnchorRefs.current.set(message.id, element);
                       else messageActionAnchorRefs.current.delete(message.id);
@@ -6878,19 +6903,21 @@ function Conversation({
                   <div className="message-meta">
                     {message.reaction && <button className="reaction-pill">{message.reaction}</button>}
                     {message.reactions?.map((reaction) => {
-                      const label = reactionOptions.find((option) => option.type === reaction.type)?.label ? t(reactionOptions.find((option) => option.type === reaction.type)!.label) : t("รีแอคชั่น");
+                      const option = reactionOptions.find((item) => item.type === reaction.type);
+                      const label = option ? t(option.label) : t("รีแอคชั่น");
                       return (
                         <button
                           key={reaction.type}
                           className={`reaction-pill ${reaction.mine ? "active" : ""}`}
                           type="button"
-                          title={t("เปลี่ยนรีแอคชั่น")}
+                          title={`${label} · ${t("เปลี่ยนรีแอคชั่น")}`}
+                          aria-label={`${label} ${reaction.count}`}
                           onClick={() => {
                             setMessageMenuId(message.id);
                             setReactionMenuId(message.id);
                           }}
                         >
-                          {label} {reaction.count}
+                          {option?.emoji ?? label} {reaction.count}
                         </button>
                       );
                     })}
@@ -6967,13 +6994,15 @@ function Conversation({
                     key={option.type}
                     type="button"
                     className="reaction-choice"
+                    title={t(option.label)}
+                    aria-label={t(option.label)}
                     onClick={() => {
                       setMessageMenuId(null);
                       setReactionMenuId(null);
                       void onReact(activeMenuMessage, option.type);
                     }}
                   >
-                    {option.label}
+                    <span aria-hidden="true">{option.emoji}</span>
                   </button>
                 ))}
               </div>
@@ -6983,6 +7012,9 @@ function Conversation({
             <>
               <button type="button" onClick={() => setReactionMenuId(activeMenuMessage.id)}><Smile size={15} />{t("รีแอคชั่น")}</button>
               <button type="button" onClick={() => { setMessageMenuId(null); onReply(activeMenuMessage); }}><Reply size={15} />{t("ตอบกลับ")}</button>
+              {activeMenuMessage.text ? (
+                <button type="button" onClick={() => { setMessageMenuId(null); void navigator.clipboard.writeText(activeMenuMessage.text ?? ""); }}><Copy size={15} />{t("คัดลอก")}</button>
+              ) : null}
               {isForwardableMessage(activeMenuMessage) ? (
                 <button type="button" onClick={() => { setMessageMenuId(null); onForward(activeMenuMessage); }}><Forward size={15} />{t("ส่งต่อ")}</button>
               ) : null}

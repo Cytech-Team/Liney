@@ -44,6 +44,7 @@ export type EngineEventType =
   | "event.message.updated"
   | "event.message.reaction"
   | "event.message.unsent"
+  | "event.chat.read"
   | "event.transport"
   | "event.chats.updated";
 
