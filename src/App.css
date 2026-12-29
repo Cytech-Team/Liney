@@ -489,7 +489,8 @@ button { border: 0; background: none; cursor: pointer; }
 .call-wave i { width:4px; height:17px; border-radius:5px; background:#36dd82; animation:wave 1.1s ease-in-out infinite; }
 .call-wave i:nth-child(2){animation-delay:.12s;height:29px}.call-wave i:nth-child(3){animation-delay:.25s;height:39px}.call-wave i:nth-child(4){animation-delay:.38s;height:25px}.call-wave i:nth-child(5){animation-delay:.5s;height:15px}
 @keyframes wave { 0%,100%{transform:scaleY(.55);opacity:.55}50%{transform:scaleY(1);opacity:1} }
-.call-actions { width:100%; display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:8px; }
+.call-actions { width:100%; margin-top:auto; padding-top:24px; display:grid; grid-template-columns:repeat(auto-fit,minmax(68px,1fr)); gap:10px; }
+.call-actions ~ .call-note { margin-top:0; }
 .call-actions button { min-width:0; height:70px; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:6px; border-radius:16px; color:#dbe4ee; background:rgba(255,255,255,.07); transition:background .16s ease, color .16s ease, transform .16s ease; }
 .call-actions button:not(:disabled):hover { background:rgba(255,255,255,.13); transform:translateY(-1px); }
 .call-actions button:focus-visible, .call-device-picker:focus-within, .call-video-upgrade button:focus-visible { outline:2px solid #36dd82; outline-offset:2px; }
@@ -1571,7 +1572,6 @@ button.post-notification-card { font: inherit; color: inherit; text-align: left;
     padding: 34px 16px 20px;
     border-radius: 22px;
   }
-  .call-actions { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .call-device-picker { min-width: 0; }
 
   .image-viewer-overlay { padding: 8px; }

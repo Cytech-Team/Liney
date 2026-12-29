@@ -4596,6 +4596,7 @@ async function handleTalkOperation(next: LineClient, operation: any): Promise<vo
     }
     return;
   }
+  callManager.noteOperationWhileRinging(type);
   if (type === "NOTIFIED_RECEIVED_CALL") {
     const incoming: any = parseIncomingCallForClient(next, operation);
     callManager.rememberIncoming(incoming);
