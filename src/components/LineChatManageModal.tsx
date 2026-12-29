@@ -48,13 +48,13 @@ export function LineChatManageModal({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [room.id, isGroup]);
 
-  const [members, setMembers] = useState<{ members: string[]; invitees: string[]; creator: string } | null>(null);
+  const [members, setMembers] = useState<{ members: string[]; invitees: string[]; creator: string; names?: Record<string, string> } | null>(null);
   const [blocked, setBlocked] = useState<string[]>([]);
-  const nameOf = (mid: string) => friends.find(friend => friend.id === mid)?.name || `${mid.slice(0, 7)}…`;
+  const nameOf = (mid: string) => friends.find(friend => friend.id === mid)?.name || members?.names?.[mid] || `${mid.slice(0, 7)}…`;
 
   async function loadMembers() {
     try {
-      setMembers(await lineyEngine.request<{ members: string[]; invitees: string[]; creator: string }>("group.members", { chatId: room.id }, 20_000));
+      setMembers(await lineyEngine.request<{ members: string[]; invitees: string[]; creator: string; names?: Record<string, string> }>("group.members", { chatId: room.id }, 60_000));
     } catch {
       setMembers(null);
     }
