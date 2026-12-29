@@ -30,6 +30,8 @@ import {
   resolveLineyScreenX11Binary,
 } from "./native-sidecar";
 
+export const INCOMING_RING_TIMEOUT_MS = 60_000;
+
 export type CallEvent = {
   type: "call.state" | "call.incoming" | "call.error" | "call.ready" | "call.ended" | "call.videoFrame";
   callId?: string;
@@ -1133,6 +1135,16 @@ export class CallManager {
       result: audio ? "planet-audio" : (this.incoming.routeMetadata ? "route-metadata" : "legacy-kind"),
     });
     this.emitEvent({ type: "call.incoming", callId, peer: from, state: "incoming", source: "talk" });
+    // shortcut: LINE sends this device nothing when another one answers, so stop
+    // ringing after a fixed time; close at once if such a signal is identified.
+    setTimeout(() => {
+      if (this.incoming?.callId === callId && !this.incomingAnswerAbort) void this.stop("ring-timeout");
+    }, INCOMING_RING_TIMEOUT_MS).unref?.();
+  }
+
+  /** Records which operations arrive while ringing, to find that signal. Type names only. */
+  noteOperationWhileRinging(type: string): void {
+    if (this.incoming) writeCallDiagnostic({ type: "ringing_operation", result: type });
   }
 
   async start(
