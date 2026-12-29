@@ -2606,6 +2606,9 @@ function MainApp() {
     return () => window.clearInterval(messageTimer);
   }, [authenticated, activeChat.id, activeChat.kind, settings.openchatRealtimeRefresh, usesEngineRuntime]);
 
+  // A boolean, not the list: loading an Official Account refreshes its directory,
+  // which rebuilds callChats and would reload the same messages forever.
+  const activeChatInCalls = callChats.some((item) => item.id === activeChatId);
   useEffect(() => {
     if (!usesEngineRuntime || !authenticated || !activeChatId) return;
     const chat = [...(liveChatsRef.current ?? []), ...(liveFriendsRef.current ?? []), ...callChats, ...(officialAccountChatsRef.current ?? [])]
@@ -2785,7 +2788,7 @@ function MainApp() {
       });
     }, 90);
     return () => window.clearTimeout(timer);
-  }, [activeChatId, authenticated, callChats, settings.autoMedia, messageRefreshNonce, usesEngineRuntime]);
+  }, [activeChatId, authenticated, activeChatInCalls, settings.autoMedia, messageRefreshNonce, usesEngineRuntime]);
 
   async function hydrateImagePreview(
     chatId: string,
