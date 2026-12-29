@@ -1,0 +1,34 @@
+diff --git a/client/features/call/srtp.js b/client/features/call/srtp.js
+index 9798f2de91a1aab1c6a9134b373c7a8d5274ba0b..ee7965531af163bc65e47d06b51cde3edcecc7da 100644
+--- a/client/features/call/srtp.js
++++ b/client/features/call/srtp.js
+@@ -76,7 +76,8 @@ const LABEL_RTP_SALT = 0x02;
+   const inner = srtpPacket.subarray(0, taggedLen);
+   const ssrc = readU32(srtpPacket, 8);
+   const seq = readU16(srtpPacket, 2);
+-  const roc = ctx.rocs.get(ssrc) ?? 0;
++  const state = ctx.received?.get(ssrc);
++  const roc = state ? estimateRoc(state, seq) : 0;
+   const { createHmac } = await import("node:crypto");
+   const h = createHmac("sha1", Buffer.from(ctx.authKey));
+   h.update(Buffer.from(inner));
+@@ -93,8 +94,19 @@ const LABEL_RTP_SALT = 0x02;
+   const out = new Uint8Array(headerLen + dec.length);
+   out.set(inner.subarray(0, headerLen), 0);
+   out.set(dec, headerLen);
++  // State moves only forward, and only for authenticated packets.
++  if (!state || roc > state.roc || (roc === state.roc && seq > state.highest)) {
++    (ctx.received ??= new Map()).set(ssrc, { roc, highest: seq });
++  }
+   return out;
+ }
++/** Packet index estimation from RFC 3711 section 3.3.1 (evex-dev/linejs#332). */ function estimateRoc(state, seq) {
++  const { roc, highest } = state;
++  if (highest < 0x8000) {
++    return seq - highest > 0x8000 ? (roc - 1) >>> 0 : roc;
++  }
++  return highest - 0x8000 > seq ? (roc + 1) >>> 0 : roc;
++}
+ async function aesCmEncrypt(key, salt, ssrc, roc, seq, payload) {
+   // IV = (salt || 0_16) XOR (ssrc<<64 | roc<<32 | seq<<16) per RFC 3711 §4.1.1
+   const iv = new Uint8Array(16);
