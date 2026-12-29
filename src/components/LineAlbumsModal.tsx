@@ -20,9 +20,11 @@ type PhotoPreview = { dataUrl: string; bytes: number };
 
 export function LineAlbumsModal({
   initialAlbum,
+  chats,
   onClose,
 }: {
   initialAlbum?: { chatId: string; albumId: string; title: string };
+  chats: ReadonlyArray<{ id: string; name: string }>;
   onClose: () => void;
 }) {
   const { t, td } = useAppTranslation();
@@ -67,6 +69,12 @@ export function LineAlbumsModal({
     }).finally(() => { if (valid) setLoading(false); });
     return () => { valid = false; };
   }, [selected]);
+
+  function chatLabel(chatId: string) {
+    const name = chats.find((chat) => chat.id === chatId)?.name;
+    if (!name) return "";
+    return chatId.startsWith("u") ? t("แชตกับ {{name}}", { name }) : t("แชตกลุ่ม {{name}}", { name });
+  }
 
   async function loadMore() {
     if (loading || moreLoading) return;
@@ -140,7 +148,7 @@ export function LineAlbumsModal({
                       className="liney-albums-cover" alt={t("ภาพปก {{title}}", { title: td(album.title) })}
                     />
                   : <span className="liney-albums-cover"><ImageIcon aria-hidden="true" size={21}/></span>}
-                <span><strong>{td(album.title)}</strong><small>{t("รูป {{count}}", { count: album.photoCount })} · {t("ห้อง")} {album.chatId.slice(0, 10)}…</small></span>
+                <span><strong>{td(album.title)}</strong><small>{[t("รูป {{count}}", { count: album.photoCount }), chatLabel(album.chatId)].filter(Boolean).join(" · ")}</small></span>
                 <span aria-hidden="true">›</span>
               </button>
             ))}
