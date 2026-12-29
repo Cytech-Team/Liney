@@ -6864,7 +6864,16 @@ async function handle(request: any) {
         case "group.announce": result = await LineJsAdapter.createChatAnnouncement(client, params.chatId, params.messageId, params.text); break;
         case "group.unannounce": result = await LineJsAdapter.removeChatAnnouncement(client, params.chatId, params.seq); break;
         case "group.pending_invites": result = { items: await LineJsAdapter.listPendingGroupInvitations(client) }; break;
-        case "group.members": result = await LineJsAdapter.listGroupMembers(client, params.chatId); break;
+        case "group.members": {
+          // Most members are not friends, so the renderer cannot name them itself.
+          const group = await LineJsAdapter.listGroupMembers(client, params.chatId);
+          const identities = await resolveTalkIdentities([...group.members, ...group.invitees]);
+          const names = Object.fromEntries([...identities]
+            .map(([mid, identity]) => [mid, usefulTalkName(identity.name)])
+            .filter(([, name]) => name));
+          result = { ...group, names };
+          break;
+        }
         case "friend.requests": result = { items: await LineJsAdapter.listFriendRequests(client, params.direction) }; break;
         case "account.follow": result = await LineJsAdapter.followAccount(client, params.mid, params.follow); break;
         case "chat.bgm.get": result = await LineJsAdapter.getChatBgm(client, params.chatId); break;
