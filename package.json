@@ -95,7 +95,8 @@
   "author": "Cytech Team Development",
   "repository": "https://github.com/Cytech-Team/Liney",
   "patchedDependencies": {
-    "lucide-react@1.41.0": "patches/lucide-react@1.41.0.patch"
+    "lucide-react@1.41.0": "patches/lucide-react@1.41.0.patch",
+    "@jsr/evex__linejs@3.6.14": "patches/@jsr%2Fevex__linejs@3.6.14.patch"
   },
   "main": "electron/main.mjs",
   "build": {
