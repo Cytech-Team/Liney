@@ -19,13 +19,16 @@ export type AuthEventHooks = {
  * no way to recover.
  */
 export function attachAuthEvents(client: LineClient, hooks: AuthEventHooks): void {
+  // LINEJS's token refresh assigns client.authToken before emitting, so compare
+  // with the last token seen here, not with the client's current one.
+  let last = LineJsAdapter.authToken(client);
   LineJsAdapter.on(client, "update:authtoken", (token: unknown) => {
     if (!hooks.active()) return;
-    const current = LineJsAdapter.authToken(client);
-    const next = resolveAccessToken(current, token);
+    const next = resolveAccessToken(last, token);
     // LINE can repeat the same token on many responses. Writing the keyring on
     // every response is a synchronous native call, so only persist real changes.
-    if (!next || next === current) return;
+    if (!next || next === last) return;
+    last = next;
     setAuthToken(client, next);
     hooks.onToken(next);
   });

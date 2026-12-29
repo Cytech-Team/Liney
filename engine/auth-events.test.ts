@@ -23,6 +23,21 @@ describe("auth events", () => {
     expect(tokens).toEqual(["rotated-token"]);
   });
 
+  test("persists a refresh that assigned the token before emitting", () => {
+    const { client, base } = fakeClient();
+    const tokens: string[] = [];
+    attachAuthEvents(client, {
+      active: () => true,
+      onToken: (token) => tokens.push(token),
+      onSessionEnded: () => {},
+    });
+
+    base.authToken = "refreshed-token";
+    base.emit("update:authtoken", "refreshed-token");
+
+    expect(tokens).toEqual(["refreshed-token"]);
+  });
+
   test("does not persist an unchanged or empty rotation", () => {
     const { client, base } = fakeClient();
     const tokens: string[] = [];
