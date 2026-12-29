@@ -4416,7 +4416,7 @@ function MainApp() {
           />
         ) : null}
         {imageViewerSrc && <ImageViewerOverlay src={imageViewerSrc} onClose={() => setImageViewerSrc(null)} />}
-        {albumsOpen && <LineAlbumsModal initialAlbum={albumTarget ?? undefined} onClose={() => { setAlbumsOpen(false); setAlbumTarget(null); }} />}
+        {albumsOpen && <LineAlbumsModal chats={activePool} initialAlbum={albumTarget ?? undefined} onClose={() => { setAlbumsOpen(false); setAlbumTarget(null); }} />}
         {profileTarget && (
           <UserProfileModal
             mid={profileTarget.mid}
