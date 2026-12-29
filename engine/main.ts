@@ -100,6 +100,7 @@ import { isLikelyBotChat } from "../src/lib/chat-bot";
 import { richAssetAuthHeaders } from "./rich-asset";
 import { callHistoryPreview, parseCallHistory } from "./call-history";
 import { previewEmojiFromRaw } from "./preview-emoji";
+import { contactsByDeletion } from "./deleted-friends";
 import { canonicalTalkOperationType, isLineServiceChatOperation } from "./talk-operation";
 import { talkReadStateForMessages } from "./talk-read-state";
 import { normalizeJsonValue } from "./serialization";
@@ -241,7 +242,10 @@ const leftChatIds = new Set<string>();
 
 /** Friends the user hid or removed. Persisted locally so cached lists never resurrect them. */
 function filterHiddenFriends<T extends { id?: unknown }>(friends: T[]): T[] {
-  const hidden = new Set(database.listHiddenItems(ACCOUNT_ID, "friend").map((item) => item.id));
+  const hidden = new Set([
+    ...database.listHiddenItems(ACCOUNT_ID, "friend"),
+    ...database.listHiddenItems(ACCOUNT_ID, "deleted-friend"),
+  ].map((item) => item.id));
   return hidden.size ? friends.filter((friend) => !hidden.has(String(friend?.id ?? ""))) : friends;
 }
 const CONTACT_WRITE_METHODS = new Set(["friend.rename", "friend.favorite", "friend.mute", "friend.hide", "friend.remove", "friend.block", "friend.unblock", "friend.add_by_id", "friend.add_by_mid", "friend.add_by_phone"]);
@@ -3027,8 +3031,17 @@ async function loadFriendsList(persist = true, canPersist: () => boolean = () =>
     const contact = raw?.contact ?? raw?.targetProfileDetail ?? raw;
     return { mid, raw, contact };
   }).filter(({ mid }) => mid.startsWith("u") && !hiddenFriendIds.has(mid));
+  const activeClient = client;
+  const { deleted, active } = await contactsByDeletion(contacts.map(({ mid }) => mid),
+    (mids) => LineJsAdapter.getContactsV2(activeClient, { mids }));
+  for (const mid of deleted) database.setHiddenItem(ACCOUNT_ID, "deleted-friend", mid, true);
+  for (const mid of active) database.setHiddenItem(ACCOUNT_ID, "deleted-friend", mid, false);
+  // The renderer keeps friends it already has, so it must be told which ones are gone.
+  if (deleted.length) emit({ type: "event.friends.deleted", mids: deleted });
+  const deletedIds = new Set(database.listHiddenItems(ACCOUNT_ID, "deleted-friend").map((item) => item.id));
   const friendsByMid = new Map<string, any>();
   for (const { mid, raw, contact } of contacts) {
+    if (deletedIds.has(mid)) continue;
     // Contact profile endpoints often omit favoriteTime entirely. Treat an
     // omitted field as unknown and retain the last known state; an explicit
     // zero remains authoritative so removing a Favorite still takes effect.

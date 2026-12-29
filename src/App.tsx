@@ -956,7 +956,7 @@ function MainApp() {
   const officialAccountChatsRef = useRef<Chat[] | null>(null);
   const officialAccountsLoadedRef = useRef(false);
   const [callHistory, setCallHistory] = useState<LiveCallHistoryResult[] | null>(usesEngineRuntime ? null : []);
-  const [listFilter, setListFilter] = useState<"all" | "unread" | "bots" | "pinned" | "favorites" | "hidden">("all");
+  const [listFilter, setListFilter] = useState<"all" | "unread" | "bots" | "pinned" | "favorites" | "hidden" | "groups">("all");
   const [markAllReadBusy, setMarkAllReadBusy] = useState(false);
   const [markAllReadProgress, setMarkAllReadProgress] = useState<{ done: number; total: number } | null>(null);
   const [localPins, setLocalPins] = useState<Record<string, number>>(() => {
@@ -1321,6 +1321,9 @@ function MainApp() {
         if (mode === "wallet" || mode === "encrypted-file" || mode === "session-only") {
           setStorageMode(mode);
         }
+      }
+      if (event.type === "event.friends.deleted" && Array.isArray(event.mids)) {
+        for (const mid of event.mids) dropFriendLocally(String(mid));
       }
       if (event.type === "event.chats.updated" && authenticatedRef.current && Array.isArray(event.chats)) {
         const kind = event.kind === "friends" ? "friends" : event.kind === "openchat" ? "openchat" : "talk";
@@ -2230,7 +2233,8 @@ function MainApp() {
   const visibleChats = useMemo(() => {
     const hasQuery = Boolean(query.trim());
     let items = section === "friends"
-      ? allFriends
+      // Groups come from the unfiltered list: a group with no history is still a group.
+      ? listFilter === "groups" ? (liveChats ?? []).filter((chat) => chat.kind === "group") : allFriends
       : section === "openchat"
       ? settings.openchat ? allChats.filter((chat) => chat.kind === "openchat") : []
       : section === "calls"
@@ -2269,7 +2273,7 @@ function MainApp() {
       items = items.filter((chat) => `${chat.name} ${chat.subtitle}`.toLocaleLowerCase("th").includes(needle));
     }
     return items;
-  }, [query, section, listFilter, allChats, allFriends, callChats, isBotChat, officialAccountChats, settings.openchat, hiddenChats]);
+  }, [query, section, listFilter, liveChats, allChats, allFriends, callChats, isBotChat, officialAccountChats, settings.openchat, hiddenChats]);
 
   const hiddenChatCount = useMemo(() => allChats.filter((chat) =>
     hiddenChats[chat.id] !== undefined && Number(chat.lastMessageTime ?? 0) <= hiddenChats[chat.id]).length,
@@ -4783,8 +4787,8 @@ function ChatList({
   query: string;
   onQuery: (value: string) => void;
   onSelect: (id: string) => void;
-  filter: "all" | "unread" | "bots" | "pinned" | "favorites" | "hidden";
-  onFilter: (filter: "all" | "unread" | "bots" | "pinned" | "favorites" | "hidden") => void;
+  filter: "all" | "unread" | "bots" | "pinned" | "favorites" | "hidden" | "groups";
+  onFilter: (filter: "all" | "unread" | "bots" | "pinned" | "favorites" | "hidden" | "groups") => void;
   onTogglePin: (id: string) => void;
   onLeaveGroup: (chat: Chat) => void;
   mutedIds: Set<string>;
@@ -4939,7 +4943,10 @@ function ChatList({
       <div className="list-filter-row" aria-label={t("กรองรายการ")}>
         <button type="button" className={`filter-chip ${filter === "all" ? "active" : ""}`} aria-pressed={filter === "all"} onClick={() => { onFilter("all"); setFilterMoreOpen(false); }}>{t("ทั้งหมด")}</button>
         {section === "friends" ? (
-          <button type="button" className={`filter-chip ${filter === "favorites" ? "active" : ""}`} aria-pressed={filter === "favorites"} onClick={() => { onFilter("favorites"); setFilterMoreOpen(false); }}><Star size={14} /> {t("รายการโปรด")}</button>
+          <>
+            <button type="button" className={`filter-chip ${filter === "favorites" ? "active" : ""}`} aria-pressed={filter === "favorites"} onClick={() => { onFilter("favorites"); setFilterMoreOpen(false); }}><Star size={14} /> {t("รายการโปรด")}</button>
+            <button type="button" className={`filter-chip ${filter === "groups" ? "active" : ""}`} aria-pressed={filter === "groups"} onClick={() => { onFilter("groups"); setFilterMoreOpen(false); }}>{t("กลุ่ม")}</button>
+          </>
         ) : (
           <>
             <button type="button" className={`filter-chip ${filter === "unread" ? "active" : ""}`} aria-pressed={filter === "unread"} onClick={() => { onFilter("unread"); setFilterMoreOpen(false); }}>{t("ยังไม่อ่าน")}</button>
