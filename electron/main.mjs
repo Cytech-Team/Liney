@@ -21,6 +21,7 @@ import { resolveUpdaterConfig } from "./updater-config.mjs";
 import {
   assetEntry, detectSystemPackage, parseLatestYml, selectLatestRelease, systemInstallCommand, updateAssetName,
 } from "./package-updater.mjs";
+import { relaunchAfterExit } from "./relaunch.mjs";
 import { channelFromManifest, resolveRuntimePaths } from "./runtime-paths.mjs";
 import { getFlatpakMigrationStatus, runPendingFlatpakMigration, scheduleFlatpakMigration } from "./flatpak-migration.mjs";
 import { isPermittedNavigation } from "./navigation.mjs";
@@ -470,7 +471,7 @@ async function installPackageUpdate() {
     throw error;
   }
   prepareUpdateRestart();
-  app.relaunch();
+  relaunchAfterExit();
   app.quit();
   return true;
 }
