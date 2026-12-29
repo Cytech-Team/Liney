@@ -5207,7 +5207,11 @@ function attachEvents(next: LineClient) {
     active,
     onToken: () => {
       authDiagnostics.record("auth.token.rotated");
-      void persistCredential(next).catch(() => undefined);
+      // LINEJS stores the new refresh token after emitting; saving now would
+      // write the old one back over it.
+      setImmediate(() => {
+        if (active()) void persistCredential(next).catch(() => undefined);
+      });
     },
     onSessionEnded: (reason) => {
       void handleRemoteSessionEnd(reason).catch(() => undefined);
