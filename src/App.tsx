@@ -350,7 +350,7 @@ type AppSettings = {
   notificationSound: boolean;
   callNotifications: boolean;
   callSound: boolean;
-  experimentalVideoCalls: boolean;
+  videoCalls: boolean;
   openchat: boolean;
   liveTalk: boolean;
   autoMedia: boolean;
@@ -386,7 +386,8 @@ const defaultSettings: AppSettings = {
   notificationSound: true,
   callNotifications: true,
   callSound: true,
-  experimentalVideoCalls: false,
+  // A new key: saved settings hold the old experimental switch as off.
+  videoCalls: true,
   openchat: true,
   liveTalk: false,
   autoMedia: true,
@@ -4433,7 +4434,7 @@ function MainApp() {
         callAvailable={callAvailable && activeChat.kind === "dm"}
           onCall={() => void startCall("AUDIO")}
           onVideoCall={() => void startCall("VIDEO")}
-          experimentalVideo={settings.experimentalVideoCalls}
+          videoCalls={settings.videoCalls}
         albumsAvailable={lineyEngine.isNative && authenticated && activeChat.kind !== "openchat"}
         onAlbums={() => { setAlbumTarget(null); setAlbumsOpen(true); }}
         onOpenAlbum={(album) => { setAlbumTarget(album); setAlbumsOpen(true); }}
@@ -4499,7 +4500,7 @@ function MainApp() {
             isFriend={profileIsFriend}
             canCall={profileCanCall}
             onMessage={profileCanMessage ? messageProfileTarget : undefined}
-            experimentalVideo={settings.experimentalVideoCalls}
+            videoCalls={settings.videoCalls}
             onVideoCall={() => { const peer = profileTarget.mid; setProfileTarget(null); void startCall("VIDEO", peer); }}
             onCall={() => { const peer = profileTarget.mid; setProfileTarget(null); void startCall("AUDIO", peer); }}
             onAddFriend={() => addFriendByMid(profileTarget.mid)}
@@ -4509,7 +4510,7 @@ function MainApp() {
         {notesRoom && <LineNotesModal homeId={notesRoom.id} title={notesRoom.title} onClose={() => setNotesRoom(null)} />}
         {managedChat && (managedChat.kind === "dm" || managedChat.kind === "group") && <LineChatManageModal room={{ id: managedChat.id, kind: managedChat.kind, name: managedChat.name }} friends={allFriends} onUpdated={() => loadLiveFriends()} onClose={() => setManagedChat(null)} />}
         {settingsOpen && <SettingsModal initialTab={settingsInitialTab} themeMode={themeMode} dark={dark} settings={settings} callAvailable={callAvailable} onLanguageChange={(value) => updateSetting("language", value)} onThemeMode={setThemeMode} onSetting={updateAppSettings} onSendKey={(value) => updateSetting("sendKey", value)} onDensity={(value) => updateSetting("density", value)} onRadius={(value) => updateSetting("radius", value)} onClearHistory={() => void clearLocalHistory()} onClearStickerCache={() => void clearStickerCache()} onFullSync={() => void startFullSync()} onDeviceChange={(key, value) => updateSetting(key, value)} onProfileChange={setProfile} onClose={() => setSettingsOpen(false)} />}
-        {callOpen && <CallModal chat={callChat} peer={callPeer} state={callState} muted={callMuted} microphoneAvailable={callMicrophoneAvailable} speakerAvailable={callSpeakerAvailable} error={callError} incomingSupported={callIncomingAvailable} outputDevices={callOutputs} outputTarget={callOutputTarget} onAccept={() => void acceptCall("AUDIO")} onAcceptVideo={() => void acceptCall("VIDEO")} experimentalVideo={settings.experimentalVideoCalls} videoEnabled={callVideoEnabled} cameraAvailable={callCameraAvailable} screenAvailable={callScreenShareAvailable} screenSharing={callScreenSharing} screenTargets={callScreenTargets} screenTarget={callScreenTarget} remoteVideoFrame={callRemoteVideoFrame} videoLive={callVideoLive} videoStalled={callVideoStalled} videoCapable={callVideoCapable} onToggleVideo={() => void toggleCallVideo()} onToggleScreen={() => void toggleCallScreenShare()} onScreenTarget={setCallScreenTarget} onReject={() => void rejectCall()} onMute={() => void toggleCallMute()} onOutput={(target) => void changeCallOutput(target)} onClose={() => void endCall()} />}
+        {callOpen && <CallModal chat={callChat} peer={callPeer} state={callState} muted={callMuted} microphoneAvailable={callMicrophoneAvailable} speakerAvailable={callSpeakerAvailable} error={callError} incomingSupported={callIncomingAvailable} outputDevices={callOutputs} outputTarget={callOutputTarget} onAccept={() => void acceptCall("AUDIO")} onAcceptVideo={() => void acceptCall("VIDEO")} videoCalls={settings.videoCalls} videoEnabled={callVideoEnabled} cameraAvailable={callCameraAvailable} screenAvailable={callScreenShareAvailable} screenSharing={callScreenSharing} screenTargets={callScreenTargets} screenTarget={callScreenTarget} remoteVideoFrame={callRemoteVideoFrame} videoLive={callVideoLive} videoStalled={callVideoStalled} videoCapable={callVideoCapable} onToggleVideo={() => void toggleCallVideo()} onToggleScreen={() => void toggleCallScreenShare()} onScreenTarget={setCallScreenTarget} onReject={() => void rejectCall()} onMute={() => void toggleCallMute()} onOutput={(target) => void changeCallOutput(target)} onClose={() => void endCall()} />}
         {usesEngineRuntime && authenticated && syncProgress.visible && (
           <FullSyncPopup
             progress={syncProgress}
@@ -5498,7 +5499,7 @@ function Conversation({
   callAvailable,
   onCall,
   onVideoCall,
-  experimentalVideo,
+  videoCalls,
   albumsAvailable,
   onAlbums,
   onOpenAlbum,
@@ -5558,7 +5559,7 @@ function Conversation({
   callAvailable: boolean;
   onCall: () => void;
   onVideoCall: () => void;
-  experimentalVideo: boolean;
+  videoCalls: boolean;
   albumsAvailable: boolean;
   onAlbums: () => void;
   onOpenAlbum: (album: { chatId: string; albumId: string; title: string }) => void;
@@ -6627,7 +6628,7 @@ function Conversation({
         <div className="header-actions" ref={headerActionsRef}>
           <button className="icon-button" type="button" onClick={() => { setSearchOpen(true); window.requestAnimationFrame(() => searchInputRef.current?.focus()); }} title={t("ค้นหาในแชต")} aria-label={t("ค้นหาในแชต")}><Search size={18} /></button>
           <button className="icon-button call-action" onClick={onCall} title={callAvailable ? t("โทรเสียง") : t("สายเสียงยังไม่พร้อม")} aria-label={t("โทรเสียง")} disabled={!canSend || !callAvailable}><Phone size={18} /></button>
-          <button className="icon-button video-action" onClick={onVideoCall} title={experimentalVideo ? t("วิดีโอคอล (ทดลอง)") : t("วิดีโอคอลยังไม่รองรับในเวอร์ชันนี้")} aria-label={experimentalVideo ? t("วิดีโอคอล (ทดลอง)") : t("วิดีโอคอลยังไม่รองรับในเวอร์ชันนี้")} disabled={!experimentalVideo || !callAvailable}><Video size={19} /></button>
+          <button className="icon-button video-action" onClick={onVideoCall} title={t("วิดีโอคอล")} aria-label={t("วิดีโอคอล")} disabled={!videoCalls || !callAvailable}><Video size={19} /></button>
           {(albumsAvailable || notesAvailable || manageAvailable || (canSend && (chat.kind === "group" || chat.kind === "openchat"))) ? (
             <div className="conversation-more">
               <button className="icon-button more-action" type="button" onClick={() => setHeaderMenuOpen((open) => !open)} aria-label={t("ตัวเลือกเพิ่มเติมของแชต")} aria-haspopup="menu" aria-expanded={headerMenuOpen} title={t("ตัวเลือกเพิ่มเติม")}><Ellipsis size={20} /></button>
@@ -7367,7 +7368,7 @@ function UserProfileModal({
   fallbackAvatarUrl,
   isFriend = false,
   canCall = false,
-  experimentalVideo = false,
+  videoCalls = false,
   onMessage,
   onCall,
   onVideoCall,
@@ -7379,7 +7380,7 @@ function UserProfileModal({
   fallbackAvatarUrl?: string;
   isFriend?: boolean;
   canCall?: boolean;
-  experimentalVideo?: boolean;
+  videoCalls?: boolean;
   onMessage?: () => void;
   onCall?: () => void;
   onVideoCall?: () => void;
@@ -7458,7 +7459,7 @@ function UserProfileModal({
           <div className="user-profile-actions user-profile-primary-actions">
             {onMessage ? <button type="button" className="liney-button liney-button-primary" onClick={onMessage}><MessageCircle size={15} /> {t("ส่งข้อความ")}</button> : null}
             {canCall ? <button type="button" className="liney-button liney-button-primary" onClick={() => onCall?.()}><Phone size={15} /> {t("โทรเสียง")}</button> : null}
-            {canCall ? <button type="button" className="liney-button liney-button-secondary" disabled={!experimentalVideo} onClick={onVideoCall} title={experimentalVideo ? t("วิดีโอคอล (ทดลอง)") : t("วิดีโอคอลยังไม่รองรับในเวอร์ชันนี้")}><Video size={16} /> {t("วิดีโอคอล")}</button> : null}
+            {canCall ? <button type="button" className="liney-button liney-button-secondary" disabled={!videoCalls} onClick={onVideoCall} title={videoCalls ? t("วิดีโอคอล") : t("ปิดวิดีโอคอลอยู่ในตั้งค่าการโทร")}><Video size={16} /> {t("วิดีโอคอล")}</button> : null}
             {canAddFriend ? (
               <button type="button" className="liney-button liney-button-secondary" disabled={friendBusy || friendAdded} onClick={() => void addFriend()}>
                 {friendBusy ? <LoaderCircle size={15} className="spin" /> : <UserRoundPlus size={15} />}
@@ -8789,8 +8790,8 @@ function CallSettings({ available, settings, onSetting, onDeviceChange }: {
           {missingOutput && <span className="settings-device-warning">{t("อุปกรณ์ที่บันทึกไว้ไม่พร้อมใช้งาน · จะใช้ค่าเริ่มต้นของระบบ")}</span>}
         </div>
       </SettingRow>
-      <SettingRow title={t("วิดีโอคอล (ทดลอง)")} subtitle={t("เปิดปุ่มวิดีโอ กล้อง และแชร์หน้าจอในสาย 1:1 ยังไม่ผ่านการทดสอบกับอุปกรณ์จริงครบทุกกรณี")}><Toggle checked={settings.experimentalVideoCalls} onChange={(checked) => onSetting("experimentalVideoCalls", checked)} /></SettingRow>
-      <SettingRow title={t("กล้อง")} subtitle={t("ใช้เมื่อเปิดวิดีโอคอล (ทดลอง)")}>
+      <SettingRow title={t("วิดีโอคอล")} subtitle={t("เปิดปุ่มวิดีโอ กล้อง และแชร์หน้าจอในสาย 1:1")}><Toggle checked={settings.videoCalls} onChange={(checked) => onSetting("videoCalls", checked)} /></SettingRow>
+      <SettingRow title={t("กล้อง")} subtitle={t("ใช้เมื่อเปิดวิดีโอคอล")}>
         <div className="settings-device-control">
           <select
             className="settings-select"
@@ -9123,7 +9124,7 @@ function CallModal({
   outputTarget,
   onAccept,
   onAcceptVideo,
-  experimentalVideo,
+  videoCalls,
   videoEnabled,
   cameraAvailable,
   screenAvailable,
@@ -9154,7 +9155,7 @@ function CallModal({
   outputTarget: string;
   onAccept: () => void;
   onAcceptVideo: () => void;
-  experimentalVideo: boolean;
+  videoCalls: boolean;
   videoEnabled: boolean;
   cameraAvailable: boolean;
   screenAvailable: boolean;
@@ -9197,7 +9198,7 @@ function CallModal({
   return <motion.div className="call-backdrop" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
     <motion.div className="call-card" initial={{ scale: .94, y: 16 }} animate={{ scale: 1, y: 0 }} exit={{ scale: .96, y: 10 }}>
       <button className="call-expand" type="button" aria-label={t("ปิดหน้าต่าง")} onClick={onClose}><Maximize2 size={16}/></button>
-      {experimentalVideo && videoLive ? <>{videoStalled ? <Avatar chat={chat} size="large" /> : null}<canvas className="call-remote-video" ref={attachVideoCanvas} style={videoStalled ? { display: "none" } : undefined} aria-label={t("วิดีโอจากอีกฝั่ง")} /></> : experimentalVideo && remoteVideoFrame ? <img className="call-remote-video" src={remoteVideoFrame} alt={t("วิดีโอจากอีกฝั่ง")} /> : <Avatar chat={chat} size="large" />}
+      {videoCalls && videoLive ? <>{videoStalled ? <Avatar chat={chat} size="large" /> : null}<canvas className="call-remote-video" ref={attachVideoCanvas} style={videoStalled ? { display: "none" } : undefined} aria-label={t("วิดีโอจากอีกฝั่ง")} /></> : videoCalls && remoteVideoFrame ? <img className="call-remote-video" src={remoteVideoFrame} alt={t("วิดีโอจากอีกฝั่ง")} /> : <Avatar chat={chat} size="large" />}
       <h2>{peerLabel}</h2>
       <p>{status}</p>
       {error ? <div className="call-note call-error" role="status" aria-live="polite">{td(error)}</div> : null}
@@ -9206,7 +9207,7 @@ function CallModal({
         <div className="call-actions">
           <button className="hangup" type="button" onClick={onReject}><Phone size={20}/><span>{t("ปฏิเสธ")}</span></button>
           <button type="button" disabled={!incomingSupported} title={incomingSupported ? t("รับเป็นสายเสียง") : t("ระบบรับสายยังไม่พร้อมบนเครื่องนี้")} onClick={onAccept}><Phone size={20}/><span>{incomingSupported ? t("รับเสียง") : t("รับสายยังไม่พร้อม")}</span></button>
-          <button type="button" disabled={!experimentalVideo || !incomingSupported} title={experimentalVideo ? t("รับเป็นวิดีโอคอล") : t("วิดีโอคอลยังไม่รองรับในเวอร์ชันนี้")} onClick={onAcceptVideo}><Video size={20}/><span>{t("รับวิดีโอ")}</span></button>
+          <button type="button" disabled={!videoCalls || !incomingSupported} title={videoCalls ? t("รับเป็นวิดีโอคอล") : t("ปิดวิดีโอคอลอยู่ในตั้งค่าการโทร")} onClick={onAcceptVideo}><Video size={20}/><span>{t("รับวิดีโอ")}</span></button>
         </div>
       ) : state === "failed" || state === "ended" ? (
         <button className="secondary-button" type="button" onClick={onClose}>{t("ปิด")}</button>
@@ -9227,7 +9228,7 @@ function CallModal({
               {outputDevices.map((device) => <option key={device.id} value={device.id}>{device.description || device.name}</option>)}
             </select>
           </label>
-          {experimentalVideo && state === "in-call" ? <>
+          {videoCalls && state === "in-call" ? <>
             <button type="button" className={videoEnabled ? "active" : ""} disabled={!cameraAvailable || !(videoCapable || videoLive)} title={!(videoCapable || videoLive) ? t("LINE ยังไม่ได้เปิดช่องวิดีโอสำหรับสายนี้") : cameraAvailable ? (videoEnabled ? t("ปิดกล้อง") : t("เปิดกล้อง")) : t("ไม่พบกล้อง · สายยังทำงานต่อได้")} onClick={onToggleVideo}><Video size={19}/><span>{cameraAvailable ? (videoEnabled ? t("ปิดกล้อง") : t("เปิดกล้อง")) : t("ไม่มีกล้อง")}</span></button>
             <button type="button" className={screenSharing ? "active" : ""} disabled={!(videoLive || (screenAvailable && videoCapable))} title={!(videoCapable || videoLive) ? t("LINE ยังไม่ได้เปิดช่องวิดีโอสำหรับสายนี้") : screenAvailable || videoLive ? (screenSharing ? t("หยุดแชร์หน้าจอ") : t("แชร์หน้าจอ")) : t("แชร์หน้าจอไม่ได้บนระบบนี้")} onClick={onToggleScreen}><Maximize2 size={19}/><span>{screenSharing ? t("หยุดแชร์") : t("แชร์จอ")}</span></button>
             {!videoLive && screenAvailable && screenTargets.length > 1 && !screenSharing ? <label className="call-device-picker" title={t("เลือกหน้าจอที่จะแชร์")}><span>{screenTargets.find((target) => target.id === screenTarget)?.name ?? t("หน้าจอ")}</span><select aria-label={t("เลือกหน้าจอที่จะแชร์")} value={screenTarget} onChange={(event) => onScreenTarget(event.target.value)}>{screenTargets.map((target) => <option key={target.id} value={target.id}>{target.name}</option>)}</select></label> : null}
@@ -9235,7 +9236,7 @@ function CallModal({
           <button className="hangup" type="button" onClick={onClose}><Phone size={20}/><span>{t("วางสาย")}</span></button>
         </div>
       )}
-      {experimentalVideo && state === "in-call" && !videoCapable && !videoLive ? <div className="call-note">{t("LINE ยังไม่ได้เปิดช่องวิดีโอสำหรับสายนี้")}</div> : null}
+      {videoCalls && state === "in-call" && !videoCapable && !videoLive ? <div className="call-note">{t("LINE ยังไม่ได้เปิดช่องวิดีโอสำหรับสายนี้")}</div> : null}
 
       <div className="call-note">
         {state === "incoming"

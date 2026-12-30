@@ -1,7 +1,7 @@
 # Liney 1.3.51
 
 ## Added
-- Experimental one-to-one video calls with the LINE phone app: see the other side's camera or shared screen, and send your camera or screen. Turn it on in Settings → Calls → Video call (experimental).
+- One-to-one video calls with the LINE phone app: see the other side's camera or shared screen, and send your camera or screen. On by default; the switch is in Settings → Calls.
 - The sign-in page has a switch to start Liney with the system.
 
 ## Known limits

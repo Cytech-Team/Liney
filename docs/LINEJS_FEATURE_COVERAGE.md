@@ -38,11 +38,11 @@ exists behind `LineJsAdapter`; "UI" means the React app exposes it.
 Everything marked "best effort" falls back to local state if LINE rejects the call. None of the new
 server calls have been exercised against a live account.
 
-## Video calls (experimental, off by default)
+## Video calls (on by default)
 
-Audio 1:1 calls are wired end to end, including answering incoming calls. Video is available behind **Settings > Calls > Video call (experimental)**, which is off by default:
+Audio 1:1 calls are wired end to end, including answering incoming calls. Video is on by default, with a switch at **Settings > Calls**:
 
 - Device selection: **Settings > Calls** exposes microphone, speaker and camera choices. `call.setInput`, `call.setOutput` and `call.setCamera` are applied before the next call, and the selections are persisted as `callInputDevice` / `callOutputDevice` / `callCameraDevice` with matching `*Auto` flags. Camera enumeration keeps capture nodes only (`/dev/videoN` whose sysfs `index` is 0), so UVC metadata nodes are not offered.
 - Enabled by the switch: the chat-header and profile video buttons, the in-call camera toggle and screen share.
 - Since 1.3.51 one-to-one video runs on Liney's LINEJS patch: VP8 in LINE's EVS3 wrapper over SRTP, both directions. The phone's shared screen arrives over the data channel. Our screen goes out as ordinary call video, and turning the camera off sends a still picture with a crossed-out camera.
-- Verification: outgoing video calls from Liney to LINE for Android were exercised live. Answering an incoming video call and group video are not verified, so video stays opt-in.
+- Verification: outgoing video calls from Liney to LINE for Android were exercised live. Answering an incoming video call and group video are not verified, so treat those as untested.
