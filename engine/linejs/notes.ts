@@ -54,17 +54,19 @@ function projectPost(value: unknown, homeId: string, selfMid?: string): NotePost
   const info = object(record.postInfo);
   const content = object(record.contents);
   const writer = object(info.writer);
+  // Group Notes name the writer in userInfo; keep the older shapes for OpenChat.
+  const user = object(record.userInfo);
   const postId = String(info.postId ?? record.postId ?? "");
   if (!postId) return null;
   const created = Number(info.createdTime ?? record.createdTime);
   const likes = Number(info.likeCount ?? record.likeCount);
   const comments = Number(info.commentCount ?? record.commentCount);
-  const writerMid = String(info.writerMid ?? info.authorMid ?? writer.mid ?? record.writerMid ?? "");
+  const writerMid = String(user.writerMid ?? user.mid ?? info.writerMid ?? info.authorMid ?? writer.mid ?? record.writerMid ?? "");
   return {
     postId,
     homeId,
     text: String(content.text ?? record.text ?? ""),
-    author: String(info.writerName ?? writer.displayName ?? record.writerName ?? writerMid ?? "สมาชิก"),
+    author: String(user.nickname ?? info.writerName ?? writer.displayName ?? record.writerName ?? writerMid ?? "สมาชิก"),
     ...(Number.isFinite(created) ? { createdTime: created } : {}),
     ...(Number.isFinite(likes) ? { likeCount: likes } : {}),
     ...(Number.isFinite(comments) ? { commentCount: comments } : {}),
@@ -75,12 +77,17 @@ function projectPost(value: unknown, homeId: string, selfMid?: string): NotePost
 
 export function projectNoteList(result: unknown, homeId: string, selfMid?: string): { posts: NotePost[]; nextPostId?: string; updatedTime?: number } {
   const data = object(result);
-  const candidate = [data.posts, data.postList, data.homePosts, object(data.homePostList).posts, object(data.timeline).posts].find(Array.isArray);
+  const feeds = Array.isArray(data.feeds) ? data.feeds.map((feed) => object(feed).post) : undefined;
+  // A room without Notes answers with homeInfo and no list at all.
+  const candidate = [feeds, data.posts, data.postList, data.homePosts, object(data.homePostList).posts, object(data.timeline).posts].find(Array.isArray)
+    ?? (data.homeInfo ? [] : undefined);
   if (!candidate) {
     throw new Error("Unsupported LINE Note response format");
   }
   const posts = (candidate as unknown[]).map((item) => projectPost(item, homeId, selfMid)).filter((item): item is NotePost => item !== null);
-  const next = String(data.nextPostId ?? data.nextCursor ?? "");
+  // The next page needs both values from scrollInfo, so the cursor carries them together.
+  const scroll = object(data.scrollInfo);
+  const next = scroll.postId && scroll.updatedTime ? `${scroll.postId}:${scroll.updatedTime}` : String(data.nextPostId ?? data.nextCursor ?? "");
   const updatedTime = Number(data.updatedTime);
   return {
     posts,
@@ -89,11 +96,13 @@ export function projectNoteList(result: unknown, homeId: string, selfMid?: strin
   };
 }
 
-export async function listNotes(client: NoteClient, homeId: string, postId?: string) {
+export async function listNotes(client: NoteClient, homeId: string, cursor?: string) {
   const room = noteRoomId(homeId);
+  const [postId, updatedTime] = cursor ? String(cursor).split(":") : [];
   const result = checkedResponse(await client.base.timeline.listPost({
     homeId: room,
     ...(postId ? { postId: notePostId(postId) } : {}),
+    ...(Number(updatedTime) > 0 ? { updatedTime: Number(updatedTime) } : {}),
     sourceType: "TALKROOM",
   }));
   return projectNoteList(result, room, client.base.profile?.mid);
@@ -102,7 +111,7 @@ export async function listNotes(client: NoteClient, homeId: string, postId?: str
 export async function getNote(client: NoteClient, homeId: string, postId: string) {
   const room = noteRoomId(homeId);
   const result = checkedResponse(await client.base.timeline.getPost({ homeId: room, postId: notePostId(postId) }));
-  const post = projectPost(result.post ?? result, room, client.base.profile?.mid);
+  const post = projectPost(object(result.feed).post ?? result.post ?? result, room, client.base.profile?.mid);
   if (!post) throw new Error("LINE did not return a Note post");
   return post;
 }

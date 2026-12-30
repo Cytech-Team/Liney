@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
-  noteRoomId, notePostId, projectNoteList, listNotes, createNote, updateNote, deleteNote, likeNote, commentNote,
+  noteRoomId, notePostId, projectNoteList, listNotes, getNote, createNote, updateNote, deleteNote, likeNote, commentNote,
 } from "./notes";
 
 const room = `c${"a".repeat(32)}`;
@@ -67,6 +67,18 @@ describe("LINE Note operations", () => {
     expect(calls[3].params).toMatchObject({ homeId: room, contentId: "post-1", commentText: "comment" });
   });
 
+  test("reads group Notes from feeds, with a two-part page cursor", async () => {
+    const post = { userInfo: { writerMid: "u-self", nickname: "Nam" }, postInfo: { postId: "post-1", createdTime: 5 }, contents: { text: "hello" } };
+    const page = projectNoteList({ feeds: [{ post }], scrollInfo: { postId: "post-1", updatedTime: 7 } }, room, "u-self");
+    expect(page.posts[0]).toMatchObject({ postId: "post-1", author: "Nam", text: "hello", canEdit: true });
+    expect(page.nextPostId).toBe("post-1:7");
+    const { client, calls } = fakeClient();
+    await listNotes(client, room, page.nextPostId);
+    expect(calls[0]?.params).toMatchObject({ postId: "post-1", updatedTime: 7 });
+    client.base.timeline.getPost = async () => ({ code: 0, result: { feed: { post } } });
+    expect((await getNote(client, room, "post-1")).text).toBe("hello");
+    expect(projectNoteList({ homeInfo: {} }, room).posts).toEqual([]);
+  });
   test("never treats incompatible response formats as successful empty feed", () => {
     expect(() => projectNoteList({ other: [] }, room)).toThrow("Unsupported LINE Note response");
   });
