@@ -88,6 +88,22 @@ for payload in deb rpm; do
   grep -q '"available":' "$PACKAGE_ROOT/${payload}-keyring.json"
 done
 
+# Nothing shipped may be group/world-writable: these files are root-owned under /opt.
+assert_not_shared_writable() {
+  local writable
+  writable="$(find "$1" -perm /022 ! -type l -print)"
+  if [[ -n "$writable" ]]; then
+    echo "$2 payload has group/world-writable entries:" >&2
+    head -n 20 <<<"$writable" >&2
+    exit 1
+  fi
+}
+mkdir -p "$PACKAGE_ROOT/pacman"
+bsdtar -xpf "$PACMAN" -C "$PACKAGE_ROOT/pacman"
+assert_not_shared_writable "$PACKAGE_ROOT/pacman/opt" pacman
+assert_not_shared_writable "$PACKAGE_ROOT/deb/opt" deb
+assert_not_shared_writable "$PACKAGE_ROOT/rpm/opt" rpm
+
 run_smoke() {
   local label="$1"
   local logfile="$PACKAGE_ROOT/${label}.log"
@@ -135,6 +151,7 @@ mkdir -p "$PACKAGE_ROOT/appimage"
   cd "$PACKAGE_ROOT/appimage"
   "$APPIMAGE" --appimage-extract >/dev/null
 )
+assert_not_shared_writable "$PACKAGE_ROOT/appimage/squashfs-root" AppImage
 run_smoke appimage "$PACKAGE_ROOT/appimage/squashfs-root/${EXECUTABLE}"
 
 # Exercise the executable and resources from the actual DEB archive without
