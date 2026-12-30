@@ -8960,6 +8960,7 @@ function formatSendError(value: unknown): string {
   ) {
     return "ต้องซิงก์คีย์ E2EE กับมือถือก่อนส่ง — กด “รับคีย์ E2EE จากมือถือ” แล้วสแกน QR ด้วย LINE บัญชีเดียวกัน";
   }
+  if (raw.includes("NOT_A_MEMBER")) return "คุณไม่ได้อยู่ในกลุ่มนี้แล้ว จึงส่งข้อความไม่ได้";
   return raw.length > 180 ? raw.slice(0, 177) + "…" : raw;
 }
 

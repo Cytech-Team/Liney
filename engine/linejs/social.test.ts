@@ -93,6 +93,17 @@ describe("LINE group and friend commands", () => {
     (client as any).base.talk.deleteSelfFromChat = async () => { throw new Error("boom"); };
     await expect(leaveGroup(client, chatId)).rejects.toThrow("boom");
   });
+  test("a failed leave counts as left only when LINE no longer lists the group", async () => {
+    const { client } = fakeClient();
+    const talk = (client as any).base.talk;
+    talk.deleteSelfFromChat = async () => { throw new Error('{"code":"ILLEGAL_ARGUMENT"}'); };
+    talk.getAllChatMids = async () => ({ memberChatMids: [], invitedChatMids: [] });
+    expect(await leaveGroup(client, chatId)).toEqual({ left: true, alreadyGone: true });
+    talk.getAllChatMids = async () => ({ memberChatMids: [chatId], invitedChatMids: [] });
+    await expect(leaveGroup(client, chatId)).rejects.toThrow("ILLEGAL_ARGUMENT");
+    talk.getAllChatMids = async () => ({});
+    await expect(leaveGroup(client, chatId)).rejects.toThrow("ILLEGAL_ARGUMENT");
+  });
   test("leaving a group uses reqSeq and accepts legacy rooms", async () => {
     const { client, calls } = fakeClient();
     await leaveGroup(client, chatId);
