@@ -63,10 +63,24 @@ export async function leaveGroup(client: Client, roomId: string) {
   } catch (error) {
     // LINE answers EMPTY_GROUP when the group no longer has members (everyone else left, or we were removed):
     // there is nothing left to leave, so let the caller forget the stale local room (seen live).
-    if (/EMPTY_GROUP/.test(String((error as Error)?.message ?? error))) return { left: true, alreadyGone: true };
+    if (/EMPTY_GROUP|NOT_A_MEMBER/.test(String((error as Error)?.message ?? error))) return { left: true, alreadyGone: true };
+    // Ghost groups can also answer a vague ILLEGAL_ARGUMENT, so ask LINE whether we are still in it.
+    if (await isGoneGroup(base.talk, chatMid)) return { left: true, alreadyGone: true };
     throw error;
   }
   return { left: true };
+}
+// Only "c" groups: legacy "r" rooms are not known to appear in the membership list.
+async function isGoneGroup(talk: any, chatMid: string): Promise<boolean> {
+  if (!chatMid.startsWith("c")) return false;
+  try {
+    const res = await talk.getAllChatMids({ request: { withMemberChats: true, withInvitedChats: true }, syncReason: "UNSPECIFIED" });
+    const { memberChatMids, invitedChatMids } = res ?? {};
+    if (!Array.isArray(memberChatMids) || !Array.isArray(invitedChatMids)) return false;
+    return !memberChatMids.includes(chatMid) && !invitedChatMids.includes(chatMid);
+  } catch {
+    return false;
+  }
 }
 function squareMemberRevision(value: unknown): number | bigint {
   if (typeof value === "bigint" && value >= 0n) return value;
