@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
 // The video code lives in the patched LINEJS package; these paths are not exported by name.
 import { buildKeyframeRequests, packetizeVp8, buildResendRequest, FrameOrder, LossTracker, protectRtcp, VideoAssembler, VideoProbe, videoEntry } from "../node_modules/@evex/linejs/client/features/call/planet/video_probe.js";
+import { buildPdtp, parsePdtp, ShareReceiver, varint } from "../node_modules/@evex/linejs/client/features/call/planet/share_receive.js";
+import { buildVideoControl } from "../node_modules/@evex/linejs/client/features/call/planet/transport.js";
 import { decodeNativeSetupOffer, packNativeAnswer, packNativeSetupOffer } from "../node_modules/@evex/linejs/client/features/call/planet/schema.js";
 import { derivePlanetMediaStreamKeying } from "../node_modules/@evex/linejs/client/features/call/planet/crypto.js";
 import { buildRtp, deriveSrtpContext, parseRtp, srtpDecrypt, srtpEncrypt } from "../node_modules/@evex/linejs/client/features/call/srtp.js";
@@ -19,7 +21,7 @@ describe("1:1 video", () => {
       expect(videoEntry(pack(material, { video: true }))?.enabled).toBe(1);
       const dataEnabled = (bytes: Uint8Array) => decodeNativeSetupOffer(bytes).media.find((m) => m.name === "D")?.enabled;
       expect(dataEnabled(pack(material))).toBe(1);
-      expect(dataEnabled(pack(material, { video: true }))).toBe(0);
+      expect(dataEnabled(pack(material, { video: true }))).toBe(1);
     }
   });
 
@@ -175,4 +177,36 @@ describe("camera send", () => {
     expect([packet.ssrc, packet.payloadType]).toEqual([212, 97]);
     expect(new VideoAssembler().push({ seq: packet.seq, timestamp: 1, payload: packet.payload })?.data).toEqual(data);
   });
+});
+
+describe("screen share receive", () => {
+  test("rebuilds the shared screen from the data channel and acknowledges it", async () => {
+    const sendSecret = new Uint8Array(30).fill(9);
+    const sent: Uint8Array[] = [];
+    const frames: { data: Uint8Array; key: boolean }[] = [];
+    const receiver = new ShareReceiver([material.mediaSecret], { payloadType: 98, ssrc: 222, sendBaseFor: () => sendSecret, send: (wire: Uint8Array) => sent.push(wire) }, () => {}, (frame: { data: Uint8Array; key: boolean }) => frames.push(frame));
+    const vp8 = Uint8Array.from([0x10, 0, 0, 0x9d, 0x01, 0x2a, 1, 2, 3, 4]);
+    // The phone's first fragment: layer byte, resolution byte, then the two extensions and no 3-byte length.
+    const fragment = Buffer.from([0xbe, 0, 1, 0x10, 0x23, 5, 2, 0, 9, 9, 0x84, 0, 0, 0, 13, ...vp8]);
+    const inbound = await deriveSrtpContext(derivePlanetMediaStreamKeying(material.mediaSecret, "DATA"));
+    // stream 4, flags "first and last" (each with a bare number), offset, length, bytes
+    const chunk = Buffer.concat([varint(4), Buffer.from([0x0c, 0, 0]), varint(0), varint(fragment.length), fragment]);
+    const payload = buildPdtp(0, "PLANET", 1, chunk);
+    for (const seq of [0, 1]) receiver.take(await srtpEncrypt(inbound, buildRtp({ payloadType: 98, seq, timestamp: 1, ssrc: 122, payload, marker: true })));
+    await receiver.finish();
+    expect(frames).toEqual([{ data: vp8, key: true, rotation: 0 } as never]); // the retransmission adds nothing
+    const context = await deriveSrtpContext(derivePlanetMediaStreamKeying(sendSecret, "DATA"));
+    const reply = parseRtp(await srtpDecrypt(context, sent[0]!));
+    expect([reply.ssrc, reply.payloadType]).toEqual([222, 98]);
+    const ack = parsePdtp(reply.payload, reply.seq);
+    expect([ack.service, ack.eliciting]).toEqual(["", false]);
+  });
+});
+
+describe("video stream control", () => {
+  test("carries the action and stream ids where the phone reads them", () => {
+    expect([...buildVideoControl(3, [212], "u1")]).toEqual([0, 1, 0, 0, 0, 21, 0, 0, 0, 3, 0, 1, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 212, 0, 3, 117, 49, 0]);
+    expect(buildVideoControl(1, [112, 212], "u1").length).toBe(33);
+  });
+
 });

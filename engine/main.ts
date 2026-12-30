@@ -8286,6 +8286,11 @@ async function handle(request: any) {
       emit({ id, ok: true, result: { sent: callManager.sendCameraFrame(request?.params?.vp8, Boolean(request?.params?.keyframe)) } });
       return;
     }
+    if (method === "call.requestVideoKeyframe") {
+      callManager.requestVideoKeyframe();
+      emit({ id, ok: true, result: {} });
+      return;
+    }
     if (method === "call.setVideo") {
       const result = await callManager.setVideoEnabled(Boolean(request?.params?.enabled));
       emit({ id, ok: true, result });

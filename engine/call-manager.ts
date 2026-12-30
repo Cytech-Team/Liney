@@ -1742,6 +1742,11 @@ export class CallManager {
     return planet?.sendVideoFrame?.({ data: vp8, key: keyframe }) ?? false;
   }
 
+  /** The renderer's decoder broke on a frame that arrived whole, so no lost packet would ask for a new one. */
+  requestVideoKeyframe(): void {
+    (this.activeTransport as { planet?: { requestVideoKeyframe?: () => void } } | null)?.planet?.requestVideoKeyframe?.();
+  }
+
   /** VP8 frames from the patched LINEJS transport; the renderer decodes them. */
   private forwardVideoFrames(planet: unknown, callId: string): void {
     const source = planet as { onVideoFrame?: (handler: (frame: { data: Uint8Array; key: boolean; rotation: number }) => void) => void };

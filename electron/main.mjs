@@ -2,7 +2,7 @@
  * Liney Electron shell. React UI and LINEJS are reused verbatim.
  * This is an isolated preview until live session, packaging and security QA pass.
  */
-import { app, BrowserWindow, ipcMain, dialog, Notification, shell, clipboard, ClipboardItem, Menu, Tray, protocol, net, session, nativeImage } from "electron";
+import { app, BrowserWindow, ipcMain, dialog, Notification, shell, clipboard, ClipboardItem, Menu, Tray, protocol, net, session, nativeImage, desktopCapturer } from "electron";
 import updater from "electron-updater";
 const { autoUpdater } = updater;
 import { Worker } from "node:worker_threads";
@@ -1040,6 +1040,15 @@ app.whenReady().then(async()=>{
   if (!primaryInstance) return;
   // Keep standard Edit roles for native text controls; the menu bar remains hidden per window.
   installNativeEditMenu(Menu, { onQuit: quitApp });
+  // Screen share in a call. On Wayland the system shows its own picker and returns the choice.
+  // shortcut: on X11 this shares the first screen; offer a picker when someone needs another one.
+  session.defaultSession.setDisplayMediaRequestHandler((_request, callback) => {
+    // An empty answer refuses the request, and Electron may throw while doing so.
+    const answer = (streams) => { try { callback(streams); } catch { /* refused */ } };
+    desktopCapturer.getSources({ types: ["screen", "window"] })
+      .then(([source]) => answer(source ? { video: source } : {}))
+      .catch(() => answer({}));
+  });
   // Without a will-download handler Electron cancels renderer downloads, so
   // "Save image" from the viewer and editor silently did nothing. Write them
   // to the user's Downloads folder with a non-clobbering name.

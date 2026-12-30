@@ -105,7 +105,7 @@ import { chatPreviewParts } from "./lib/chat-preview";
 import { canLeaveChatFromList } from "./lib/chat-context-menu";
 import { buildMentionMetadata, mentionQueryAt, parseMessageMentions, type MentionCandidate, type MentionOption, type MessageMention } from "./lib/mentions";
 import { pendingNotificationJump } from "./lib/notification-jump";
-import { startCamera, stopCamera } from "./lib/vp8-camera";
+import { showCameraOff, startCamera, startScreen, stopCamera } from "./lib/vp8-camera";
 import { attachVideoCanvas, onVideoDecodeError, pushVideoFrame, resetVideoPlayer } from "./lib/vp8-player";
 import { MarketingSite, type MarketingView } from "./marketing/MarketingSite";
 import {
@@ -255,7 +255,7 @@ type CallHardwareStatus = {
   speaker?: { available?: boolean; backend?: string };
   screenShare?: { available?: boolean; backend?: string };
 };
-type ProfileResult = { displayName?: string; mid?: string; pictureStatus?: string; statusMessage?: string };
+type ProfileResult = { displayName?: string; mid?: string; pictureStatus?: string; statusMessage?: string; avatarUrl?: string };
 type ClientIdentityResult = { displayName?: string; modelName?: string; systemName?: string; platform?: string; channel?: string; device?: string };
 const RECENT_STICKER_PACK_ID = "__recent__";
 type RecentSticker = { packageId: string; stickerId: string; version: string; option?: string; owned: boolean };
@@ -918,8 +918,22 @@ function MainApp() {
   const callVideoLiveRef = useRef(false);
   useEffect(() => onVideoDecodeError((reason) => {
     setCallError(translateText(settingsRef.current.language, "รับภาพวิดีโอจากอีกฝั่งไม่สำเร็จ · {{reason}}", { reason }));
-  }), []);
+  }, () => { void lineyEngine.request("call.requestVideoKeyframe", {}, 5_000).catch(() => {}); }), []);
+  // The other side turning its camera off only stops the pictures, so a short silence means off.
+  const [callVideoStalled, setCallVideoStalled] = useState(false);
+  const videoStallTimer = useRef<number | undefined>(undefined);
+  const sendVideoFrame = (vp8: Uint8Array, keyframe: boolean) => {
+    void lineyEngine.request("call.sendVideoFrame", { vp8, keyframe }, 5_000).catch(() => {});
+  };
+  // Camera or screen off: the other side gets our picture with a crossed-out camera instead of a frozen one.
+  const stopSendingVideo = () => {
+    void showCameraOff(async () => profile?.avatarUrl
+      ? (await lineyEngine.request<{ dataUrl?: string }>("asset.preview", { url: profile.avatarUrl }, 25_000))?.dataUrl
+      : undefined, sendVideoFrame);
+  };
   const clearLiveVideo = () => {
+    window.clearTimeout(videoStallTimer.current);
+    setCallVideoStalled(false);
     stopCamera();
     resetVideoPlayer();
     callVideoLiveRef.current = false;
@@ -2023,6 +2037,9 @@ function MainApp() {
         if (frame.startsWith("data:image/png;base64,")) setCallRemoteVideoFrame(frame);
         if (event.vp8 instanceof Uint8Array) {
           pushVideoFrame(event.vp8, Boolean(event.keyframe), Number(event.rotation) || 0);
+          window.clearTimeout(videoStallTimer.current);
+          videoStallTimer.current = window.setTimeout(() => setCallVideoStalled(true), 2_500);
+          setCallVideoStalled(false);
           // Nothing can be drawn before a keyframe, so keep the avatar until one arrives.
           if (!callVideoLiveRef.current && event.keyframe) {
             callVideoLiveRef.current = true;
@@ -3949,10 +3966,8 @@ function MainApp() {
       // Once the phone's picture arrives as VP8, our camera goes the same way.
       if (callVideoLiveRef.current) {
         if (enabled) {
-          await startCamera(settingsRef.current.callCameraAuto ? "" : settingsRef.current.callCameraDevice, (vp8, keyframe) => {
-            void lineyEngine.request("call.sendVideoFrame", { vp8, keyframe }, 5_000).catch(() => {});
-          });
-        } else stopCamera();
+          await startCamera(settingsRef.current.callCameraAuto ? "" : settingsRef.current.callCameraDevice, sendVideoFrame);
+        } else stopSendingVideo();
         setCallVideoEnabled(enabled);
       } else {
         const result = await lineyEngine.request<{ enabled?: boolean }>("call.setVideo", { enabled }, 30_000);
@@ -3961,6 +3976,7 @@ function MainApp() {
       if (enabled) setCallScreenSharing(false);
       setCallError("");
     } catch (error) {
+      if (callVideoLiveRef.current) stopSendingVideo();
       setCallVideoEnabled(false);
       setCallError(mediaToggleError(error));
     }
@@ -3969,11 +3985,20 @@ function MainApp() {
   async function toggleCallScreenShare() {
     const enabled = !callScreenSharing;
     try {
-      const result = await lineyEngine.request<{ enabled?: boolean }>("call.setScreenShare", { enabled, target: callScreenTarget }, 30_000);
-      setCallScreenSharing(result?.enabled ?? enabled);
+      if (callVideoLiveRef.current) {
+        if (enabled) {
+          setCallVideoEnabled(false);
+          await startScreen(sendVideoFrame, () => { stopSendingVideo(); setCallScreenSharing(false); });
+        } else stopSendingVideo();
+        setCallScreenSharing(enabled);
+      } else {
+        const result = await lineyEngine.request<{ enabled?: boolean }>("call.setScreenShare", { enabled, target: callScreenTarget }, 30_000);
+        setCallScreenSharing(result?.enabled ?? enabled);
+      }
       if (enabled) setCallVideoEnabled(false);
       setCallError("");
     } catch (error) {
+      if (callVideoLiveRef.current) stopSendingVideo();
       setCallScreenSharing(false);
       setCallError(mediaToggleError(error));
     }
@@ -4318,6 +4343,8 @@ function MainApp() {
       onStart={startQrLogin}
       onPasswordLogin={startPasswordLogin}
       onRetryRestore={retryAuthRestore}
+      startup={settings.startup}
+      onStartupChange={(value) => updateSetting("startup", value)}
       onLogout={logout}
       onClose={() => {
         keyImportDialogOpenRef.current = false;
@@ -4482,7 +4509,7 @@ function MainApp() {
         {notesRoom && <LineNotesModal homeId={notesRoom.id} title={notesRoom.title} onClose={() => setNotesRoom(null)} />}
         {managedChat && (managedChat.kind === "dm" || managedChat.kind === "group") && <LineChatManageModal room={{ id: managedChat.id, kind: managedChat.kind, name: managedChat.name }} friends={allFriends} onUpdated={() => loadLiveFriends()} onClose={() => setManagedChat(null)} />}
         {settingsOpen && <SettingsModal initialTab={settingsInitialTab} themeMode={themeMode} dark={dark} settings={settings} callAvailable={callAvailable} onLanguageChange={(value) => updateSetting("language", value)} onThemeMode={setThemeMode} onSetting={updateAppSettings} onSendKey={(value) => updateSetting("sendKey", value)} onDensity={(value) => updateSetting("density", value)} onRadius={(value) => updateSetting("radius", value)} onClearHistory={() => void clearLocalHistory()} onClearStickerCache={() => void clearStickerCache()} onFullSync={() => void startFullSync()} onDeviceChange={(key, value) => updateSetting(key, value)} onProfileChange={setProfile} onClose={() => setSettingsOpen(false)} />}
-        {callOpen && <CallModal chat={callChat} peer={callPeer} state={callState} muted={callMuted} microphoneAvailable={callMicrophoneAvailable} speakerAvailable={callSpeakerAvailable} error={callError} incomingSupported={callIncomingAvailable} outputDevices={callOutputs} outputTarget={callOutputTarget} onAccept={() => void acceptCall("AUDIO")} onAcceptVideo={() => void acceptCall("VIDEO")} experimentalVideo={settings.experimentalVideoCalls} videoEnabled={callVideoEnabled} cameraAvailable={callCameraAvailable} screenAvailable={callScreenShareAvailable} screenSharing={callScreenSharing} screenTargets={callScreenTargets} screenTarget={callScreenTarget} remoteVideoFrame={callRemoteVideoFrame} videoLive={callVideoLive} videoCapable={callVideoCapable} onToggleVideo={() => void toggleCallVideo()} onToggleScreen={() => void toggleCallScreenShare()} onScreenTarget={setCallScreenTarget} onReject={() => void rejectCall()} onMute={() => void toggleCallMute()} onOutput={(target) => void changeCallOutput(target)} onClose={() => void endCall()} />}
+        {callOpen && <CallModal chat={callChat} peer={callPeer} state={callState} muted={callMuted} microphoneAvailable={callMicrophoneAvailable} speakerAvailable={callSpeakerAvailable} error={callError} incomingSupported={callIncomingAvailable} outputDevices={callOutputs} outputTarget={callOutputTarget} onAccept={() => void acceptCall("AUDIO")} onAcceptVideo={() => void acceptCall("VIDEO")} experimentalVideo={settings.experimentalVideoCalls} videoEnabled={callVideoEnabled} cameraAvailable={callCameraAvailable} screenAvailable={callScreenShareAvailable} screenSharing={callScreenSharing} screenTargets={callScreenTargets} screenTarget={callScreenTarget} remoteVideoFrame={callRemoteVideoFrame} videoLive={callVideoLive} videoStalled={callVideoStalled} videoCapable={callVideoCapable} onToggleVideo={() => void toggleCallVideo()} onToggleScreen={() => void toggleCallScreenShare()} onScreenTarget={setCallScreenTarget} onReject={() => void rejectCall()} onMute={() => void toggleCallMute()} onOutput={(target) => void changeCallOutput(target)} onClose={() => void endCall()} />}
         {usesEngineRuntime && authenticated && syncProgress.visible && (
           <FullSyncPopup
             progress={syncProgress}
@@ -7859,6 +7886,8 @@ function AuthModal({
   onStart,
   onPasswordLogin,
   onRetryRestore,
+  startup,
+  onStartupChange,
   onLogout,
   onClose,
 }: {
@@ -7887,6 +7916,8 @@ function AuthModal({
   onStart: () => void;
   onPasswordLogin: () => void;
   onRetryRestore: () => void;
+  startup: boolean;
+  onStartupChange: (value: boolean) => void;
   onLogout: () => void | Promise<void>;
   onClose: () => void;
 }) {
@@ -8021,6 +8052,7 @@ function AuthModal({
                 {authBusy ? <LoaderCircle className="spin" size={17}/> : <QrCode size={17}/>} {authBusy ? t("กำลังสร้าง QR Code…") : t("สร้าง QR Code")}
               </button>
             ) : null}
+            <div className="auth-startup"><SettingRow title={t("เปิดแอปพร้อมระบบ")} subtitle={t("เริ่ม Liney เมื่อเข้าสู่เดสก์ท็อป")}><Toggle label={t("เปิดแอปพร้อมระบบ")} checked={startup} onChange={onStartupChange} /></SettingRow></div>
           </>
         )}
 
@@ -8779,9 +8811,6 @@ function CallSettings({ available, settings, onSetting, onDeviceChange }: {
       <SettingRow title={t("ปฏิเสธสาย")} subtitle={t("ปิดหน้ารับสายในเครื่อง; LINEJS 3.4.2 ยังไม่มี reject RPC ระดับสูง")}><span className="settings-status">{t("ปิดในเครื่อง")}</span></SettingRow>
       <SettingRow title={t("วิดีโอ / group call / LiveTalk")} subtitle={t("ยังไม่เปิดจนกว่า media lifecycle และ live test จะครบ")}><span className="settings-status">{t("ปิดไว้")}</span></SettingRow>
     </SettingsGroup>
-    <SettingsGroup title={t("ข้อจำกัดของวิดีโอคอล")}>
-      <SettingRow title={t("ดูจอที่อีกฝั่งแชร์")} subtitle={t("ระหว่างที่อีกฝั่งแชร์หน้าจอ ภาพจะค้างจนกว่าจะหยุดแชร์")}><span className="settings-status">{t("ยังไม่รองรับ")}</span></SettingRow>
-    </SettingsGroup>
   </div>;
 }
 
@@ -8869,8 +8898,8 @@ function SettingRow({ title, subtitle, children }: { title: string; subtitle: st
   return <div className="setting-row"><div><strong>{title}</strong><span>{subtitle}</span></div><div className="setting-control">{children}</div></div>;
 }
 
-function Toggle({ checked, onChange }: { checked: boolean; onChange?: (checked: boolean) => void }) {
-  return <button type="button" className={`toggle ${checked ? "on" : ""}`} aria-pressed={checked} onClick={() => onChange?.(!checked)}><span /></button>;
+function Toggle({ checked, onChange, label }: { checked: boolean; onChange?: (checked: boolean) => void; label?: string }) {
+  return <button type="button" className={`toggle ${checked ? "on" : ""}`} aria-pressed={checked} aria-label={label} onClick={() => onChange?.(!checked)}><span /></button>;
 }
 
 function SelectLike({ value }: { value: string }) {
@@ -9103,6 +9132,7 @@ function CallModal({
   screenTarget,
   remoteVideoFrame,
   videoLive,
+  videoStalled,
   videoCapable,
   onToggleVideo,
   onToggleScreen,
@@ -9133,6 +9163,7 @@ function CallModal({
   screenTarget: string;
   remoteVideoFrame: string;
   videoLive: boolean;
+  videoStalled: boolean;
   videoCapable: boolean;
   onToggleVideo: () => void;
   onToggleScreen: () => void;
@@ -9166,7 +9197,7 @@ function CallModal({
   return <motion.div className="call-backdrop" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
     <motion.div className="call-card" initial={{ scale: .94, y: 16 }} animate={{ scale: 1, y: 0 }} exit={{ scale: .96, y: 10 }}>
       <button className="call-expand" type="button" aria-label={t("ปิดหน้าต่าง")} onClick={onClose}><Maximize2 size={16}/></button>
-      {experimentalVideo && videoLive ? <canvas className="call-remote-video" ref={attachVideoCanvas} aria-label={t("วิดีโอจากอีกฝั่ง")} /> : experimentalVideo && remoteVideoFrame ? <img className="call-remote-video" src={remoteVideoFrame} alt={t("วิดีโอจากอีกฝั่ง")} /> : <Avatar chat={chat} size="large" />}
+      {experimentalVideo && videoLive ? <>{videoStalled ? <Avatar chat={chat} size="large" /> : null}<canvas className="call-remote-video" ref={attachVideoCanvas} style={videoStalled ? { display: "none" } : undefined} aria-label={t("วิดีโอจากอีกฝั่ง")} /></> : experimentalVideo && remoteVideoFrame ? <img className="call-remote-video" src={remoteVideoFrame} alt={t("วิดีโอจากอีกฝั่ง")} /> : <Avatar chat={chat} size="large" />}
       <h2>{peerLabel}</h2>
       <p>{status}</p>
       {error ? <div className="call-note call-error" role="status" aria-live="polite">{td(error)}</div> : null}
@@ -9198,8 +9229,8 @@ function CallModal({
           </label>
           {experimentalVideo && state === "in-call" ? <>
             <button type="button" className={videoEnabled ? "active" : ""} disabled={!cameraAvailable || !(videoCapable || videoLive)} title={!(videoCapable || videoLive) ? t("LINE ยังไม่ได้เปิดช่องวิดีโอสำหรับสายนี้") : cameraAvailable ? (videoEnabled ? t("ปิดกล้อง") : t("เปิดกล้อง")) : t("ไม่พบกล้อง · สายยังทำงานต่อได้")} onClick={onToggleVideo}><Video size={19}/><span>{cameraAvailable ? (videoEnabled ? t("ปิดกล้อง") : t("เปิดกล้อง")) : t("ไม่มีกล้อง")}</span></button>
-            <button type="button" className={screenSharing ? "active" : ""} disabled={!screenAvailable || !videoCapable} title={!videoCapable ? t("LINE ยังไม่ได้เปิดช่องวิดีโอสำหรับสายนี้") : screenAvailable ? (screenSharing ? t("หยุดแชร์หน้าจอ") : t("แชร์หน้าจอ")) : t("แชร์หน้าจอไม่ได้บนระบบนี้")} onClick={onToggleScreen}><Maximize2 size={19}/><span>{screenSharing ? t("หยุดแชร์") : t("แชร์จอ")}</span></button>
-            {screenAvailable && screenTargets.length > 1 && !screenSharing ? <label className="call-device-picker" title={t("เลือกหน้าจอที่จะแชร์")}><span>{screenTargets.find((target) => target.id === screenTarget)?.name ?? t("หน้าจอ")}</span><select aria-label={t("เลือกหน้าจอที่จะแชร์")} value={screenTarget} onChange={(event) => onScreenTarget(event.target.value)}>{screenTargets.map((target) => <option key={target.id} value={target.id}>{target.name}</option>)}</select></label> : null}
+            <button type="button" className={screenSharing ? "active" : ""} disabled={!(videoLive || (screenAvailable && videoCapable))} title={!(videoCapable || videoLive) ? t("LINE ยังไม่ได้เปิดช่องวิดีโอสำหรับสายนี้") : screenAvailable || videoLive ? (screenSharing ? t("หยุดแชร์หน้าจอ") : t("แชร์หน้าจอ")) : t("แชร์หน้าจอไม่ได้บนระบบนี้")} onClick={onToggleScreen}><Maximize2 size={19}/><span>{screenSharing ? t("หยุดแชร์") : t("แชร์จอ")}</span></button>
+            {!videoLive && screenAvailable && screenTargets.length > 1 && !screenSharing ? <label className="call-device-picker" title={t("เลือกหน้าจอที่จะแชร์")}><span>{screenTargets.find((target) => target.id === screenTarget)?.name ?? t("หน้าจอ")}</span><select aria-label={t("เลือกหน้าจอที่จะแชร์")} value={screenTarget} onChange={(event) => onScreenTarget(event.target.value)}>{screenTargets.map((target) => <option key={target.id} value={target.id}>{target.name}</option>)}</select></label> : null}
           </> : null}
           <button className="hangup" type="button" onClick={onClose}><Phone size={20}/><span>{t("วางสาย")}</span></button>
         </div>
