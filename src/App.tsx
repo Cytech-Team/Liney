@@ -914,6 +914,7 @@ function MainApp() {
   const [callIdentity, setCallIdentity] = useState<{ peer: string; name: string; avatarUrl?: string } | null>(null);
   const [callMuted, setCallMuted] = useState(false);
   const [callVideoCapable, setCallVideoCapable] = useState(false);
+  const [callIncomingVideo, setCallIncomingVideo] = useState(false);
   const [callRemoteVideoFrame, setCallRemoteVideoFrame] = useState("");
   const [callVideoLive, setCallVideoLive] = useState(false);
   const callVideoLiveRef = useRef(false);
@@ -939,6 +940,13 @@ function MainApp() {
     resetVideoPlayer();
     callVideoLiveRef.current = false;
     setCallVideoLive(false);
+  };
+  // The call can carry camera and screen even while the other side sends no picture, as in a voice call.
+  const openVideoChannel = () => {
+    if (callVideoLiveRef.current) return;
+    callVideoLiveRef.current = true;
+    setCallVideoLive(true);
+    setCallVideoStalled(true);
   };
   const [callVideoEnabled, setCallVideoEnabled] = useState(false);
   const [callScreenSharing, setCallScreenSharing] = useState(false);
@@ -1993,6 +2001,7 @@ function MainApp() {
         setCallVideoEnabled(false);
         setCallScreenSharing(false);
         setCallDirection("incoming");
+        setCallIncomingVideo(incoming.video === true);
         setCallIdentity((current) => current?.peer === peer ? current : null);
         setCallState("incoming");
         setCallError("");
@@ -3909,13 +3918,14 @@ function MainApp() {
     setCallOpen(true);
     try {
       await prepareCallOutputForNewCall();
-      const result = await lineyEngine.request<{ callId?: string; state?: CallState; videoCapable?: boolean }>(
+      const result = await lineyEngine.request<{ callId?: string; state?: CallState; videoCapable?: boolean; videoChannel?: boolean }>(
         "call.start",
         { peer: peerId, kind },
         80_000,
       );
       setCallId(String(result?.callId ?? ""));
       setCallVideoCapable(Boolean(result?.videoCapable));
+      if (result?.videoChannel && settingsRef.current.videoCalls) openVideoChannel();
       setCallState(result?.state ?? "in-call");
       if (kind === "VIDEO" && !result?.videoCapable && !callVideoLiveRef.current) {
         setCallError(translateText(settingsRef.current.language, "LINE ยังไม่ได้เปิดช่องวิดีโอสำหรับสายนี้ · ใช้เสียงได้ แต่เปิดกล้องหรือแชร์จอไม่ได้"));
@@ -3934,13 +3944,14 @@ function MainApp() {
         clearLiveVideo();
     try {
       await prepareCallOutputForNewCall();
-      const result = await lineyEngine.request<{ callId?: string; state?: CallState; videoCapable?: boolean }>(
+      const result = await lineyEngine.request<{ callId?: string; state?: CallState; videoCapable?: boolean; videoChannel?: boolean }>(
         "call.accept",
         { mode },
         60_000,
       );
       if (result?.callId) setCallId(result.callId);
       setCallVideoCapable(Boolean(result?.videoCapable));
+      if (result?.videoChannel && settingsRef.current.videoCalls) openVideoChannel();
       setCallVideoEnabled(false);
       setCallScreenSharing(false);
       setCallState(result?.state ?? "in-call");
@@ -4510,7 +4521,7 @@ function MainApp() {
         {notesRoom && <LineNotesModal homeId={notesRoom.id} title={notesRoom.title} onClose={() => setNotesRoom(null)} />}
         {managedChat && (managedChat.kind === "dm" || managedChat.kind === "group") && <LineChatManageModal room={{ id: managedChat.id, kind: managedChat.kind, name: managedChat.name }} friends={allFriends} onUpdated={() => loadLiveFriends()} onClose={() => setManagedChat(null)} />}
         {settingsOpen && <SettingsModal initialTab={settingsInitialTab} themeMode={themeMode} dark={dark} settings={settings} callAvailable={callAvailable} onLanguageChange={(value) => updateSetting("language", value)} onThemeMode={setThemeMode} onSetting={updateAppSettings} onSendKey={(value) => updateSetting("sendKey", value)} onDensity={(value) => updateSetting("density", value)} onRadius={(value) => updateSetting("radius", value)} onClearHistory={() => void clearLocalHistory()} onClearStickerCache={() => void clearStickerCache()} onFullSync={() => void startFullSync()} onDeviceChange={(key, value) => updateSetting(key, value)} onProfileChange={setProfile} onClose={() => setSettingsOpen(false)} />}
-        {callOpen && <CallModal chat={callChat} peer={callPeer} state={callState} muted={callMuted} microphoneAvailable={callMicrophoneAvailable} speakerAvailable={callSpeakerAvailable} error={callError} incomingSupported={callIncomingAvailable} outputDevices={callOutputs} outputTarget={callOutputTarget} onAccept={() => void acceptCall("AUDIO")} onAcceptVideo={() => void acceptCall("VIDEO")} videoCalls={settings.videoCalls} videoEnabled={callVideoEnabled} cameraAvailable={callCameraAvailable} screenAvailable={callScreenShareAvailable} screenSharing={callScreenSharing} screenTargets={callScreenTargets} screenTarget={callScreenTarget} remoteVideoFrame={callRemoteVideoFrame} videoLive={callVideoLive} videoStalled={callVideoStalled} videoCapable={callVideoCapable} onToggleVideo={() => void toggleCallVideo()} onToggleScreen={() => void toggleCallScreenShare()} onScreenTarget={setCallScreenTarget} onReject={() => void rejectCall()} onMute={() => void toggleCallMute()} onOutput={(target) => void changeCallOutput(target)} onClose={() => void endCall()} />}
+        {callOpen && <CallModal chat={callChat} peer={callPeer} state={callState} muted={callMuted} microphoneAvailable={callMicrophoneAvailable} speakerAvailable={callSpeakerAvailable} error={callError} incomingSupported={callIncomingAvailable} outputDevices={callOutputs} outputTarget={callOutputTarget} onAccept={() => void acceptCall("AUDIO")} onAcceptVideo={callIncomingVideo ? () => void acceptCall("VIDEO") : undefined} videoCalls={settings.videoCalls} videoEnabled={callVideoEnabled} cameraAvailable={callCameraAvailable} screenAvailable={callScreenShareAvailable} screenSharing={callScreenSharing} screenTargets={callScreenTargets} screenTarget={callScreenTarget} remoteVideoFrame={callRemoteVideoFrame} videoLive={callVideoLive} videoStalled={callVideoStalled} videoCapable={callVideoCapable} onToggleVideo={() => void toggleCallVideo()} onToggleScreen={() => void toggleCallScreenShare()} onScreenTarget={setCallScreenTarget} onReject={() => void rejectCall()} onMute={() => void toggleCallMute()} onOutput={(target) => void changeCallOutput(target)} onClose={() => void endCall()} />}
         {usesEngineRuntime && authenticated && syncProgress.visible && (
           <FullSyncPopup
             progress={syncProgress}
@@ -9154,7 +9165,8 @@ function CallModal({
   outputDevices: AudioDeviceResult[];
   outputTarget: string;
   onAccept: () => void;
-  onAcceptVideo: () => void;
+  /** Only for an incoming video call. */
+  onAcceptVideo?: () => void;
   videoCalls: boolean;
   videoEnabled: boolean;
   cameraAvailable: boolean;
@@ -9207,7 +9219,7 @@ function CallModal({
         <div className="call-actions">
           <button className="hangup" type="button" onClick={onReject}><Phone size={20}/><span>{t("ปฏิเสธ")}</span></button>
           <button type="button" disabled={!incomingSupported} title={incomingSupported ? t("รับเป็นสายเสียง") : t("ระบบรับสายยังไม่พร้อมบนเครื่องนี้")} onClick={onAccept}><Phone size={20}/><span>{incomingSupported ? t("รับเสียง") : t("รับสายยังไม่พร้อม")}</span></button>
-          <button type="button" disabled={!videoCalls || !incomingSupported} title={videoCalls ? t("รับเป็นวิดีโอคอล") : t("ปิดวิดีโอคอลอยู่ในตั้งค่าการโทร")} onClick={onAcceptVideo}><Video size={20}/><span>{t("รับวิดีโอ")}</span></button>
+          {onAcceptVideo ? <button type="button" disabled={!videoCalls || !incomingSupported} title={videoCalls ? t("รับเป็นวิดีโอคอล") : t("ปิดวิดีโอคอลอยู่ในตั้งค่าการโทร")} onClick={onAcceptVideo}><Video size={20}/><span>{t("รับวิดีโอ")}</span></button> : null}
         </div>
       ) : state === "failed" || state === "ended" ? (
         <button className="secondary-button" type="button" onClick={onClose}>{t("ปิด")}</button>
