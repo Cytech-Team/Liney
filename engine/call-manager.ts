@@ -960,6 +960,11 @@ export class ConnectedPlanetAudioTransport implements CallTransport {
   }
 }
 
+/** Whether the call negotiated a channel for camera and screen frames. */
+function hasVideoChannel(planet: unknown): boolean {
+  return (planet as { videoChannel?: () => boolean } | undefined)?.videoChannel?.() === true;
+}
+
 export class CallManager {
   private readonly emitEvent: (event: CallEvent) => void;
   private client: CallClientLike | null = null;
@@ -1138,7 +1143,10 @@ export class CallManager {
       type: "incoming_call",
       result: audio ? "planet-audio" : (this.incoming.routeMetadata ? "route-metadata" : "legacy-kind"),
     });
-    this.emitEvent({ type: "call.incoming", callId, peer: from, state: "incoming", source: "talk" });
+    // LINE marks a video call "CV"; a voice call has no video channel to answer with.
+    let video = false;
+    try { video = JSON.parse((event as { raw?: { param3?: string } })?.raw?.param3 ?? "").k === "CV"; } catch { /* other notification shapes */ }
+    this.emitEvent({ type: "call.incoming", callId, peer: from, state: "incoming", source: "talk", video });
     // shortcut: LINE sends this device nothing when another one answers, so stop
     // ringing after a fixed time; close at once if such a signal is identified.
     setTimeout(() => {
@@ -1154,7 +1162,7 @@ export class CallManager {
   async start(
     peer: string,
     kind: "AUDIO" | "VIDEO" = "AUDIO",
-  ): Promise<{ callId: string; state: CallSessionState; videoCapable: boolean }> {
+  ): Promise<{ callId: string; state: CallSessionState; videoCapable: boolean; videoChannel?: boolean }> {
     if (!this.enabled) throw new Error(this.status.reason ?? "call audio is unavailable");
     if (!this.client) throw new Error("not authenticated");
     await this.stopInFlight?.catch(() => undefined);
@@ -1207,7 +1215,7 @@ export class CallManager {
         videoCapable,
       });
       if (!videoCapable) this.watchRemoteVideoUpgrade(transport, callId, peer, epoch);
-      return { callId, state: session.state, videoCapable };
+      return { callId, state: session.state, videoCapable, videoChannel: hasVideoChannel(transport.planet) };
     } catch (error) {
       await this.stop("outgoing-start-failed").catch(() => undefined);
       throw error;
@@ -1216,7 +1224,7 @@ export class CallManager {
 
   async accept(
     mode: "AUDIO" | "VIDEO" = "AUDIO",
-  ): Promise<{ callId: string; state: CallSessionState; videoCapable: boolean }> {
+  ): Promise<{ callId: string; state: CallSessionState; videoCapable: boolean; videoChannel?: boolean }> {
     if (!this.enabled) throw new Error(this.status.reason ?? "call audio is unavailable");
     if (!this.client) throw new Error("not authenticated");
     await this.stopInFlight?.catch(() => undefined);
@@ -1276,6 +1284,7 @@ export class CallManager {
         peer: incoming.from,
         state: "in-call",
         videoCapable,
+        videoChannel: hasVideoChannel(planet),
       });
       if (!videoCapable) this.watchRemoteVideoUpgrade(transport, incoming.callId, incoming.from, epoch);
       void (planet as any).ended?.then?.(() => {
@@ -1285,7 +1294,7 @@ export class CallManager {
           this.activeTransport === transport
         ) void this.stop("remote-ended").catch(() => undefined);
       }).catch?.(() => undefined);
-      return { callId: incoming.callId, state: "in-call", videoCapable };
+      return { callId: incoming.callId, state: "in-call", videoCapable, videoChannel: hasVideoChannel(planet) };
     } catch (error) {
       if (this.incomingAnswerAbort === answerAbort) this.incomingAnswerAbort = null;
       if (acceptedTransport && this.activeTransport === acceptedTransport) {
@@ -1300,11 +1309,20 @@ export class CallManager {
   }
 
   async reject(): Promise<{ rejected: boolean; remoteNotified: boolean }> {
+    const incoming = this.incoming;
     this.incoming = null;
-    // The notification stream does not expose a reject RPC. Clearing the local
-    // prompt is honest; the remote LINE client will receive its own timeout or
-    // cancel event rather than a fabricated answer.
-    return { rejected: true, remoteNotified: false };
+    if (!incoming || !this.client) return { rejected: true, remoteNotified: false };
+    // Not awaited: the prompt closes at once. Only an explicit decline is sent; a ring timeout stays silent,
+    // because another device may have answered.
+    void Promise.resolve(LineJsAdapter.answerIncomingCall(this.client, incoming.event, {
+      deviceId: loadOrCreateCallDeviceId(),
+      timeoutMs: 15_000,
+      decline: true,
+      debug: writeCallDiagnostic,
+    } as Parameters<typeof LineJsAdapter.answerIncomingCall>[2]))
+      .then(() => writeCallDiagnostic({ type: "incoming_declined" }))
+      .catch((error) => writeCallDiagnostic({ type: "incoming_decline_error", reason: error instanceof Error ? error.message : String(error) }));
+    return { rejected: true, remoteNotified: true };
   }
 
   async setVideoEnabled(enabled: boolean): Promise<{
@@ -1919,7 +1937,9 @@ export class CallManager {
 
   async setMuted(muted: boolean): Promise<void> {
     this.muted = muted;
-    this.emitEvent({ type: "call.state", state: this.session?.state ?? "idle", reason: muted ? "muted" : "unmuted" });
+    // An answered incoming call has a transport but no session, and is still in call.
+    const state = this.session?.state ?? (this.activeTransport ? "in-call" : "idle");
+    this.emitEvent({ type: "call.state", state, reason: muted ? "muted" : "unmuted" });
   }
 
   async stop(reason = "user-ended"): Promise<void> {

@@ -96,21 +96,49 @@ index b03c69ac48e07c7ed81ea0c1e3781f11cb42f386..fc3003fce77dff9f24039df59f4907c7
  				}/api/v57/post/update.json?${params}`,
  				{ headers, body: JSON.stringify(data), method: "POST" },
  			)
+diff --git a/client/features/call/incoming.js b/client/features/call/incoming.js
+index 07fcfd3dca622be5311b29872173f7704f59acee..521d431dbdd3abb223f96fefa42269f47be6b4b9 100644
+--- a/client/features/call/incoming.js
++++ b/client/features/call/incoming.js
+@@ -28,7 +28,7 @@ function absent(value) {
+   const userMid = /^u[0-9a-f]{32}$/;
+   if (!op || op.type !== "NOTIFIED_RECEIVED_CALL" && op.type !== 50 || typeof op.param1 !== "string" || !userMid.test(op.param1) || !userMid.test(localMid) || op.param1 === localMid || !token(op.param2)) return;
+   const p = jsonObject(op.param3);
+-  if (!p || p.k !== "CA" || !absent(p.g) || !absent(p.sei) || p.n !== op.param2 || !token(p.vs) || !token(p.vfz) || !token(p.vtz) || !hosts(p.h) || !absent(p.hv6) && !hosts(p.hv6)) return;
++  if (!p || p.k !== "CA" && p.k !== "CV" || !absent(p.g) || !absent(p.sei) || p.n !== op.param2 || !token(p.vs) || !token(p.vfz) || !token(p.vtz) || !hosts(p.h) || !absent(p.hv6) && !hosts(p.hv6)) return;
+   if (typeof p.p !== "number" && (typeof p.p !== "string" || !/^\d{1,5}$/.test(p.p))) return;
+   const port = Number(p.p);
+   if (!Number.isInteger(port) || port < 1 || port > 65535) return;
 diff --git a/client/features/call/mod.js b/client/features/call/mod.js
-index d2b01d5f12b60e228fbf61bf1db80238351d45ed..6b1d6a3e03a9e2b3cac8810ca31138d8340cc7e5 100644
+index d2b01d5f12b60e228fbf61bf1db80238351d45ed..a91ce965fcffca7b9393a129f06f578adc05eb82 100644
 --- a/client/features/call/mod.js
 +++ b/client/features/call/mod.js
-@@ -90,7 +90,9 @@ class ClientCall {
+@@ -90,7 +90,11 @@ class ClientCall {
      const transport = new PlanetTransport({
        localMid,
        timeoutMs: opts.timeoutMs ?? 10000,
 -      keepaliveIntervalMs: 10000
 +      keepaliveIntervalMs: 10000,
-+      answerVideo: opts.enableVideo === true,
-+      debug: opts.enableVideo ? opts.debug : undefined
++      // Follow the caller: the answer only carries video when their offer does, so a voice call is unchanged.
++      // Answering a video call with the voice button still shows their picture.
++      answerVideo: true,
++      debug: opts.debug
      });
      this.#incomingBusy = true;
      this.#lastIncomingId = incoming.callId;
+@@ -100,6 +104,12 @@ class ClientCall {
+       });
+       opts.signal?.throwIfAborted();
+       await transport.verifyIncomingDetailed(incoming, identity, opts.signal);
++      if (opts.decline) {
++        // The caller only learns of a refusal from a release on the verified call.
++        await transport.decline();
++        this.#incomingBusy = false;
++        return transport;
++      }
+       await transport.acceptIncomingDetailed();
+       void transport.ended.then(()=>transport.close()).catch((error)=>{
+         try {
 diff --git a/client/features/call/planet/schema.js b/client/features/call/planet/schema.js
 index 7eaaac706248a7ceadb468abcec3facd17959983..8ce427c8dc009bb2b7f4da438e6d01f1740835d5 100644
 --- a/client/features/call/planet/schema.js
@@ -440,7 +468,7 @@ index 0000000000000000000000000000000000000000..6ec2af26a16f4944ba10ee3dd7c8fa99
 +  }
 +}
 diff --git a/client/features/call/planet/transport.js b/client/features/call/planet/transport.js
-index 0592f4da065a3ca810c2551c1da873e106ed2aa3..355bd6bdae74e65330c3d1d9936ee0203ec00cb5 100644
+index 0592f4da065a3ca810c2551c1da873e106ed2aa3..fb841ccf3d690936df0b3f7ebd408b6f5fe70445 100644
 --- a/client/features/call/planet/transport.js
 +++ b/client/features/call/planet/transport.js
 @@ -16,6 +16,7 @@
@@ -568,18 +596,19 @@ index 0592f4da065a3ca810c2551c1da873e106ed2aa3..355bd6bdae74e65330c3d1d9936ee020
    };
  }
  function defaultSetupCredential(route, initiator, responder, cid) {
-@@ -782,6 +821,10 @@ export class PlanetTransport {
+@@ -782,6 +821,11 @@ export class PlanetTransport {
    #mediaKeyMode;
    #mediaKeyCandidates = [];
    #rtp;
 +  #videoProbe;
++  #announceCamera = false;
 +  #mcPeer;
 +  #videoFrameHandler;
 +  #videoBacklog = [];
    #groupDataRtp;
    #rtpQueue = [];
    #rtpWaiters = [];
-@@ -837,6 +880,7 @@ export class PlanetTransport {
+@@ -837,6 +881,7 @@ export class PlanetTransport {
      this.#endReason = reason;
      this.#closed = true;
      this.#clearKeepalive();
@@ -587,17 +616,18 @@ index 0592f4da065a3ca810c2551c1da873e106ed2aa3..355bd6bdae74e65330c3d1d9936ee020
      this.#rtpQueue = [];
      this.#queued = [];
      for (const waiter of this.#pending.splice(0)){
-@@ -910,6 +954,9 @@ export class PlanetTransport {
+@@ -910,6 +955,10 @@ export class PlanetTransport {
      this.#mediaKeyMode = undefined;
      this.#mediaKeyCandidates = [];
      this.#rtp = undefined;
 +    this.#videoProbe = undefined;
++    this.#announceCamera = false;
 +    this.#mcPeer = undefined;
 +    this.#videoBacklog = [];
      this.#groupDataRtp = undefined;
      this.#rtpQueue = [];
      this.#queued = [];
-@@ -959,6 +1006,10 @@ export class PlanetTransport {
+@@ -959,6 +1008,10 @@ export class PlanetTransport {
            resolve();
          });
        });
@@ -608,7 +638,7 @@ index 0592f4da065a3ca810c2551c1da873e106ed2aa3..355bd6bdae74e65330c3d1d9936ee020
        sock.on("message", (buf, rinfo)=>this.#onWire(new Uint8Array(buf), {
            host: rinfo.address,
            port: rinfo.port
-@@ -985,6 +1036,7 @@ export class PlanetTransport {
+@@ -985,6 +1038,7 @@ export class PlanetTransport {
            ssrc: wire.length >= 12 ? (wire[8] << 24 | wire[9] << 16 | wire[10] << 8 | wire[11]) >>> 0 : undefined
          });
          this.#updateRtpEndpointFromSource(source);
@@ -616,7 +646,7 @@ index 0592f4da065a3ca810c2551c1da873e106ed2aa3..355bd6bdae74e65330c3d1d9936ee020
          this.#enqueueRtp(wire);
          return;
        }
-@@ -1096,6 +1148,12 @@ export class PlanetTransport {
+@@ -1096,6 +1150,12 @@ export class PlanetTransport {
              });
            }
            if (msg.mc.bodyTag === MC_MSG.DATA_REQ) {
@@ -629,16 +659,16 @@ index 0592f4da065a3ca810c2551c1da873e106ed2aa3..355bd6bdae74e65330c3d1d9936ee020
              void this.#sendMcDataRsp(incoming).catch(()=>{});
            }
            if (msg.mc.bodyTag === MC_MSG.JOIN_REQ) {
-@@ -1445,7 +1503,7 @@ export class PlanetTransport {
+@@ -1445,7 +1505,7 @@ export class PlanetTransport {
      if (this.#incoming) throw new Error("callee cannot send SETUP");
      this.#targetMid = opts.to;
      const cid = this.#callUuid;
 -    const localMediaOffer = this.#opts.setupOffer ? undefined : defaultLocalMediaOffer();
-+    const localMediaOffer = this.#opts.setupOffer ? undefined : defaultLocalMediaOffer(this.#opts.serviceKey === "freecall.video");
++    const localMediaOffer = this.#opts.setupOffer ? undefined : defaultLocalMediaOffer(true);
      if (localMediaOffer) this.#localMediaOffer = localMediaOffer;
      const setup = {
        initiator: this.#opts.localMid,
-@@ -1572,7 +1630,7 @@ export class PlanetTransport {
+@@ -1572,7 +1632,7 @@ export class PlanetTransport {
          throw new Error("incoming VERIFY rejected");
        }
        const peer = tryDecodeNativeSetupOffer(verified.offer);
@@ -647,18 +677,18 @@ index 0592f4da065a3ca810c2551c1da873e106ed2aa3..355bd6bdae74e65330c3d1d9936ee020
        this.#remoteCcChanId = reply.message.cc.hdr.srcChanId;
        this.#incoming.sessionEndpoint = reply.source;
        this.#incoming.peer = peer;
-@@ -1591,7 +1649,9 @@ export class PlanetTransport {
+@@ -1591,7 +1651,9 @@ export class PlanetTransport {
      }
      this.#incoming.phase = "answering";
      this.#localMediaOffer = defaultLocalMediaOffer();
 -    this.#localMediaOffer.offer = packNativeAnswer(this.#localMediaOffer.material);
 +    this.#localMediaOffer.offer = packNativeAnswer(this.#localMediaOffer.material, {
-+      video: this.#opts.answerVideo === true && this.#incoming.peer.media.some((m)=>m.name === "V" && m.enabled === 1)
++      video: this.#opts.answerVideo === true && this.#incoming.peer.media.some((m)=>m.name === "V")
 +    });
      try {
        const body = packCcConnReq({
          answer: this.#localMediaOffer.offer,
-@@ -1654,6 +1714,8 @@ export class PlanetTransport {
+@@ -1654,6 +1716,8 @@ export class PlanetTransport {
      const setupBytes = reply.message.cc?.bodyBytes;
      if (!setupBytes) throw new Error("PLANET setup_rsp missing body");
      const setupRsp = decodeCcSetupRsp(setupBytes);
@@ -667,15 +697,22 @@ index 0592f4da065a3ca810c2551c1da873e106ed2aa3..355bd6bdae74e65330c3d1d9936ee020
      await this.#sendPinholeProbes();
      await this.#sendKeepalive();
      this.#startKeepalive(setupRsp.aliveRptInterval);
-@@ -2101,8 +2163,109 @@ export class PlanetTransport {
+@@ -2101,8 +2165,129 @@ export class PlanetTransport {
        mediaKeyMode: requestedMode,
        activeMediaKeyMode: initial.mode
      });
-+    if (videoEntry(local.offer)?.enabled === 1) this.#startVideoProbe(peerOffer, local);
++    if (videoEntry(local.offer)?.enabled === 1) this.#startVideoProbe(peerOffer, local, initial.mode);
      return true;
    }
-+  #startVideoProbe(peerOffer, local) {
++  #startVideoProbe(peerOffer, local, audioKeyMode) {
 +    try {
++      const peerVideo = peerOffer.media.find((m)=>m.name === "V");
++      this.#debug({ type: "video_channel", videoState: peerVideo ? Number(peerVideo.enabled ?? -1) : -2 });
++      if (!peerVideo) return;
++      // In a voice call the phone sends no video to learn the key from, so camera start needs an announcement
++      // and a key guessed from the one the audio uses.
++      this.#announceCamera = Number(peerVideo.enabled) !== 1;
++      let defaultSendBase;
 +      // Peer's receive keyings only; the audio candidates above stay untouched.
 +      const bases = [];
 +      // Our send keying that pairs with each receive keying, for resend requests.
@@ -698,6 +735,8 @@ index 0592f4da065a3ca810c2551c1da873e106ed2aa3..355bd6bdae74e65330c3d1d9936ee020
 +          bases.push(variants[selection.recv]);
 +          sendBases.set(variants[selection.recv], variants[selection.send]);
 +        }
++        const audio = MEDIA_KEY_SELECTIONS[audioKeyMode?.replace(/^audio-/, "")] ?? MEDIA_KEY_SELECTIONS.current;
++        defaultSendBase = variants[audio.send];
 +      }
 +      if (peerOffer.mediaSecret && local.material.mediaSecret) sendBases.set(peerOffer.mediaSecret, local.material.mediaSecret);
 +      for (const secret of [
@@ -717,6 +756,7 @@ index 0592f4da065a3ca810c2551c1da873e106ed2aa3..355bd6bdae74e65330c3d1d9936ee020
 +        // Our transmit id: the answer's field 61 when we called, our own answer's field 11 when we were called.
 +        ssrc: this.#incoming ? videoEntry(local.offer)?.rtpPort : peerOffer.media.find((m)=>m.name === "V")?.rtcpId,
 +        sendBaseFor: (base)=>sendBases.get(base),
++        defaultSendBase,
 +        send,
 +        // The phone ignores RTCP keyframe requests, so ask it to start its video again.
 +        restartVideo: ()=>{
@@ -752,8 +792,18 @@ index 0592f4da065a3ca810c2551c1da873e106ed2aa3..355bd6bdae74e65330c3d1d9936ee020
 +  requestVideoKeyframe() {
 +    this.#videoProbe?.requestKeyframe();
 +  }
++  /** Whether this call can carry video. */
++  videoChannel() {
++    return Boolean(this.#videoProbe);
++  }
 +  sendVideoFrame(frame) {
-+    return this.#videoProbe?.sendFrame(frame) ?? false;
++    const sent = this.#videoProbe?.sendFrame(frame) ?? false;
++    if (sent && this.#announceCamera) {
++      this.#announceCamera = false;
++      const [rx, tx] = this.#incoming ? [212, 112] : [112, 212];
++      void this.#sendMcData(packMcDataSessionPayload(this.#oneToOneStrmSpec())).then(()=>this.#sendMcData(buildVideoControl(1, [rx, tx], this.#opts.localMid)));
++    }
++    return sent;
 +  }
 +  /** A video call reports which way round its streams go; voice is unchanged. */
 +  #oneToOneStrmSpec() {
@@ -777,7 +827,7 @@ index 0592f4da065a3ca810c2551c1da873e106ed2aa3..355bd6bdae74e65330c3d1d9936ee020
    async #sendConnRsp(request, connReq) {
      const ccBody = wrapCcMsg(CC_MSG.CONN_RSP, packCcConnRsp({
        result: 0,
-@@ -2174,7 +2337,7 @@ export class PlanetTransport {
+@@ -2174,7 +2359,7 @@ export class PlanetTransport {
        result: 0,
        relCode: 0,
        dispatchId: dataReq.dispatchId,
@@ -786,12 +836,34 @@ index 0592f4da065a3ca810c2551c1da873e106ed2aa3..355bd6bdae74e65330c3d1d9936ee020
      });
      const mcBody = wrapMcMsg(MC_MSG.DATA_RSP, dataRsp);
      const mcMsg = packPlanetMcMsg({
+@@ -2369,6 +2554,11 @@ export class PlanetTransport {
+       msgId: CASSINI_MSG_ID_KEEPALIVE_REQ
+     });
+   }
++  #declined = false;
++  decline() {
++    this.#declined = true;
++    return this.close();
++  }
+   /** Idempotent teardown; remote release is answered rather than re-initiated. */ close() {
+     return this.#closePromise ??= this.#closeOnce();
+   }
+@@ -2392,7 +2582,8 @@ export class PlanetTransport {
+           ],
+           roomDestroy: false
+         }) : packCcRelReq({
+-          relCode: this.#incoming ? 1 : 2,
++          // 1 ends a call, 2 cancels our own ringing, 3 declines theirs.
++          relCode: this.#incoming ? this.#declined ? 3 : 1 : 2,
+           releaser: this.#incoming ? "responder" : "initiator",
+           commMediaFlags: 1
+         });
 diff --git a/client/features/call/planet/video_probe.js b/client/features/call/planet/video_probe.js
 new file mode 100644
-index 0000000000000000000000000000000000000000..311e836dbe0e69e7ef31269f06ce44413a4f4c11
+index 0000000000000000000000000000000000000000..7a0818147e69e03727e19113f10f03b18c441bab
 --- /dev/null
 +++ b/client/features/call/planet/video_probe.js
-@@ -0,0 +1,459 @@
+@@ -0,0 +1,466 @@
 +// Liney: 1:1 video as EVS3-wrapped VP8, used when the person chooses a video call.
 +// Logs counts only: never payload bytes, keys or stream ids. Rebuilt VP8 frames go to onFrame for display.
 +import { buildRtp, deriveSrtpContext, parseRtp, srtpDecrypt, srtpEncrypt } from "../srtp.js";
@@ -1063,6 +1135,7 @@ index 0000000000000000000000000000000000000000..311e836dbe0e69e7ef31269f06ce4441
 +  #keyframeRequests = 0;
 +  #working;
 +  #sendContext;
++  #sendBase;
 +  #sendSeq = 1;
 +  #pictureId = 1;
 +  #sentFrames = 0;
@@ -1211,16 +1284,22 @@ index 0000000000000000000000000000000000000000..311e836dbe0e69e7ef31269f06ce4441
 +
 +  /** Sends one camera frame. Waits for a received packet, which tells which key pair the phone uses. */
 +  sendFrame({ data, key }) {
-+    const { ssrc, send, sendBaseFor } = this.#feedback ?? {};
-+    const sendBase = this.#working && sendBaseFor?.(this.#working.base);
++    const { ssrc, send, sendBaseFor, defaultSendBase } = this.#feedback ?? {};
++    const sendBase = this.#working ? sendBaseFor?.(this.#working.base) : defaultSendBase;
 +    if (this.#done || !ssrc || !sendBase) return false;
-+    this.#sendContext ??= deriveSrtpContext(this.#working.mode === "video-label" ? derivePlanetMediaStreamKeying(sendBase, "VIDEO") : sendBase);
++    // Once the phone's own video shows the right key, use that one.
++    if (this.#sendBase !== sendBase) {
++      if (this.#sendBase) this.#emit({ type: "video_probe", result: "send-key-corrected" });
++      this.#sendBase = sendBase;
++      this.#sendContext = deriveSrtpContext((this.#working?.mode ?? "video-label") === "video-label" ? derivePlanetMediaStreamKeying(sendBase, "VIDEO") : sendBase);
++    }
++    const sendContext = this.#sendContext;
 +    this.#sentFrames++;
 +    const payloads = packetizeVp8(data, key, this.#pictureId);
 +    this.#pictureId = (this.#pictureId + 1) & 0xffff;
 +    const timestamp = (performance.now() * 90) >>> 0;
 +    this.#sendChain = this.#sendChain.then(async () => {
-+      const context = await this.#sendContext;
++      const context = await sendContext;
 +      for (const [index, payload] of payloads.entries()) {
 +        const rtp = buildRtp({ payloadType: this.#payloadType, seq: this.#sendSeq, timestamp, ssrc, payload, marker: index === payloads.length - 1 });
 +        this.#sendSeq = (this.#sendSeq + 1) & 0xffff;

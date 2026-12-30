@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { parseIncomingAudioCall } from "../node_modules/@evex/linejs/client/features/call/incoming.js";
 // The video code lives in the patched LINEJS package; these paths are not exported by name.
 import { buildKeyframeRequests, packetizeVp8, buildResendRequest, FrameOrder, LossTracker, protectRtcp, VideoAssembler, VideoProbe, videoEntry } from "../node_modules/@evex/linejs/client/features/call/planet/video_probe.js";
 import { buildPdtp, parsePdtp, ShareReceiver, varint } from "../node_modules/@evex/linejs/client/features/call/planet/share_receive.js";
@@ -179,6 +180,24 @@ describe("camera send", () => {
   });
 });
 
+describe("camera in a voice call", () => {
+  test("can send before the phone has sent any video, with the key guessed from the audio", async () => {
+    const guess = new Uint8Array(30).fill(7);
+    const sent: Uint8Array[] = [];
+    const probe = new VideoProbe([material.mediaSecret], videoEntry(packNativeAnswer(material, { video: true })), () => {}, undefined, {
+      ssrc: 212,
+      sendBaseFor: () => undefined,
+      defaultSendBase: guess,
+      send: (wire: Uint8Array) => sent.push(wire),
+    });
+    const data = Uint8Array.from([0x10, 0, 0, 0x9d, 0x01, 0x2a, 1, 2, 3, 4]);
+    expect(probe.sendFrame({ data, key: true })).toBe(true);
+    await Bun.sleep(20);
+    const context = await deriveSrtpContext(derivePlanetMediaStreamKeying(guess, "VIDEO"));
+    expect(parseRtp(await srtpDecrypt(context, sent.at(-1)!)).ssrc).toBe(212);
+  });
+});
+
 describe("screen share receive", () => {
   test("rebuilds the shared screen from the data channel and acknowledges it", async () => {
     const sendSecret = new Uint8Array(30).fill(9);
@@ -209,4 +228,17 @@ describe("video stream control", () => {
     expect(buildVideoControl(1, [112, 212], "u1").length).toBe(33);
   });
 
+});
+
+describe("incoming call", () => {
+  test("accepts a video call as well as a voice call", () => {
+    const [me, caller] = [`u${"1".repeat(32)}`, `u${"2".repeat(32)}`];
+    const op = (k: string) => ({
+      type: "NOTIFIED_RECEIVED_CALL", param1: caller, param2: "tok", createdTime: 1,
+      param3: JSON.stringify({ k, n: "tok", vs: "call", vfz: "a", vtz: "b", h: "127.0.0.1", p: 1, vc: JSON.stringify({ mpkey: Buffer.from([2, ...new Uint8Array(32)]).toString("base64") }) }),
+    });
+    expect(Boolean(parseIncomingAudioCall(op("CA"), me))).toBe(true);
+    expect(Boolean(parseIncomingAudioCall(op("CV"), me))).toBe(true);
+    expect(parseIncomingAudioCall(op("XX"), me)).toBeUndefined();
+  });
 });

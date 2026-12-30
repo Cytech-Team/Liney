@@ -1982,6 +1982,8 @@ export function answerIncomingCall(
     deviceId: string;
     signal?: AbortSignal;
     timeoutMs?: number;
+    /** Refuse the call instead of answering it. */
+    decline?: boolean;
     debug?: (event: Record<string, unknown>) => void;
     preferVideo?: boolean;
     enableVideo?: boolean;
