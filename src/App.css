@@ -617,6 +617,11 @@ button { border: 0; background: none; cursor: pointer; }
 .auth-disclaimer p { margin: 0; color: var(--muted); font-size: 9px; line-height: 1.55; }
 .auth-consent { margin-top: 10px; display: flex; align-items: flex-start; gap: 8px; text-align: left; color: var(--muted); font-size: 10px; line-height: 1.45; cursor: pointer; }
 .auth-consent input { flex: 0 0 auto; width: 15px; height: 15px; margin: 0; accent-color: var(--green-strong); }
+.auth-startup { margin-top: 10px; text-align: left; border-radius: 15px; background: var(--panel-2); border: 1px solid var(--border); }
+.auth-startup .setting-row { min-height: 0; padding: 11px 13px; }
+.auth-startup .setting-row strong { font-size: 13px; color: var(--text); }
+.auth-startup .setting-row > div:first-child span { font-size: 11px; }
+.auth-startup .toggle { flex: 0 0 auto; }
 .qr-zone { display: flex; flex-direction: column; align-items: center; gap: 13px; }
 .qr-card {
   width: 222px;
@@ -1922,3 +1927,6 @@ button.message-mention:focus-visible { outline: 2px solid color-mix(in srgb, #16
 }
 
 .message-inline-emoji { width: 1.35em; height: 1.35em; vertical-align: -0.28em; object-fit: contain; }
+
+/* The phone is usually portrait; the canvas keeps the picture's own shape. */
+canvas.call-remote-video { aspect-ratio: auto; max-height: 320px; }

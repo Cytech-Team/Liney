@@ -188,7 +188,7 @@
   gap: 5px;
   min-width: 158px;
 }
-.settings-device-control .settings-select { min-width: 158px; max-width: 100%; }
+.settings-device-control .settings-select { width: 260px; max-width: 100%; text-overflow: ellipsis; }
 .settings-device-warning {
   color: var(--danger, #d64545);
   font-size: 11px;
