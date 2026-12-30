@@ -60,6 +60,32 @@ function safeNumber(value: unknown): number | undefined {
   return value !== undefined && value !== null && Number.isFinite(number) && number >= 0 ? number : undefined;
 }
 
+type PhotoResource = { svc: string; sid: string; type: string };
+// Where each listed photo says it is stored, keyed by object id.
+// shortcut: never evicted; one short entry per photo the user has scrolled past.
+const photoResources = new Map<string, PhotoResource>();
+const PATH_CODE = /^[a-z0-9_-]{1,32}$/i;
+
+/** LINEJS only downloads from album/a, so other locations are fetched here with the same headers. */
+async function downloadFromResource(
+  client: Client,
+  { chatId, albumId, oid, svc, sid }: { chatId: string; albumId: string; oid: string; svc: string; sid: string },
+): Promise<Uint8Array> {
+  const base = record(client).base as any;
+  const response: Response = await base.fetch(`https://${base.endpoint}/oa/r/${svc}/${sid}/${encodeURIComponent(oid)}`, {
+    method: "POST",
+    headers: {
+      ...base.request.getHeader("GET"),
+      "X-Line-ChannelToken": await base.moa.getAlbumChannelToken(),
+      "X-Line-Album": albumId,
+      "X-Line-Mid": chatId,
+    },
+    body: new Uint8Array(),
+    signal: AbortSignal.timeout(base.config.timeout),
+  });
+  return response.ok ? new Uint8Array(await response.arrayBuffer()) : new Uint8Array();
+}
+
 function moa(client: Client): MoaApi {
   const service = record(record(client).base).moa as Partial<MoaApi> | undefined;
   if (!service || typeof service.getAlbums !== "function" ||
@@ -108,6 +134,11 @@ export async function listLineAlbumPhotos(
     const resource = record(entry.obsResourceId);
     const oid = String(entry.oid ?? resource.oid ?? "").trim();
     if (!oid) return [];
+    const svc = String(resource.svc ?? "album");
+    const sid = String(resource.sid ?? "a");
+    if (PATH_CODE.test(svc) && PATH_CODE.test(sid)) {
+      photoResources.set(oid, { svc, sid, type: String(entry.resourceType ?? "image").slice(0, 32) });
+    }
     return [{
       id: String(entry.photoId ?? entry.id ?? oid),
       oid,
@@ -126,14 +157,20 @@ export async function previewLineAlbumPhoto(
   client: Client,
   options: { chatId: string; albumId: string; oid: string },
 ): Promise<{ dataUrl: string; bytes: number }> {
-  const bytes = await moa(client).downloadPhoto({
+  const target = {
     chatId: id(options.chatId, "chat id"),
     albumId: id(options.albumId, "album id"),
     oid: id(options.oid, "photo object id"),
-    prefix: "album/a",
-  });
+  };
+  let bytes = await moa(client).downloadPhoto({ ...target, prefix: "album/a" });
+  const resource = photoResources.get(target.oid);
+  if (!bytes?.length && resource && `${resource.svc}/${resource.sid}` !== "album/a") {
+    bytes = await downloadFromResource(client, { ...target, svc: resource.svc, sid: resource.sid });
+  }
   if (!(bytes instanceof Uint8Array) || bytes.length === 0) {
-    throw new Error("album photo preview is empty");
+    // The location and type are format codes, safe for a bug report.
+    const detail = resource ? ` (${resource.svc}/${resource.sid}, ${resource.type})` : "";
+    throw new Error(`album photo preview is empty${detail}`);
   }
   if (bytes.length > MAX_PREVIEW_BYTES) {
     throw new Error(`album photo is ${(bytes.length / 1024 / 1024).toFixed(1)} MB, over the 10 MB preview limit`);
