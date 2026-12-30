@@ -1768,6 +1768,19 @@ button.message-mention:focus-visible { outline: 2px solid color-mix(in srgb, #16
 .official-history-banner svg { flex: 0 0 auto; color: var(--green-strong); }
 .official-history-banner strong { color: var(--text); }
 
+.not-friend-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border);
+  color: var(--muted);
+  background: var(--panel);
+  font-size: 11px;
+}
+
 .e2ee-key-banner {
   width: min(620px, calc(100% - 20px));
   display: flex;

@@ -1,5 +1,10 @@
 import { expect, test } from "bun:test";
-import { contactsByDeletion } from "./deleted-friends";
+import { canAddContact, contactsByDeletion } from "./deleted-friends";
+
+test("offers to add only contacts that are neither friends nor blocked", () => {
+  for (const status of [undefined, 0, 3, 5, "RECOMMEND", "DELETED"]) expect(canAddContact(status)).toBe(true);
+  for (const status of [1, 2, 4, 6, "FRIEND", "DELETED_BLOCKED"]) expect(canAddContact(status)).toBe(false);
+});
 
 test("splits removed contacts from friends and skips unknown ones", async () => {
   const status: Record<string, unknown> = { a: "FRIEND", b: "DELETED", c: 6 };
