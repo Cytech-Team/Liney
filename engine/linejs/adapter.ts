@@ -1984,6 +1984,7 @@ export function answerIncomingCall(
     timeoutMs?: number;
     debug?: (event: Record<string, unknown>) => void;
     preferVideo?: boolean;
+    enableVideo?: boolean;
   },
 ) {
   const answer = (client as any).call?.answerIncoming;

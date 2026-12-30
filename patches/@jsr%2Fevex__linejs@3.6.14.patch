@@ -96,6 +96,666 @@ index b03c69ac48e07c7ed81ea0c1e3781f11cb42f386..fc3003fce77dff9f24039df59f4907c7
  				}/api/v57/post/update.json?${params}`,
  				{ headers, body: JSON.stringify(data), method: "POST" },
  			)
+diff --git a/client/features/call/mod.js b/client/features/call/mod.js
+index d2b01d5f12b60e228fbf61bf1db80238351d45ed..6b1d6a3e03a9e2b3cac8810ca31138d8340cc7e5 100644
+--- a/client/features/call/mod.js
++++ b/client/features/call/mod.js
+@@ -90,7 +90,9 @@ class ClientCall {
+     const transport = new PlanetTransport({
+       localMid,
+       timeoutMs: opts.timeoutMs ?? 10000,
+-      keepaliveIntervalMs: 10000
++      keepaliveIntervalMs: 10000,
++      answerVideo: opts.enableVideo === true,
++      debug: opts.enableVideo ? opts.debug : undefined
+     });
+     this.#incomingBusy = true;
+     this.#lastIncomingId = incoming.callId;
+diff --git a/client/features/call/planet/schema.js b/client/features/call/planet/schema.js
+index 7eaaac706248a7ceadb468abcec3facd17959983..486fff2187df31359e1f2ad97c7f95f7db6d5b7a 100644
+--- a/client/features/call/planet/schema.js
++++ b/client/features/call/planet/schema.js
+@@ -254,13 +254,13 @@ function packDataOffer(codec, path) {
+  * `"AUDIO"`. It advertises audio, video, and data channels plus two security
+  * blobs. Dynamic cryptographic material is supplied by the caller so tests can
+  * be deterministic.
+- */ export function packNativeSetupOffer(material) {
+-  return packNativeOneToOneOffer(material, false);
++ */ export function packNativeSetupOffer(material, opts = {}) {
++  return packNativeOneToOneOffer(material, false, opts.video);
+ }
+-/** Callee audio answer: local stream IDs, disabled video, E2EE only. */ export function packNativeAnswer(material) {
+-  return packNativeOneToOneOffer(material, true);
++/** Callee audio answer: local stream IDs, disabled video, E2EE only. */ export function packNativeAnswer(material, opts = {}) {
++  return packNativeOneToOneOffer(material, true, opts.video);
+ }
+-function packNativeOneToOneOffer(material, answer) {
++function packNativeOneToOneOffer(material, answer, videoOn = false) {
+   if (material.mediaPubKey.length !== 33) {
+     throw new Error("packNativeSetupOffer: mediaPubKey must be 33 bytes");
+   }
+@@ -280,14 +280,15 @@ function packNativeOneToOneOffer(material, answer) {
+     kind: 1
+   }), audioPath, 101 + delta, 201 + delta);
+   const video = packAudioVideoOffer("V", packOfferCodec("V", {
+-    enabled: 0,
++    enabled: videoOn ? 1 : 0,
+     bitrate: 800,
+     fps: answer ? 10 : 24,
+     profile: answer ? 1 : 2,
+     kind: 2
+   }), videoPath, 111 + delta, 211 + delta);
++  // Without the data channel a phone sends its screen share as ordinary video, which is all we can show.
+   const data = packDataOffer(packOfferCodec("D", {
+-    enabled: 1,
++    enabled: videoOn ? 0 : 1,
+     bitrate: 2000,
+     kind: 6
+   }), dataPath);
+diff --git a/client/features/call/planet/transport.js b/client/features/call/planet/transport.js
+index 0592f4da065a3ca810c2551c1da873e106ed2aa3..c69636fc47362334aabb346a8602e0971a190b76 100644
+--- a/client/features/call/planet/transport.js
++++ b/client/features/call/planet/transport.js
+@@ -16,6 +16,7 @@
+ import { makeChunkHdr, parseFrameHeader } from "./framing.js";
+ import { aesCtrDecrypt, aesCtrEncrypt, buildDirectionLabel, buildPlanetCtrIv, decodeMpKey, derivePlanetMediaKeyingVariants, derivePlanetMediaStreamKeying, ecdh, generateEphemeralKeypair, hmacTag, newSessionId, planetHkdfStage1, planetHkdfStage2, sha256, tagEquals } from "./crypto.js";
+ import { CC_MSG, decodeCcConnReq, decodeCcConnRsp, decodeCcInfoReq, decodeCcParticipateRsp, decodeCcRelReq, decodeCcSetupRsp, decodeCcVerifyRsp, decodeFields, decodeMcDataReq, decodeNativeSetupOffer, decodePlanetAddr, decodePlanetMsg, encodeVarint, extractRmtNonceFromReply, MC_MSG, packBepiChannelOpen, packCcConnReq, packCcConnRsp, packCcInfoReq, packCcInfoRsp, packCcParticipateReq, packCcRelReq, packCcSetupReq, packCcVerifyReq, packKeepaliveReq, packMcChangeRsp, packMcCheckRpt, packMcDataReq, packMcDataRsp, packMcDataSessionPayload, packMcJoinRsp, packNativeAnswer, packNativeGroupParticipateOffer, packNativeSetupOffer, packPlanetCcMsg, packPlanetFeatureRegister, packPlanetMcMsg, packPlanetMsg, packPlanetScMsgKaReq, packPlanetUeInfo, packPlanetUserAgent, packStrmSpec, WireType, wrapCcMsg, wrapMcMsg } from "./schema.js";
++import { VideoProbe, videoEntry } from "./video_probe.js";
+ import { buildRtp, deriveSrtpContext, parseRtp, srtpDecrypt, srtpEncrypt } from "../srtp.js";
+ function callEndedError(reason) {
+   return Object.assign(new Error(reason.by === "remote" ? `PLANET call released by remote (relCode ${reason.relCode ?? "?"})` : "PlanetTransport closed"), {
+@@ -692,7 +693,7 @@ function fieldText(fields, tag) {
+   const s = new TextDecoder().decode(v);
+   return /^[\x20-\x7e]{0,80}$/.test(s) ? s : undefined;
+ }
+-function defaultLocalMediaOffer() {
++function defaultLocalMediaOffer(video = false) {
+   const media = generateEphemeralKeypair();
+   const material = {
+     mediaPubKey: media.publicKey,
+@@ -706,7 +707,7 @@ function defaultLocalMediaOffer() {
+       privateKey: copyBytes(media.privateKey)
+     },
+     material: cloneMediaOfferMaterial(material),
+-    offer: packNativeSetupOffer(material)
++    offer: packNativeSetupOffer(material, { video })
+   };
+ }
+ function defaultSetupCredential(route, initiator, responder, cid) {
+@@ -782,6 +783,9 @@ export class PlanetTransport {
+   #mediaKeyMode;
+   #mediaKeyCandidates = [];
+   #rtp;
++  #videoProbe;
++  #videoFrameHandler;
++  #videoBacklog = [];
+   #groupDataRtp;
+   #rtpQueue = [];
+   #rtpWaiters = [];
+@@ -837,6 +841,7 @@ export class PlanetTransport {
+     this.#endReason = reason;
+     this.#closed = true;
+     this.#clearKeepalive();
++    void this.#videoProbe?.finish().catch(()=>{});
+     this.#rtpQueue = [];
+     this.#queued = [];
+     for (const waiter of this.#pending.splice(0)){
+@@ -910,6 +915,8 @@ export class PlanetTransport {
+     this.#mediaKeyMode = undefined;
+     this.#mediaKeyCandidates = [];
+     this.#rtp = undefined;
++    this.#videoProbe = undefined;
++    this.#videoBacklog = [];
+     this.#groupDataRtp = undefined;
+     this.#rtpQueue = [];
+     this.#queued = [];
+@@ -959,6 +966,10 @@ export class PlanetTransport {
+           resolve();
+         });
+       });
++      // Fast motion arrives as bursts that overflow the default socket buffer.
++      try {
++        sock.setRecvBufferSize(4 * 1024 * 1024);
++      } catch {}
+       sock.on("message", (buf, rinfo)=>this.#onWire(new Uint8Array(buf), {
+           host: rinfo.address,
+           port: rinfo.port
+@@ -985,6 +996,7 @@ export class PlanetTransport {
+           ssrc: wire.length >= 12 ? (wire[8] << 24 | wire[9] << 16 | wire[10] << 8 | wire[11]) >>> 0 : undefined
+         });
+         this.#updateRtpEndpointFromSource(source);
++        if (this.#videoProbe?.take(wire, this.#rtp?.payloadType)) return;
+         this.#enqueueRtp(wire);
+         return;
+       }
+@@ -1445,7 +1457,7 @@ export class PlanetTransport {
+     if (this.#incoming) throw new Error("callee cannot send SETUP");
+     this.#targetMid = opts.to;
+     const cid = this.#callUuid;
+-    const localMediaOffer = this.#opts.setupOffer ? undefined : defaultLocalMediaOffer();
++    const localMediaOffer = this.#opts.setupOffer ? undefined : defaultLocalMediaOffer(this.#opts.serviceKey === "freecall.video");
+     if (localMediaOffer) this.#localMediaOffer = localMediaOffer;
+     const setup = {
+       initiator: this.#opts.localMid,
+@@ -1572,7 +1584,7 @@ export class PlanetTransport {
+         throw new Error("incoming VERIFY rejected");
+       }
+       const peer = tryDecodeNativeSetupOffer(verified.offer);
+-      if (peer?.mediaPubKey?.length !== 33 || peer.mediaNonce?.length !== 16 || peer.mediaKeyId === undefined || !peer.media.some((m)=>m.name === "A" && m.enabled === 1 && m.rtpId === 96) || peer.media.some((m)=>m.name === "V" && m.enabled !== 0)) throw new Error("unsupported incoming media offer");
++      if (peer?.mediaPubKey?.length !== 33 || peer.mediaNonce?.length !== 16 || peer.mediaKeyId === undefined || !peer.media.some((m)=>m.name === "A" && m.enabled === 1 && m.rtpId === 96)) throw new Error("unsupported incoming media offer");
+       this.#remoteCcChanId = reply.message.cc.hdr.srcChanId;
+       this.#incoming.sessionEndpoint = reply.source;
+       this.#incoming.peer = peer;
+@@ -1591,7 +1603,9 @@ export class PlanetTransport {
+     }
+     this.#incoming.phase = "answering";
+     this.#localMediaOffer = defaultLocalMediaOffer();
+-    this.#localMediaOffer.offer = packNativeAnswer(this.#localMediaOffer.material);
++    this.#localMediaOffer.offer = packNativeAnswer(this.#localMediaOffer.material, {
++      video: this.#opts.answerVideo === true && this.#incoming.peer.media.some((m)=>m.name === "V" && m.enabled === 1)
++    });
+     try {
+       const body = packCcConnReq({
+         answer: this.#localMediaOffer.offer,
+@@ -1654,6 +1668,8 @@ export class PlanetTransport {
+     const setupBytes = reply.message.cc?.bodyBytes;
+     if (!setupBytes) throw new Error("PLANET setup_rsp missing body");
+     const setupRsp = decodeCcSetupRsp(setupBytes);
++    // Without this a hang-up while ringing releases channel 0 and the peer keeps ringing.
++    this.#remoteCcChanId = reply.message.cc.hdr?.srcChanId ?? this.#remoteCcChanId;
+     await this.#sendPinholeProbes();
+     await this.#sendKeepalive();
+     this.#startKeepalive(setupRsp.aliveRptInterval);
+@@ -2101,8 +2117,68 @@ export class PlanetTransport {
+       mediaKeyMode: requestedMode,
+       activeMediaKeyMode: initial.mode
+     });
++    if (videoEntry(local.offer)?.enabled === 1) this.#startVideoProbe(peerOffer, local);
+     return true;
+   }
++  #startVideoProbe(peerOffer, local) {
++    try {
++      // Peer's receive keyings only; the audio candidates above stay untouched.
++      const bases = [];
++      // Our send keying that pairs with each receive keying, for resend requests.
++      const sendBases = new Map();
++      if (peerOffer.mediaPubKey && peerOffer.mediaKeyId !== undefined && peerOffer.mediaNonce) {
++        const { variants } = derivePlanetMediaKeyingVariants({
++          local: {
++            privateKey: local.keypair.privateKey,
++            publicKey: local.material.mediaPubKey,
++            mediaKeyId: local.material.mediaKeyId,
++            mediaNonce: local.material.mediaNonce
++          },
++          peer: {
++            publicKey: peerOffer.mediaPubKey,
++            mediaKeyId: peerOffer.mediaKeyId,
++            mediaNonce: peerOffer.mediaNonce
++          }
++        });
++        for (const selection of Object.values(MEDIA_KEY_SELECTIONS)){
++          bases.push(variants[selection.recv]);
++          sendBases.set(variants[selection.recv], variants[selection.send]);
++        }
++      }
++      if (peerOffer.mediaSecret && local.material.mediaSecret) sendBases.set(peerOffer.mediaSecret, local.material.mediaSecret);
++      for (const secret of [
++        peerOffer.mediaSecret,
++        local.material.mediaSecret
++      ])if (secret?.length === 30) bases.push(secret);
++      this.#videoProbe = new VideoProbe([
++        ...new Set(bases)
++      ], peerOffer.media.find((m)=>m.name === "V"), (event)=>this.#debug(event), (frame)=>this.#deliverVideoFrame(frame), {
++        // Our transmit id: the answer's field 61 when we called, our own answer's field 11 when we were called.
++        ssrc: this.#incoming ? videoEntry(local.offer)?.rtpPort : peerOffer.media.find((m)=>m.name === "V")?.rtcpId,
++        sendBaseFor: (base)=>sendBases.get(base),
++        send: (wire)=>this.#sock?.send(Buffer.from(wire), this.#rtp.port, this.#rtp.host, ()=>{})
++      });
++    } catch (e) {
++      this.#debug({
++        type: "video_probe",
++        result: "setup-failed",
++        reason: String(e)
++      });
++    }
++  }
++  /** Decodable VP8 frames. Frames since the last keyframe are replayed to a late subscriber. */
++  onVideoFrame(handler) {
++    this.#videoFrameHandler = handler;
++    for (const frame of this.#videoBacklog.splice(0))handler(frame);
++  }
++  #deliverVideoFrame(frame) {
++    if (this.#videoFrameHandler) return this.#videoFrameHandler(frame);
++    if (frame.key) this.#videoBacklog = [];
++    if ((frame.key || this.#videoBacklog.length) && this.#videoBacklog.length < 120) this.#videoBacklog.push(frame);
++  }
++  sendVideoFrame(frame) {
++    return this.#videoProbe?.sendFrame(frame) ?? false;
++  }
+   async #sendConnRsp(request, connReq) {
+     const ccBody = wrapCcMsg(CC_MSG.CONN_RSP, packCcConnRsp({
+       result: 0,
+diff --git a/client/features/call/planet/video_probe.js b/client/features/call/planet/video_probe.js
+new file mode 100644
+index 0000000000000000000000000000000000000000..41f0eb4d42302c570710bd2826999db8a38c4fbd
+--- /dev/null
++++ b/client/features/call/planet/video_probe.js
+@@ -0,0 +1,415 @@
++// Liney: 1:1 video as EVS3-wrapped VP8, used when the person chooses a video call.
++// Logs counts only: never payload bytes, keys or stream ids. Rebuilt VP8 frames go to onFrame for display.
++import { buildRtp, deriveSrtpContext, parseRtp, srtpDecrypt, srtpEncrypt } from "../srtp.js";
++import { createCipheriv, createHmac } from "node:crypto";
++import { derivePlanetMediaStreamKeying } from "./crypto.js";
++import { decodeFields, decodeNativeSetupOffer } from "./schema.js";
++
++
++// First payload byte of an unrotated EVS3 VP8 fragment.
++const SHAPES = { 0xba: "start", 0xfa: "start", 0xbe: "single", 0xfe: "single", 0x80: "middle", 0x84: "end" };
++
++export function videoEntry(offer) {
++  try {
++    return offer && decodeNativeSetupOffer(offer).media.find((m) => m.name === "V");
++  } catch {
++    return undefined;
++  }
++}
++
++function payloadMaps(entry) {
++  const codec = decodeFields(entry.raw).find((f) => f.tag === 1);
++  return codec ? decodeFields(codec.value).filter((f) => f.tag === 50).map((f) => String(f.value)).join(",") : "";
++}
++
++// Each fragment starts with a flag byte (0x08 first, 0x04 last) and a 16-bit picture id. The first one has a
++// longer header ending in a 3-byte length of frame size + 3, which is also how the header end is found.
++export class VideoAssembler {
++  #pending = new Map();
++  #rotation = 0;
++
++  /** Returns { data, key, rotation } for a completed frame, null for one that does not parse. */
++  push({ seq, timestamp, payload }) {
++    if (payload.length < 3) return null;
++    let frame = this.#pending.get(timestamp);
++    if (!frame) {
++      this.#pending.set(timestamp, frame = { parts: new Map(), first: undefined, last: undefined });
++      if (this.#pending.size > 8) this.#pending.delete(this.#pending.keys().next().value);
++    }
++    if (frame.parts.size >= 512) return undefined;
++    frame.parts.set(seq, payload);
++    if (payload[0] & 0x08) frame.first = seq;
++    if (payload[0] & 0x04) frame.last = seq;
++    if (frame.first === undefined || frame.last === undefined) return undefined;
++    const count = ((frame.last - frame.first) & 0xffff) + 1;
++    if (count > 512) return undefined;
++    const parts = [];
++    for (let i = 0; i < count; i++) {
++      const part = frame.parts.get((frame.first + i) & 0xffff);
++      if (!part) return undefined;
++      parts.push(part);
++    }
++    this.#pending.delete(timestamp);
++    const joined = join(parts);
++    if (!joined) return null;
++    // Keyframes carry the orientation right after the layer byte; delta frames keep the last one.
++    const [flags] = parts[0];
++    if (joined.key) this.#rotation = flags & 0x02 ? parts[0][flags & 0x20 ? 4 : 3] >> 6 : 0;
++    return { ...joined, rotation: this.#rotation };
++  }
++}
++
++function join([first, ...rest]) {
++  const tail = rest.reduce((n, part) => n + part.length - 3, 0);
++  for (let at = 4; at <= 24 && at + 3 < first.length; at++) {
++    const size = ((first[at] & 3) | (first[at + 1] << 2) | (first[at + 2] << 10)) - 3;
++    if (size !== first.length - at - 3 + tail) continue;
++    let head = first.subarray(at + 3);
++    // The phone camera can wrap VP8 once more: a profile header, then a 4-byte big-endian codec length.
++    let inner = size;
++    for (let k = 0; k <= 16 && k + 4 < head.length; k++) {
++      const length = head[k] * 0x1000000 + (head[k + 1] << 16) + (head[k + 2] << 8) + head[k + 3];
++      if (length !== size - k - 4) continue;
++      inner = length;
++      head = head.subarray(k + 4);
++      break;
++    }
++    const key = (head[0] & 1) === 0;
++    if (key && !(head[3] === 0x9d && head[4] === 0x01 && head[5] === 0x2a)) continue;
++    const data = new Uint8Array(inner);
++    data.set(head);
++    let offset = head.length;
++    for (const part of rest) {
++      data.set(part.subarray(3), offset);
++      offset += part.length - 3;
++    }
++    // The VP8 frame tag declares its first partition; a decoder dies on a frame shorter than that.
++    const firstPartition = (data[0] >> 5) | (data[1] << 3) | (data[2] << 11);
++    if (firstPartition > data.length - (key ? 10 : 3)) return null;
++    return { id: (first[1] << 8) | first[2], data, key };
++  }
++  return null;
++}
++
++// A delta frame decoded before the one it builds on smears the picture until the next keyframe,
++// so frames are released in picture id order and a missing one is waited for briefly.
++export class FrameOrder {
++  #next;
++  #held = new Map();
++  gaps = 0;
++  held = 0;
++  late = 0;
++  #lateInRow = 0;
++
++  push(frame) {
++    // Many "old" frames in a row means the ids jumped, so follow them instead of freezing.
++    if (frame.key || this.#lateInRow >= 5) {
++      this.#held.clear();
++      this.#next = frame.id;
++      this.#lateInRow = 0;
++    }
++    this.#next ??= frame.id;
++    const ahead = (frame.id - this.#next) & 0xffff;
++    // Older than what was already shown.
++    if (ahead >= 0x8000) {
++      this.late++;
++      this.#lateInRow++;
++      return [];
++    }
++    this.#lateInRow = 0;
++    if (ahead > 0) this.held++;
++    this.#held.set(frame.id, frame);
++    if (this.#held.size > 5) {
++      this.gaps++;
++      this.#next = [...this.#held.keys()].reduce((a, b) => ((a - this.#next) & 0xffff) < ((b - this.#next) & 0xffff) ? a : b);
++    }
++    const ready = [];
++    while (this.#held.has(this.#next)) {
++      ready.push(this.#held.get(this.#next));
++      this.#held.delete(this.#next);
++      this.#next = (this.#next + 1) & 0xffff;
++    }
++    return ready;
++  }
++}
++
++// SRTCP with AES_CM_128_HMAC_SHA1_80 (RFC 3711): key labels 3 to 5, first 8 bytes clear.
++export function protectRtcp(keying, rtcp, index) {
++  const key = keying.subarray(0, 16);
++  const salt = keying.subarray(16, 30);
++  const derive = (label, length) => {
++    const iv = new Uint8Array(16);
++    iv.set(salt);
++    iv[7] ^= label;
++    return createCipheriv("aes-128-ctr", key, iv).update(new Uint8Array(length));
++  };
++  const iv = new Uint8Array(16);
++  iv.set(derive(5, 14));
++  for (let i = 0; i < 4; i++) iv[4 + i] ^= rtcp[4 + i];
++  for (let i = 0; i < 4; i++) iv[10 + i] ^= (index >>> (24 - 8 * i)) & 0xff;
++  const tail = new Uint8Array(4);
++  new DataView(tail.buffer).setUint32(0, (0x80000000 | index) >>> 0);
++  const body = Buffer.concat([rtcp.subarray(0, 8), createCipheriv("aes-128-ctr", derive(3, 16), iv).update(rtcp.subarray(8)), tail]);
++  return new Uint8Array(Buffer.concat([body, createHmac("sha1", derive(4, 20)).update(body).digest().subarray(0, 10)]));
++}
++
++// RTPFB format 5: a count, then the sequence numbers to send again, padded to a whole word.
++export function buildResendRequest(senderSsrc, mediaSsrc, seqs) {
++  const used = 14 + 2 * seqs.length;
++  const padding = (4 - (used % 4)) % 4;
++  const out = new Uint8Array(used + padding);
++  const view = new DataView(out.buffer);
++  out[0] = padding ? 0xa5 : 0x85;
++  out[1] = 205;
++  view.setUint16(2, out.length / 4 - 1);
++  view.setUint32(4, senderSsrc);
++  view.setUint32(8, mediaSsrc);
++  view.setUint16(12, seqs.length);
++  seqs.forEach((seq, i) => view.setUint16(14 + 2 * i, seq));
++  if (padding) out[out.length - 1] = padding;
++  return out;
++}
++
++// Asks for a new full picture: the standard PLI, and the 28-byte FIR shape (packet type 206, format 17)
++// that LINE's library writes. The 16-byte control block's contents are a guess.
++export function buildKeyframeRequests(senderSsrc, mediaSsrc, count) {
++  const packet = (format, length) => {
++    const out = new Uint8Array(length);
++    const view = new DataView(out.buffer);
++    out[0] = 0x80 | format;
++    out[1] = 206;
++    view.setUint16(2, length / 4 - 1);
++    view.setUint32(4, senderSsrc);
++    view.setUint32(8, mediaSsrc);
++    return out;
++  };
++  const fir = packet(17, 28);
++  new DataView(fir.buffer).setUint32(12, mediaSsrc);
++  fir[16] = count & 0xff;
++  return [packet(1, 12), fir];
++}
++
++// One VP8 frame as EVS3 payloads: a long first header with the frame length + 3, then 3-byte headers.
++export function packetizeVp8(data, key, pictureId, limit = 900) {
++  const id = [pictureId >> 8, pictureId & 0xff];
++  const size = data.length + 3;
++  // Layer, reference and resolution (class 1, QVGA, no rotation) bytes as LINE for Android writes them.
++  const head = key ? [0xba, ...id, 0x00, 0x22] : [0xfa, ...id, 0x00, 0x03, 0x01, 0x00, 0x02];
++  head.push(size & 3, (size >> 2) & 0xff, size >> 10);
++  const payloads = [];
++  for (let offset = 0; offset === 0 || offset < data.length;) {
++    const header = offset === 0 ? head : [0x80, ...id];
++    const chunk = data.subarray(offset, offset + limit);
++    offset += chunk.length;
++    const payload = new Uint8Array(header.length + chunk.length);
++    payload.set(header);
++    payload.set(chunk, header.length);
++    if (offset >= data.length) payload[0] |= 0x04;
++    payloads.push(payload);
++    if (!chunk.length) break;
++  }
++  return payloads;
++}
++
++/** Tracks holes in the sequence numbers and asks for each one up to three times. */
++export class LossTracker {
++  #highest;
++  #missing = new Map();
++  lost = 0;
++  recovered = 0;
++
++  see(seq, now) {
++    if (this.#highest === undefined) this.#highest = seq;
++    const ahead = (seq - this.#highest) & 0xffff;
++    if (ahead > 0 && ahead < 0x8000) {
++      // A very large jump is a restart, not loss.
++      if (ahead <= 100) {
++        for (let i = 1; i < ahead; i++) {
++          this.#missing.set((this.#highest + i) & 0xffff, { tries: 0, at: 0 });
++          this.lost++;
++        }
++      }
++      this.#highest = seq;
++    } else if (this.#missing.delete(seq)) {
++      this.recovered++;
++    }
++    const due = [];
++    for (const [missing, state] of this.#missing) {
++      if (now - state.at < 60) continue;
++      if (state.tries === 3) {
++        this.#missing.delete(missing);
++        continue;
++      }
++      state.tries++;
++      state.at = now;
++      due.push(missing);
++    }
++    return due;
++  }
++}
++
++export class VideoProbe {
++  #contexts;
++  #emit;
++  #payloadType;
++  #payloadMap;
++  #seen = new Map();
++  #chain = Promise.resolve();
++  #assembler = new VideoAssembler();
++  #onFrame;
++  #order = new FrameOrder();
++  #loss = new LossTracker();
++  #feedback;
++  #rtcpIndex = 0;
++  #broken = false;
++  #lastKeyframeRequest = 0;
++  #keyframeRequests = 0;
++  #working;
++  #sendContext;
++  #sendSeq = 1;
++  #pictureId = 1;
++  #sentFrames = 0;
++  #sendChain = Promise.resolve();
++  #done = false;
++  #counts = { received: 0, decrypted: 0, start: 0, middle: 0, end: 0, single: 0, other: 0, frames: 0, keyframes: 0, badFrames: 0 };
++
++  /** bases: 30-byte receive keyings; peer: the V entry of the peer's offer or answer. */
++  constructor(bases, peer, emit, onFrame, feedback) {
++    this.#feedback = feedback;
++    this.#onFrame = onFrame;
++    this.#emit = emit;
++    this.#payloadType = peer?.rtpId;
++    this.#payloadMap = peer ? payloadMaps(peer) : "";
++    this.#contexts = Promise.all(bases.flatMap((base) => [
++      deriveSrtpContext(derivePlanetMediaStreamKeying(base, "VIDEO")).then((ctx) => ({ ctx, mode: "video-label", base })),
++      deriveSrtpContext(base).then((ctx) => ({ ctx, mode: "base", base })),
++    ])).then((list) => list.sort((a, b) => (a.mode === b.mode ? 0 : a.mode === "video-label" ? -1 : 1)));
++    emit({
++      type: "video_probe_answer",
++      result: peer ? "video-entry" : "no-video-entry",
++      payloadType: this.#payloadType,
++      payloadMap: this.#payloadMap,
++      videoState: peer?.enabled === undefined ? undefined : Number(peer.enabled),
++    });
++  }
++
++  /** True when the packet belongs to the video stream and must not reach the audio path. */
++  take(wire, audioPayloadType) {
++    const pt = wire[1] & 0x7f;
++    this.#seen.set(pt, (this.#seen.get(pt) ?? 0) + 1);
++    if (this.#done || pt !== this.#payloadType || pt === audioPayloadType) return false;
++    this.#counts.received++;
++    this.#chain = this.#chain.then(() => this.#open(wire)).catch(() => {});
++    return true;
++  }
++
++  async #open(wire) {
++    const contexts = await this.#contexts;
++    for (const candidate of contexts) {
++      let rtp;
++      try {
++        rtp = await srtpDecrypt(candidate.ctx, wire);
++      } catch {
++        continue;
++      }
++      if (this.#counts.decrypted++ === 0) {
++        this.#emit({ type: "video_probe", result: "first-packet-decrypted", mode: candidate.mode });
++        // Stay on the key that worked.
++        this.#contexts = Promise.resolve([candidate]);
++      }
++      this.#working = candidate;
++      const packet = parseRtp(rtp);
++      let { payload } = packet;
++      this.#requestResend(candidate, packet);
++      this.#counts[SHAPES[payload[0]] ?? "other"]++;
++      if (rtp[0] & 0x20) payload = payload.subarray(0, payload.length - payload[payload.length - 1]);
++      const frame = this.#assembler.push({ seq: packet.seq, timestamp: packet.timestamp, payload });
++      if (frame === null) {
++        this.#counts.badFrames++;
++        this.#broken = true;
++      }
++      if (!frame) return;
++      this.#counts.frames++;
++      if (frame.key) {
++        this.#counts.keyframes++;
++        this.#broken = false;
++      }
++      // The summary only arrives at hang-up; a frozen picture needs numbers during the call.
++      if (this.#counts.frames % 150 === 0) this.#emit({
++        type: "video_probe",
++        result: "progress",
++        frames: this.#counts.frames,
++        gaps: this.#order.gaps,
++        heldFrames: this.#order.held,
++        lateFrames: this.#order.late,
++        rotation: frame.rotation,
++        lostPackets: this.#loss.lost,
++        recovered: this.#loss.recovered,
++        keyframeRequests: this.#keyframeRequests,
++        sentFrames: this.#sentFrames
++      });
++      for (const ready of this.#order.push(frame)) this.#onFrame?.(ready);
++      return;
++    }
++  }
++
++  #requestResend({ mode, base }, packet) {
++    const now = Date.now();
++    const lost = this.#loss.lost;
++    const due = this.#loss.see(packet.seq, now);
++    if (this.#loss.lost > lost) this.#broken = true;
++    const { ssrc, send, sendBaseFor } = this.#feedback ?? {};
++    const sendBase = sendBaseFor?.(base);
++    if (!ssrc || !sendBase) return;
++    const requests = due.length ? [buildResendRequest(ssrc, packet.ssrc, due.slice(0, 32))] : [];
++    // A lost packet smears every later picture until a full one arrives.
++    if (this.#broken && now - this.#lastKeyframeRequest >= 1000) {
++      this.#lastKeyframeRequest = now;
++      requests.push(...buildKeyframeRequests(ssrc, packet.ssrc, ++this.#keyframeRequests));
++    }
++    if (!requests.length) return;
++    const keying = mode === "video-label" ? derivePlanetMediaStreamKeying(sendBase, "VIDEO") : sendBase;
++    for (const request of requests) send(protectRtcp(keying, request, ++this.#rtcpIndex));
++  }
++
++  /** Sends one camera frame. Waits for a received packet, which tells which key pair the phone uses. */
++  sendFrame({ data, key }) {
++    const { ssrc, send, sendBaseFor } = this.#feedback ?? {};
++    const sendBase = this.#working && sendBaseFor?.(this.#working.base);
++    if (this.#done || !ssrc || !sendBase) return false;
++    this.#sendContext ??= deriveSrtpContext(this.#working.mode === "video-label" ? derivePlanetMediaStreamKeying(sendBase, "VIDEO") : sendBase);
++    this.#sentFrames++;
++    const payloads = packetizeVp8(data, key, this.#pictureId);
++    this.#pictureId = (this.#pictureId + 1) & 0xffff;
++    const timestamp = (performance.now() * 90) >>> 0;
++    this.#sendChain = this.#sendChain.then(async () => {
++      const context = await this.#sendContext;
++      for (const [index, payload] of payloads.entries()) {
++        const rtp = buildRtp({ payloadType: this.#payloadType, seq: this.#sendSeq, timestamp, ssrc, payload, marker: index === payloads.length - 1 });
++        this.#sendSeq = (this.#sendSeq + 1) & 0xffff;
++        send(await srtpEncrypt(context, rtp));
++      }
++    }).catch(() => {});
++    return true;
++  }
++
++  async finish() {
++    if (this.#done) return;
++    this.#done = true;
++    await this.#chain;
++    this.#emit({
++      type: "video_probe_summary",
++      payloadType: this.#payloadType,
++      payloadMap: this.#payloadMap,
++      ...this.#counts,
++      gaps: this.#order.gaps,
++      heldFrames: this.#order.held,
++      lateFrames: this.#order.late,
++      lostPackets: this.#loss.lost,
++      recovered: this.#loss.recovered,
++      keyframeRequests: this.#keyframeRequests,
++      sentFrames: this.#sentFrames,
++      seenPayloadTypes: [...this.#seen].map(([pt, n]) => `${pt}:${n}`).join(","),
++    });
++  }
++}
 diff --git a/client/features/call/srtp.js b/client/features/call/srtp.js
 index 9798f2de91a1aab1c6a9134b373c7a8d5274ba0b..ee7965531af163bc65e47d06b51cde3edcecc7da 100644
 --- a/client/features/call/srtp.js

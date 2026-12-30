@@ -105,6 +105,8 @@ import { chatPreviewParts } from "./lib/chat-preview";
 import { canLeaveChatFromList } from "./lib/chat-context-menu";
 import { buildMentionMetadata, mentionQueryAt, parseMessageMentions, type MentionCandidate, type MentionOption, type MessageMention } from "./lib/mentions";
 import { pendingNotificationJump } from "./lib/notification-jump";
+import { startCamera, stopCamera } from "./lib/vp8-camera";
+import { attachVideoCanvas, onVideoDecodeError, pushVideoFrame, resetVideoPlayer } from "./lib/vp8-player";
 import { MarketingSite, type MarketingView } from "./marketing/MarketingSite";
 import {
   compactTimelineRooms,
@@ -912,6 +914,17 @@ function MainApp() {
   const [callMuted, setCallMuted] = useState(false);
   const [callVideoCapable, setCallVideoCapable] = useState(false);
   const [callRemoteVideoFrame, setCallRemoteVideoFrame] = useState("");
+  const [callVideoLive, setCallVideoLive] = useState(false);
+  const callVideoLiveRef = useRef(false);
+  useEffect(() => onVideoDecodeError((reason) => {
+    setCallError(translateText(settingsRef.current.language, "รับภาพวิดีโอจากอีกฝั่งไม่สำเร็จ · {{reason}}", { reason }));
+  }), []);
+  const clearLiveVideo = () => {
+    stopCamera();
+    resetVideoPlayer();
+    callVideoLiveRef.current = false;
+    setCallVideoLive(false);
+  };
   const [callVideoEnabled, setCallVideoEnabled] = useState(false);
   const [callScreenSharing, setCallScreenSharing] = useState(false);
   const [callCameraAvailable, setCallCameraAvailable] = useState(false);
@@ -1960,6 +1973,7 @@ function MainApp() {
         setCallPeer(peer);
         setCallMode("AUDIO");
         setCallRemoteVideoFrame("");
+        clearLiveVideo();
         setCallVideoCapable(false);
         setCallVideoEnabled(false);
         setCallScreenSharing(false);
@@ -2007,6 +2021,17 @@ function MainApp() {
       if (event.type === "event.call.videoFrame") {
         const frame = String(event.frame ?? "");
         if (frame.startsWith("data:image/png;base64,")) setCallRemoteVideoFrame(frame);
+        if (event.vp8 instanceof Uint8Array) {
+          pushVideoFrame(event.vp8, Boolean(event.keyframe), Number(event.rotation) || 0);
+          // Nothing can be drawn before a keyframe, so keep the avatar until one arrives.
+          if (!callVideoLiveRef.current && event.keyframe) {
+            callVideoLiveRef.current = true;
+            setCallVideoLive(true);
+            // The "no video channel" notice is wrong once a picture arrives.
+            const notice = translateText(settingsRef.current.language, "LINE ยังไม่ได้เปิดช่องวิดีโอสำหรับสายนี้ · ใช้เสียงได้ แต่เปิดกล้องหรือแชร์จอไม่ได้");
+            setCallError((current) => current === notice ? "" : current);
+          }
+        }
       }
       if (event.type === "event.call.ready") {
         setCallId((current) => String(event.callId ?? current));
@@ -2035,6 +2060,7 @@ function MainApp() {
         if (videoUpgradeInProgressRef.current) return;
         setCallState("ended");
         setCallRemoteVideoFrame("");
+        clearLiveVideo();
         setCallOpen(false);
         setCallDirection(null);
       }
@@ -3861,6 +3887,7 @@ function MainApp() {
     setCallVideoEnabled(false);
     setCallScreenSharing(false);
     setCallRemoteVideoFrame("");
+        clearLiveVideo();
     setCallOpen(true);
     try {
       await prepareCallOutputForNewCall();
@@ -3872,7 +3899,7 @@ function MainApp() {
       setCallId(String(result?.callId ?? ""));
       setCallVideoCapable(Boolean(result?.videoCapable));
       setCallState(result?.state ?? "in-call");
-      if (kind === "VIDEO" && !result?.videoCapable) {
+      if (kind === "VIDEO" && !result?.videoCapable && !callVideoLiveRef.current) {
         setCallError(translateText(settingsRef.current.language, "LINE ยังไม่ได้เปิดช่องวิดีโอสำหรับสายนี้ · ใช้เสียงได้ แต่เปิดกล้องหรือแชร์จอไม่ได้"));
       }
     } catch (error) {
@@ -3886,6 +3913,7 @@ function MainApp() {
     setCallError("");
     setCallState("connecting");
     setCallRemoteVideoFrame("");
+        clearLiveVideo();
     try {
       await prepareCallOutputForNewCall();
       const result = await lineyEngine.request<{ callId?: string; state?: CallState; videoCapable?: boolean }>(
@@ -3898,7 +3926,7 @@ function MainApp() {
       setCallVideoEnabled(false);
       setCallScreenSharing(false);
       setCallState(result?.state ?? "in-call");
-      if (mode === "VIDEO" && !result?.videoCapable) {
+      if (mode === "VIDEO" && !result?.videoCapable && !callVideoLiveRef.current) {
         setCallError(translateText(settingsRef.current.language, "LINE ยังไม่ได้เปิดช่องวิดีโอสำหรับสายนี้ · ใช้เสียงได้ แต่เปิดกล้องหรือแชร์จอไม่ได้"));
       }
     } catch (error) {
@@ -3918,8 +3946,18 @@ function MainApp() {
   async function toggleCallVideo() {
     const enabled = !callVideoEnabled;
     try {
-      const result = await lineyEngine.request<{ enabled?: boolean }>("call.setVideo", { enabled }, 30_000);
-      setCallVideoEnabled(result?.enabled ?? enabled);
+      // Once the phone's picture arrives as VP8, our camera goes the same way.
+      if (callVideoLiveRef.current) {
+        if (enabled) {
+          await startCamera(settingsRef.current.callCameraAuto ? "" : settingsRef.current.callCameraDevice, (vp8, keyframe) => {
+            void lineyEngine.request("call.sendVideoFrame", { vp8, keyframe }, 5_000).catch(() => {});
+          });
+        } else stopCamera();
+        setCallVideoEnabled(enabled);
+      } else {
+        const result = await lineyEngine.request<{ enabled?: boolean }>("call.setVideo", { enabled }, 30_000);
+        setCallVideoEnabled(result?.enabled ?? enabled);
+      }
       if (enabled) setCallScreenSharing(false);
       setCallError("");
     } catch (error) {
@@ -4444,7 +4482,7 @@ function MainApp() {
         {notesRoom && <LineNotesModal homeId={notesRoom.id} title={notesRoom.title} onClose={() => setNotesRoom(null)} />}
         {managedChat && (managedChat.kind === "dm" || managedChat.kind === "group") && <LineChatManageModal room={{ id: managedChat.id, kind: managedChat.kind, name: managedChat.name }} friends={allFriends} onUpdated={() => loadLiveFriends()} onClose={() => setManagedChat(null)} />}
         {settingsOpen && <SettingsModal initialTab={settingsInitialTab} themeMode={themeMode} dark={dark} settings={settings} callAvailable={callAvailable} onLanguageChange={(value) => updateSetting("language", value)} onThemeMode={setThemeMode} onSetting={updateAppSettings} onSendKey={(value) => updateSetting("sendKey", value)} onDensity={(value) => updateSetting("density", value)} onRadius={(value) => updateSetting("radius", value)} onClearHistory={() => void clearLocalHistory()} onClearStickerCache={() => void clearStickerCache()} onFullSync={() => void startFullSync()} onDeviceChange={(key, value) => updateSetting(key, value)} onProfileChange={setProfile} onClose={() => setSettingsOpen(false)} />}
-        {callOpen && <CallModal chat={callChat} peer={callPeer} state={callState} muted={callMuted} microphoneAvailable={callMicrophoneAvailable} speakerAvailable={callSpeakerAvailable} error={callError} incomingSupported={callIncomingAvailable} outputDevices={callOutputs} outputTarget={callOutputTarget} onAccept={() => void acceptCall("AUDIO")} onAcceptVideo={() => void acceptCall("VIDEO")} experimentalVideo={settings.experimentalVideoCalls} videoEnabled={callVideoEnabled} cameraAvailable={callCameraAvailable} screenAvailable={callScreenShareAvailable} screenSharing={callScreenSharing} screenTargets={callScreenTargets} screenTarget={callScreenTarget} remoteVideoFrame={callRemoteVideoFrame} videoCapable={callVideoCapable} onToggleVideo={() => void toggleCallVideo()} onToggleScreen={() => void toggleCallScreenShare()} onScreenTarget={setCallScreenTarget} onReject={() => void rejectCall()} onMute={() => void toggleCallMute()} onOutput={(target) => void changeCallOutput(target)} onClose={() => void endCall()} />}
+        {callOpen && <CallModal chat={callChat} peer={callPeer} state={callState} muted={callMuted} microphoneAvailable={callMicrophoneAvailable} speakerAvailable={callSpeakerAvailable} error={callError} incomingSupported={callIncomingAvailable} outputDevices={callOutputs} outputTarget={callOutputTarget} onAccept={() => void acceptCall("AUDIO")} onAcceptVideo={() => void acceptCall("VIDEO")} experimentalVideo={settings.experimentalVideoCalls} videoEnabled={callVideoEnabled} cameraAvailable={callCameraAvailable} screenAvailable={callScreenShareAvailable} screenSharing={callScreenSharing} screenTargets={callScreenTargets} screenTarget={callScreenTarget} remoteVideoFrame={callRemoteVideoFrame} videoLive={callVideoLive} videoCapable={callVideoCapable} onToggleVideo={() => void toggleCallVideo()} onToggleScreen={() => void toggleCallScreenShare()} onScreenTarget={setCallScreenTarget} onReject={() => void rejectCall()} onMute={() => void toggleCallMute()} onOutput={(target) => void changeCallOutput(target)} onClose={() => void endCall()} />}
         {usesEngineRuntime && authenticated && syncProgress.visible && (
           <FullSyncPopup
             progress={syncProgress}
@@ -8587,7 +8625,6 @@ function NotificationSettings({ settings, onSetting }: { settings: AppSettings; 
       <SettingRow title={t("แสดงตัวอย่างข้อความ")} subtitle={t("แสดงเนื้อหาใน notification")}><Toggle checked={settings.notificationPreview} onChange={(checked) => onSetting("notificationPreview", checked)} /></SettingRow>
       <SettingRow title={t("เสียงแจ้งเตือนข้อความ")} subtitle={t("เล่นเสียงเมื่อมีข้อความใหม่")}><Toggle checked={settings.notificationSound} onChange={(checked) => onSetting("notificationSound", checked)} /></SettingRow>
       <SettingRow title={t("แจ้งเตือนสายเข้า")} subtitle={t("แสดงการแจ้งเตือนของเดสก์ท็อปเมื่อมีคนโทรเข้า")}><Toggle checked={settings.callNotifications} onChange={(checked) => onSetting("callNotifications", checked)} /></SettingRow>
-      <SettingRow title={t("วิดีโอคอล (ทดลอง)")} subtitle={t("เปิดปุ่มวิดีโอ กล้อง และแชร์หน้าจอในสาย 1:1 ยังไม่ผ่านการทดสอบกับอุปกรณ์จริงครบทุกกรณี")}><Toggle checked={settings.experimentalVideoCalls} onChange={(checked) => onSetting("experimentalVideoCalls", checked)} /></SettingRow>
       <SettingRow title={t("เสียงสายโทร")} subtitle={t("เล่น ringtone ตอนสายเข้า และ ringback ตอนโทรออก")}><Toggle checked={settings.callSound} onChange={(checked) => onSetting("callSound", checked)} /></SettingRow>
     </SettingsGroup>
     <SettingsGroup title={t("เสียง")}>
@@ -8720,17 +8757,20 @@ function CallSettings({ available, settings, onSetting, onDeviceChange }: {
           {missingOutput && <span className="settings-device-warning">{t("อุปกรณ์ที่บันทึกไว้ไม่พร้อมใช้งาน · จะใช้ค่าเริ่มต้นของระบบ")}</span>}
         </div>
       </SettingRow>
+      <SettingRow title={t("วิดีโอคอล (ทดลอง)")} subtitle={t("เปิดปุ่มวิดีโอ กล้อง และแชร์หน้าจอในสาย 1:1 ยังไม่ผ่านการทดสอบกับอุปกรณ์จริงครบทุกกรณี")}><Toggle checked={settings.experimentalVideoCalls} onChange={(checked) => onSetting("experimentalVideoCalls", checked)} /></SettingRow>
       <SettingRow title={t("กล้อง")} subtitle={t("ใช้เมื่อเปิดวิดีโอคอล (ทดลอง)")}>
-        <select
-          className="settings-select"
-          aria-label={t("กล้อง")}
-          value={settings.callCameraAuto ? "" : settings.callCameraDevice}
-          onChange={(event) => pick("callCameraDevice", "callCameraAuto", event.target.value)}
-          disabled={!available}
-        >
-          <option value="">{t("ค่าเริ่มต้นของระบบ")}</option>
-          {devices.cameras.map((camera) => <option key={camera.id} value={camera.id}>{camera.name}</option>)}
-        </select>
+        <div className="settings-device-control">
+          <select
+            className="settings-select"
+            aria-label={t("กล้อง")}
+            value={settings.callCameraAuto ? "" : settings.callCameraDevice}
+            onChange={(event) => pick("callCameraDevice", "callCameraAuto", event.target.value)}
+            disabled={!available}
+          >
+            <option value="">{t("ค่าเริ่มต้นของระบบ")}</option>
+            {devices.cameras.map((camera) => <option key={camera.id} value={camera.id}>{camera.name}</option>)}
+          </select>
+        </div>
       </SettingRow>
     </SettingsGroup>
     <SettingsGroup title={t("ขอบเขตการโทร")}>
@@ -8740,7 +8780,7 @@ function CallSettings({ available, settings, onSetting, onDeviceChange }: {
       <SettingRow title={t("วิดีโอ / group call / LiveTalk")} subtitle={t("ยังไม่เปิดจนกว่า media lifecycle และ live test จะครบ")}><span className="settings-status">{t("ปิดไว้")}</span></SettingRow>
     </SettingsGroup>
     <SettingsGroup title={t("ข้อจำกัดของวิดีโอคอล")}>
-      <SettingRow title={t("การรับวิดีโอของ LINEJS")} subtitle={t("ไลบรารี 3.6.x ยังไม่เปิด API รับวิดีโอ จึงคงวิดีโอคอลเป็น experimental")}><span className="settings-status">{t("รอ upstream")}</span></SettingRow>
+      <SettingRow title={t("ดูจอที่อีกฝั่งแชร์")} subtitle={t("ระหว่างที่อีกฝั่งแชร์หน้าจอ ภาพจะค้างจนกว่าจะหยุดแชร์")}><span className="settings-status">{t("ยังไม่รองรับ")}</span></SettingRow>
     </SettingsGroup>
   </div>;
 }
@@ -9062,6 +9102,7 @@ function CallModal({
   screenTargets,
   screenTarget,
   remoteVideoFrame,
+  videoLive,
   videoCapable,
   onToggleVideo,
   onToggleScreen,
@@ -9091,6 +9132,7 @@ function CallModal({
   screenTargets: ScreenShareTargetResult[];
   screenTarget: string;
   remoteVideoFrame: string;
+  videoLive: boolean;
   videoCapable: boolean;
   onToggleVideo: () => void;
   onToggleScreen: () => void;
@@ -9124,7 +9166,7 @@ function CallModal({
   return <motion.div className="call-backdrop" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
     <motion.div className="call-card" initial={{ scale: .94, y: 16 }} animate={{ scale: 1, y: 0 }} exit={{ scale: .96, y: 10 }}>
       <button className="call-expand" type="button" aria-label={t("ปิดหน้าต่าง")} onClick={onClose}><Maximize2 size={16}/></button>
-      {experimentalVideo && remoteVideoFrame ? <img className="call-remote-video" src={remoteVideoFrame} alt={t("วิดีโอจากอีกฝั่ง")} /> : <Avatar chat={chat} size="large" />}
+      {experimentalVideo && videoLive ? <canvas className="call-remote-video" ref={attachVideoCanvas} aria-label={t("วิดีโอจากอีกฝั่ง")} /> : experimentalVideo && remoteVideoFrame ? <img className="call-remote-video" src={remoteVideoFrame} alt={t("วิดีโอจากอีกฝั่ง")} /> : <Avatar chat={chat} size="large" />}
       <h2>{peerLabel}</h2>
       <p>{status}</p>
       {error ? <div className="call-note call-error" role="status" aria-live="polite">{td(error)}</div> : null}
@@ -9155,14 +9197,14 @@ function CallModal({
             </select>
           </label>
           {experimentalVideo && state === "in-call" ? <>
-            <button type="button" className={videoEnabled ? "active" : ""} disabled={!cameraAvailable || !videoCapable} title={!videoCapable ? t("LINE ยังไม่ได้เปิดช่องวิดีโอสำหรับสายนี้") : cameraAvailable ? (videoEnabled ? t("ปิดกล้อง") : t("เปิดกล้อง")) : t("ไม่พบกล้อง · สายยังทำงานต่อได้")} onClick={onToggleVideo}><Video size={19}/><span>{cameraAvailable ? (videoEnabled ? t("ปิดกล้อง") : t("เปิดกล้อง")) : t("ไม่มีกล้อง")}</span></button>
+            <button type="button" className={videoEnabled ? "active" : ""} disabled={!cameraAvailable || !(videoCapable || videoLive)} title={!(videoCapable || videoLive) ? t("LINE ยังไม่ได้เปิดช่องวิดีโอสำหรับสายนี้") : cameraAvailable ? (videoEnabled ? t("ปิดกล้อง") : t("เปิดกล้อง")) : t("ไม่พบกล้อง · สายยังทำงานต่อได้")} onClick={onToggleVideo}><Video size={19}/><span>{cameraAvailable ? (videoEnabled ? t("ปิดกล้อง") : t("เปิดกล้อง")) : t("ไม่มีกล้อง")}</span></button>
             <button type="button" className={screenSharing ? "active" : ""} disabled={!screenAvailable || !videoCapable} title={!videoCapable ? t("LINE ยังไม่ได้เปิดช่องวิดีโอสำหรับสายนี้") : screenAvailable ? (screenSharing ? t("หยุดแชร์หน้าจอ") : t("แชร์หน้าจอ")) : t("แชร์หน้าจอไม่ได้บนระบบนี้")} onClick={onToggleScreen}><Maximize2 size={19}/><span>{screenSharing ? t("หยุดแชร์") : t("แชร์จอ")}</span></button>
             {screenAvailable && screenTargets.length > 1 && !screenSharing ? <label className="call-device-picker" title={t("เลือกหน้าจอที่จะแชร์")}><span>{screenTargets.find((target) => target.id === screenTarget)?.name ?? t("หน้าจอ")}</span><select aria-label={t("เลือกหน้าจอที่จะแชร์")} value={screenTarget} onChange={(event) => onScreenTarget(event.target.value)}>{screenTargets.map((target) => <option key={target.id} value={target.id}>{target.name}</option>)}</select></label> : null}
           </> : null}
           <button className="hangup" type="button" onClick={onClose}><Phone size={20}/><span>{t("วางสาย")}</span></button>
         </div>
       )}
-      {experimentalVideo && state === "in-call" && !videoCapable ? <div className="call-note">{t("LINE ยังไม่ได้เปิดช่องวิดีโอสำหรับสายนี้")}</div> : null}
+      {experimentalVideo && state === "in-call" && !videoCapable && !videoLive ? <div className="call-note">{t("LINE ยังไม่ได้เปิดช่องวิดีโอสำหรับสายนี้")}</div> : null}
 
       <div className="call-note">
         {state === "incoming"

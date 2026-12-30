@@ -304,8 +304,12 @@ const EMOJI_CACHE_TTL_MS = 7 * 24 * 60 * 60_000;
  */
 const ABUSE_COOLDOWN_MS = 5 * 60_000;
 let abuseBlockedUntil = 0;
+// LINEJS can throw an Error whose message is undefined.
+function errorText(error: unknown): string {
+  return String((error instanceof Error ? error.message || error.name : error) ?? "");
+}
 function noteAbuseBlock(error: unknown): void {
-  const text = error instanceof Error ? error.message : String(error ?? "");
+  const text = errorText(error);
   if (text.includes("ABUSE_BLOCK")) abuseBlockedUntil = Date.now() + ABUSE_COOLDOWN_MS;
 }
 function abuseCooldownRemainingMs(): number {
@@ -681,7 +685,7 @@ function redactSecrets(value: string): string {
 }
 
 function errorInfo(error: unknown): { code: string; message: string; retryable: boolean } {
-  const message = redactSecrets(error instanceof Error ? error.message : String(error));
+  const message = redactSecrets(errorText(error));
   const data = (error as { data?: { code?: unknown; e?: { code?: unknown } } } | null)?.data;
   const codeValue = String(data?.code ?? data?.e?.code ?? "");
   const normalizedMessage = message.toLowerCase();
@@ -8278,6 +8282,10 @@ async function handle(request: any) {
       return;
     }
 
+    if (method === "call.sendVideoFrame") {
+      emit({ id, ok: true, result: { sent: callManager.sendCameraFrame(request?.params?.vp8, Boolean(request?.params?.keyframe)) } });
+      return;
+    }
     if (method === "call.setVideo") {
       const result = await callManager.setVideoEnabled(Boolean(request?.params?.enabled));
       emit({ id, ok: true, result });

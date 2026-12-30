@@ -34,6 +34,9 @@ export const INCOMING_RING_TIMEOUT_MS = 60_000;
 
 export type CallEvent = {
   type: "call.state" | "call.incoming" | "call.error" | "call.ready" | "call.ended" | "call.videoFrame";
+  vp8?: Uint8Array;
+  keyframe?: boolean;
+  rotation?: number;
   callId?: string;
   peer?: string;
   state?: CallSessionState | "incoming";
@@ -330,6 +333,7 @@ function sanitizeCallDiagnostic(event: Record<string, unknown>): Record<string, 
     "underflows", "droppedFrames", "jitterMs", "bufferedPackets",
     "reordered", "lateDrops", "lostPackets", "videoCapable", "videoEnabled",
     "videoPayloadType", "device",
+    "payloadMap", "videoState", "received", "decrypted", "start", "middle", "end", "single", "other", "seenPayloadTypes", "frames", "keyframes", "badFrames", "gaps", "heldFrames", "lateFrames", "rotation", "recovered", "keyframeRequests", "sentFrames",
   ] as const;
   const sanitized: Record<string, unknown> = {};
   for (const key of allowed) {
@@ -347,7 +351,7 @@ function writeCallDiagnostic(event: Record<string, unknown>): void {
   const now = Date.now();
   const throttleMs = type === "media_send" || type === "media_recv"
     ? 5_000
-    : type === "media_decrypt_fail" || type === "video_probe"
+    : type === "media_decrypt_fail"
       ? 1_000
       : 0;
   const lastAt = callDiagnosticLastAt.get(type) ?? 0;
@@ -1176,6 +1180,7 @@ export class CallManager {
         kind === "VIDEO",
       );
       this.activeTransport = transport;
+      this.forwardVideoFrames(transport.planet, callId);
       session = LineJsAdapter.startCallSession(this.client, {
         to: peer,
         kind,
@@ -1246,6 +1251,7 @@ export class CallManager {
           timeoutMs: 15_000,
           debug: writeCallDiagnostic,
           preferVideo: mode === "VIDEO" || incomingVideo,
+          enableVideo: mode === "VIDEO",
         },
       ) as PlanetTransport;
       if (answerAbort.signal.aborted) {
@@ -1257,6 +1263,7 @@ export class CallManager {
       this.activeTransport = transport;
       this.incoming = null;
       this.incomingAnswerAbort = null;
+      this.forwardVideoFrames(planet, incoming.callId);
       await this.startIncomingPlanetAudioPipelines(transport, codecs);
       const videoCapable = transport.videoReady();
       if (videoCapable) {
@@ -1726,6 +1733,22 @@ export class CallManager {
       mode: "screen",
       ...(selectedScreenTarget ? { target: selectedScreenTarget } : {}),
     };
+  }
+
+  /** A camera frame the renderer already encoded as VP8. */
+  sendCameraFrame(vp8: unknown, keyframe: boolean): boolean {
+    const planet = (this.activeTransport as { planet?: { sendVideoFrame?: (frame: { data: Uint8Array; key: boolean }) => boolean } } | null)?.planet;
+    if (!(vp8 instanceof Uint8Array) || !vp8.length || vp8.length > 256 * 1024) return false;
+    return planet?.sendVideoFrame?.({ data: vp8, key: keyframe }) ?? false;
+  }
+
+  /** VP8 frames from the patched LINEJS transport; the renderer decodes them. */
+  private forwardVideoFrames(planet: unknown, callId: string): void {
+    const source = planet as { onVideoFrame?: (handler: (frame: { data: Uint8Array; key: boolean; rotation: number }) => void) => void };
+    source.onVideoFrame?.((frame) => {
+      if (this.lifecycleCallId !== callId) return;
+      this.emitEvent({ type: "call.videoFrame", callId, vp8: frame.data, keyframe: frame.key, rotation: frame.rotation });
+    });
   }
 
   private watchRemoteVideoUpgrade(

@@ -1922,3 +1922,6 @@ button.message-mention:focus-visible { outline: 2px solid color-mix(in srgb, #16
 }
 
 .message-inline-emoji { width: 1.35em; height: 1.35em; vertical-align: -0.28em; object-fit: contain; }
+
+/* The phone is usually portrait; the canvas keeps the picture's own shape. */
+canvas.call-remote-video { aspect-ratio: auto; max-height: 320px; }
