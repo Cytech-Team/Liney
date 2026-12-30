@@ -100,7 +100,7 @@ import { isLikelyBotChat } from "../src/lib/chat-bot";
 import { richAssetAuthHeaders } from "./rich-asset";
 import { callHistoryPreview, parseCallHistory } from "./call-history";
 import { previewEmojiFromRaw } from "./preview-emoji";
-import { contactsByDeletion } from "./deleted-friends";
+import { canAddContact, contactsByDeletion } from "./deleted-friends";
 import { canonicalTalkOperationType, isLineServiceChatOperation } from "./talk-operation";
 import { talkReadStateForMessages } from "./talk-read-state";
 import { normalizeJsonValue } from "./serialization";
@@ -6852,6 +6852,15 @@ async function handle(request: any) {
             statusMessage: String(contact?.statusMessage ?? ""),
           };
           emit({ type: "event.chats.updated", kind: "friends", chats: friends });
+          break;
+        }
+        case "friend.can_add": {
+          const mid = String(params.mid ?? "").trim();
+          if (!/^u[a-f0-9]{32}$/i.test(mid)) throw new Error("valid user mid is required");
+          if (mid === String(currentProfile?.mid ?? "")) { result = false; break; }
+          const response: any = await LineJsAdapter.getContactsV2(client, { mids: [mid] });
+          // A response without a contact map says nothing about this user.
+          result = Boolean(response?.contacts) && canAddContact(response.contacts[mid]?.contact?.status);
           break;
         }
         case "friend.add_by_mid": {

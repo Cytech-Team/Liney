@@ -22,3 +22,12 @@ export async function contactsByDeletion(
   }
   return { deleted, active };
 }
+
+/**
+ * Whether a chat peer can be offered as a new friend. Friends and blocked contacts cannot.
+ * LINE lists no contact for some strangers, so a missing status counts as not a friend.
+ */
+export function canAddContact(status: unknown): boolean {
+  // ContactStatus: UNSPECIFIED = 0, RECOMMEND = 3, DELETED = 5.
+  return [undefined, null, 0, 3, 5, "UNSPECIFIED", "RECOMMEND", "DELETED"].includes(status as any);
+}

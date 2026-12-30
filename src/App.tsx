@@ -86,6 +86,7 @@ import { LineAlbumsModal } from "./components/LineAlbumsModal";
 import { LineNotesModal } from "./components/LineNotesModal";
 import { LineProfileSettings } from "./components/LineProfileSettings";
 import { FriendSyncDiagnostics } from "./components/FriendSyncDiagnostics";
+import { NotFriendBanner } from "./components/NotFriendBanner";
 import { LineChatManageModal } from "./components/LineChatManageModal";
 import { ForwardModal } from "./components/ForwardModal";
 import { ImageViewerOverlay } from "./components/ImageViewerOverlay";
@@ -4373,6 +4374,7 @@ function MainApp() {
         onOpenAlbum={(album) => { setAlbumTarget(album); setAlbumsOpen(true); }}
         onLeaveGroup={() => void leaveGroupChat(activeChat)}
         onImportE2EEKeys={beginKeyImport}
+        onAddFriend={addFriendByMid}
         onOpenProfile={(mid, fallbackName, fallbackAvatarUrl) => setProfileTarget({ mid, fallbackName, fallbackAvatarUrl })}
         onTagMember={(name, mid) => {
           const byName = taggedMentionMidsRef.current.get(activeChat.id) ?? new Map<string, string>();
@@ -5437,6 +5439,7 @@ function Conversation({
   onOpenAlbum,
   onLeaveGroup,
   onImportE2EEKeys,
+  onAddFriend,
   onOpenProfile,
   onTagMember,
   notesAvailable,
@@ -5496,6 +5499,7 @@ function Conversation({
   onOpenAlbum: (album: { chatId: string; albumId: string; title: string }) => void;
   onLeaveGroup: () => void;
   onImportE2EEKeys: () => void;
+  onAddFriend: (mid: string) => Promise<unknown>;
   onOpenProfile: (mid: string, fallbackName?: string, fallbackAvatarUrl?: string) => void;
   onTagMember?: (name: string, mid: string) => void;
   notesAvailable: boolean;
@@ -6639,6 +6643,9 @@ function Conversation({
             )}
           </div>
         ) : null}
+        {canSend && chat.kind === "dm" && /^u[a-f0-9]{32}$/i.test(chat.id) && !lineSystemAccount && !chat.isOfficialAccount && !isLikelyBotChat(chat)
+          ? <NotFriendBanner key={chat.id} mid={chat.id} onAddFriend={onAddFriend} />
+          : null}
         {empty ? (
           <div className="conversation-empty-state">
             <div className="empty-logo"><img src="/liney-logo.png" alt="" /></div>
