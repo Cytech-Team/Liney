@@ -338,7 +338,8 @@ function nodeStyle(node: FlexNode, context: FlexContext): CSSProperties {
   const flex = safeFlex(node.flex);
   const horizontalParent = context.parentLayout === "horizontal" || context.parentLayout === "baseline";
   if (flex !== undefined) style.flex = flex === 0 ? "0 0 auto" : `${flex} 1 0%`;
-  else if (horizontalParent) style.flex = "1 1 0%";
+  // LINE gives a component with an explicit width in a row flex 0.
+  else if (horizontalParent) style.flex = width === undefined ? "1 1 0%" : "0 0 auto";
   // Flex items default to min-width:auto/min-height:auto, which can make LINE
   // cards overflow instead of compressing. Allow constrained rows/columns to
   // shrink without adding per-node layout observers.
