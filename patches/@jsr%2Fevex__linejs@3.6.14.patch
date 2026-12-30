@@ -1,3 +1,101 @@
+diff --git a/base/timeline/mod.js b/base/timeline/mod.js
+index 164b6407bb70f516434be1a7013a24b9676f8be0..d1c4e514506ec944ad6bbf53aa8eae1e462d8e29 100644
+--- a/base/timeline/mod.js
++++ b/base/timeline/mod.js
+@@ -120,7 +120,7 @@ export class Timeline {
+       ...this.timelineHeaders,
+       "x-lhm": "POST"
+     };
+-    return await this.client.fetch(`https://${this.client.request.endpoint}/${homeId[0] == "s" ? "sn" : "mh"}/api/v57/post/create.json?${params}`, {
++    return await this.client.fetch(`https://${this.client.request.endpoint}/${homeId[0] == "s" ? "sn" : "ext/note/nt"}/api/v57/post/create.json?${params}`, {
+       headers,
+       body: JSON.stringify(data),
+       method: "POST"
+@@ -139,7 +139,7 @@ export class Timeline {
+       homeId,
+       postId
+     });
+-    return await this.client.fetch(`https://${this.client.request.endpoint}/${homeId[0] == "s" ? "sn" : "mh"}/api/v57/post/delete.json?${params}`, {
++    return await this.client.fetch(`https://${this.client.request.endpoint}/${homeId[0] == "s" ? "sn" : "ext/note/nt"}/api/v57/post/delete.json?${params}`, {
+       headers,
+       method: "POST"
+     }).then((r)=>r.json());
+@@ -157,7 +157,7 @@ export class Timeline {
+       homeId,
+       postId
+     });
+-    return await this.client.fetch(`https://${this.client.request.endpoint}/${homeId[0] == "s" ? "sn" : "mh"}/api/v57/post/get.json?${params}`, {
++    return await this.client.fetch(`https://${this.client.request.endpoint}/${homeId[0] == "s" ? "sn" : "ext/note/nt"}/api/v57/post/get.json?${params}`, {
+       headers
+     }).then((r)=>r.json());
+   }
+@@ -204,7 +204,7 @@ export class Timeline {
+       data.updatedTime = updatedTime.toString();
+     }
+     const params = new URLSearchParams(data);
+-    return await this.client.fetch(`https://${this.client.request.endpoint}/${homeId[0] == "s" ? "sn" : "mh"}/api/v57/post/list.json?${params}`, {
++    return await this.client.fetch(`https://${this.client.request.endpoint}/${homeId[0] == "s" ? "sn" : "ext/note/nt"}/api/v57/post/list.json?${params}`, {
+       headers
+     }).then((r)=>r.json());
+   }
+@@ -302,7 +302,7 @@ export class Timeline {
+       ...this.timelineHeaders,
+       "x-lhm": "POST"
+     };
+-    return await this.client.fetch(`https://${this.client.request.endpoint}/${homeId[0] == "s" ? "sn" : "mh"}/api/v57/post/update.json?${params}`, {
++    return await this.client.fetch(`https://${this.client.request.endpoint}/${homeId[0] == "s" ? "sn" : "ext/note/nt"}/api/v57/post/update.json?${params}`, {
+       headers,
+       body: JSON.stringify(data),
+       method: "POST"
+diff --git a/base/timeline/mod.ts b/base/timeline/mod.ts
+index b03c69ac48e07c7ed81ea0c1e3781f11cb42f386..fc3003fce77dff9f24039df59f4907c75b77978c 100644
+--- a/base/timeline/mod.ts
++++ b/base/timeline/mod.ts
+@@ -178,7 +178,7 @@ export class Timeline {
+ 		return await this.client
+ 			.fetch(
+ 				`https://${this.client.request.endpoint}/${
+-					homeId[0] == "s" ? "sn" : "mh"
++					homeId[0] == "s" ? "sn" : "ext/note/nt"
+ 				}/api/v57/post/create.json?${params}`,
+ 				{ headers, body: JSON.stringify(data), method: "POST" },
+ 			)
+@@ -199,7 +199,7 @@ export class Timeline {
+ 		return await this.client
+ 			.fetch(
+ 				`https://${this.client.request.endpoint}/${
+-					homeId[0] == "s" ? "sn" : "mh"
++					homeId[0] == "s" ? "sn" : "ext/note/nt"
+ 				}/api/v57/post/delete.json?${params}`,
+ 				{ headers, method: "POST" },
+ 			)
+@@ -220,7 +220,7 @@ export class Timeline {
+ 		return await this.client
+ 			.fetch(
+ 				`https://${this.client.request.endpoint}/${
+-					homeId[0] == "s" ? "sn" : "mh"
++					homeId[0] == "s" ? "sn" : "ext/note/nt"
+ 				}/api/v57/post/get.json?${params}`,
+ 				{ headers },
+ 			)
+@@ -285,7 +285,7 @@ export class Timeline {
+ 		return await this.client
+ 			.fetch(
+ 				`https://${this.client.request.endpoint}/${
+-					homeId[0] == "s" ? "sn" : "mh"
++					homeId[0] == "s" ? "sn" : "ext/note/nt"
+ 				}/api/v57/post/list.json?${params}`,
+ 				{ headers },
+ 			)
+@@ -432,7 +432,7 @@ export class Timeline {
+ 		return await this.client
+ 			.fetch(
+ 				`https://${this.client.request.endpoint}/${
+-					homeId[0] == "s" ? "sn" : "mh"
++					homeId[0] == "s" ? "sn" : "ext/note/nt"
+ 				}/api/v57/post/update.json?${params}`,
+ 				{ headers, body: JSON.stringify(data), method: "POST" },
+ 			)
 diff --git a/client/features/call/srtp.js b/client/features/call/srtp.js
 index 9798f2de91a1aab1c6a9134b373c7a8d5274ba0b..ee7965531af163bc65e47d06b51cde3edcecc7da 100644
 --- a/client/features/call/srtp.js
