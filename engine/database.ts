@@ -1022,8 +1022,14 @@ export class LineyDatabase {
     `).run(asJson(reactions), Date.now(), accountId, chatId, id, id);
   }
 
+  /** Swaps a whole scope for a fresh server list, e.g. the blocked accounts. */
+  replaceHiddenItems(accountId: string, scope: "blocked", itemIds: readonly string[]): void {
+    this.db.query("DELETE FROM hidden_items WHERE account_id = ? AND scope = ?").run(accountId, scope);
+    for (const itemId of itemIds) this.setHiddenItem(accountId, scope, itemId, true);
+  }
+
   /** Local-only hide state for friends ("friend") and chat rows ("chat"). */
-  setHiddenItem(accountId: string, scope: "friend" | "deleted-friend" | "chat" | "mute", itemId: string, hidden: boolean): void {
+  setHiddenItem(accountId: string, scope: "friend" | "deleted-friend" | "chat" | "mute" | "blocked", itemId: string, hidden: boolean): void {
     if (hidden) {
       this.db.query("INSERT OR REPLACE INTO hidden_items (account_id, scope, item_id, hidden_at) VALUES (?, ?, ?, ?)")
         .run(accountId, scope, itemId, Date.now());
@@ -1032,7 +1038,7 @@ export class LineyDatabase {
     }
   }
 
-  listHiddenItems(accountId: string, scope: "friend" | "deleted-friend" | "chat" | "mute"): Array<{ id: string; hiddenAt: number }> {
+  listHiddenItems(accountId: string, scope: "friend" | "deleted-friend" | "chat" | "mute" | "blocked"): Array<{ id: string; hiddenAt: number }> {
     const rows = this.db.query("SELECT item_id, hidden_at FROM hidden_items WHERE account_id = ? AND scope = ?")
       .all(accountId, scope) as Array<{ item_id: string; hidden_at: number }>;
     return rows.map((row) => ({ id: String(row.item_id), hiddenAt: Number(row.hidden_at) }));

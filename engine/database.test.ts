@@ -127,6 +127,17 @@ describe("LineyDatabase", () => {
   });
 
 
+  test("the blocked list is replaced, not merged, and leaves other scopes alone", () => {
+    const root = mkdtempSync(join(tmpdir(), "liney-blocked-"));
+    const db = new LineyDatabase(join(root, "liney.sqlite"));
+    db.setHiddenItem("a", "chat", "u1", true);
+    db.replaceHiddenItems("a", "blocked", ["u1", "u2"]);
+    db.replaceHiddenItems("a", "blocked", ["u2"]);
+    expect(db.listHiddenItems("a", "blocked").map((item) => item.id)).toEqual(["u2"]);
+    expect(db.listHiddenItems("a", "chat").map((item) => item.id)).toEqual(["u1"]);
+    db.close();
+  });
+
   test("searches one chat's cached messages, newest first, and escapes LIKE wildcards", () => {
     const root = mkdtempSync(join(tmpdir(), "liney-search-test-"));
     const db = new LineyDatabase(join(root, "liney.sqlite"));

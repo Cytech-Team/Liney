@@ -1041,6 +1041,8 @@ function MainApp() {
   // Local-only chat flags persisted by the engine: hidden chats (with the time
   // they were hidden, so a newer message brings the chat back) and muted chats.
   const [hiddenChats, setHiddenChats] = useState<Record<string, number>>({});
+  // Accounts blocked on LINE stay hidden for as long as they are blocked.
+  const [blockedIds, setBlockedIds] = useState<Set<string>>(() => new Set());
   const [mutedChatIds, setMutedChatIds] = useState<string[]>([]);
   const mutedChatIdsRef = useRef<Set<string>>(new Set());
   const liveChatsLoadGenerationRef = useRef(0);
@@ -2313,6 +2315,7 @@ function MainApp() {
     if (section === "messages" || section === "openchat") {
       // A chat stays hidden until a message newer than the hide time arrives.
       const isHidden = (chat: Chat) => {
+        if (blockedIds.has(chat.id)) return true;
         const hiddenAt = hiddenChats[chat.id];
         return hiddenAt !== undefined && Number(chat.lastMessageTime ?? 0) <= hiddenAt;
       };
@@ -2327,21 +2330,26 @@ function MainApp() {
       items = items.filter((chat) => `${chat.name} ${chat.subtitle}`.toLocaleLowerCase("th").includes(needle));
     }
     return items;
-  }, [query, section, listFilter, liveChats, allChats, allFriends, callChats, isBotChat, officialAccountChats, settings.openchat, hiddenChats]);
+  }, [query, section, listFilter, liveChats, allChats, allFriends, callChats, isBotChat, officialAccountChats, settings.openchat, hiddenChats, blockedIds]);
 
   const hiddenChatCount = useMemo(() => allChats.filter((chat) =>
-    hiddenChats[chat.id] !== undefined && Number(chat.lastMessageTime ?? 0) <= hiddenChats[chat.id]).length,
-  [allChats, hiddenChats]);
+    blockedIds.has(chat.id)
+    || (hiddenChats[chat.id] !== undefined && Number(chat.lastMessageTime ?? 0) <= hiddenChats[chat.id])).length,
+  [allChats, hiddenChats, blockedIds]);
   const mutedChatIdSet = useMemo(() => new Set(mutedChatIds), [mutedChatIds]);
   useEffect(() => { mutedChatIdsRef.current = mutedChatIdSet; }, [mutedChatIdSet]);
   useEffect(() => {
     if (!usesEngineRuntime || !authenticated) return;
     let active = true;
-    void lineyEngine.request<{ hidden?: Array<{ id: string; hiddenAt: number }>; muted?: string[] }>("chat.local_flags", {}, 10_000)
+    void lineyEngine.request<{ hidden?: Array<{ id: string; hiddenAt: number }>; muted?: string[]; blocked?: string[] }>("chat.local_flags", {}, 10_000)
       .then((flags) => {
         if (!active) return;
         setHiddenChats(Object.fromEntries((flags?.hidden ?? []).map((item) => [item.id, item.hiddenAt])));
         setMutedChatIds(flags?.muted ?? []);
+        setBlockedIds(new Set(flags?.blocked ?? []));
+        // Cached list first, then LINE's, which includes blocks made on the phone.
+        return lineyEngine.request<{ mids?: string[] }>("friend.blocked_list", {}, 20_000)
+          .then((list) => { if (active) setBlockedIds(new Set(list?.mids ?? [])); });
       })
       .catch(() => undefined);
     return () => { active = false; };
@@ -4174,6 +4182,12 @@ function MainApp() {
     if (!authenticated || target.kind !== "dm") return;
     try {
       await lineyEngine.request(blocked ? "friend.block" : "friend.unblock", { mid: target.id }, 30_000);
+      setBlockedIds((current) => {
+        const next = new Set(current);
+        if (blocked) next.add(target.id);
+        else next.delete(target.id);
+        return next;
+      });
       setAuthError("");
     } catch (error) {
       window.alert(`${translateText(settingsRef.current.language, blocked ? "บล็อกไม่สำเร็จ" : "เลิกบล็อกไม่สำเร็จ")}\n\n${ipcErrorMessage(error)}`);
@@ -4391,6 +4405,7 @@ function MainApp() {
         onTogglePin={toggleLocalPin}
         onLeaveGroup={(chat) => void leaveGroupChat(chat)}
         mutedIds={mutedChatIdSet}
+        blockedIds={blockedIds}
         hiddenCount={hiddenChatCount}
         onSetHidden={(chat, hidden) => void setChatHidden(chat, hidden)}
         onSetMuted={(chat, muted) => void setChatMuted(chat, muted)}
@@ -4848,6 +4863,7 @@ function ChatList({
   onTogglePin,
   onLeaveGroup,
   mutedIds,
+  blockedIds,
   hiddenCount,
   onSetHidden,
   onSetMuted,
@@ -4874,6 +4890,7 @@ function ChatList({
   onTogglePin: (id: string) => void;
   onLeaveGroup: (chat: Chat) => void;
   mutedIds: Set<string>;
+  blockedIds: Set<string>;
   hiddenCount: number;
   onSetHidden: (chat: Chat, hidden: boolean) => void;
   onSetMuted: (chat: Chat, muted: boolean) => void;
@@ -5149,10 +5166,12 @@ function ChatList({
                 {mutedIds.has(contextMenu.chat.id) ? <Bell size={15} /> : <BellOff size={15} />}
                 {mutedIds.has(contextMenu.chat.id) ? t("เปิดแจ้งเตือนแชตนี้") : t("ปิดแจ้งเตือนแชตนี้")}
               </button>
+              {blockedIds.has(contextMenu.chat.id) ? null : (
               <button onClick={() => { const target = contextMenu.chat; setContextMenu(null); onSetHidden(target, filter !== "hidden"); }}>
                 <EyeOff size={15} />
                 {filter === "hidden" ? t("เลิกซ่อนแชต") : t("ซ่อนแชต")}
               </button>
+              )}
             </>
           )}
           {canLeaveChatFromList(section, contextMenu.chat.kind) ? (

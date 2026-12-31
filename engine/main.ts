@@ -3404,8 +3404,9 @@ async function fetchTalkMessagesNormalized(
     list = [...byId.values()].sort((left, right) =>
       Number(left?.raw?.createdTime ?? left?.createdTime ?? 0)
         - Number(right?.raw?.createdTime ?? right?.createdTime ?? 0));
-    if (!list.length) {
-      authDiagnostics.record("history.empty", {
+    // "short": a room that opens with only its latest message looks broken too.
+    if (list.length <= 1) {
+      authDiagnostics.record(list.length ? "history.short" : "history.empty", {
         room: chatId.startsWith("u") ? "dm" : "group",
         hadCursor: Boolean(cursor),
         boxKnown: Boolean(box),
@@ -3667,6 +3668,7 @@ async function loadTalkMessagesBefore(
     const deliveredTime = Number(pivotRaw.deliveredTime ?? pivotTime);
     const remaining = safeLimit - cached.messages.length;
     if (!/^\d+$/.test(pivotId) || !Number.isFinite(deliveredTime) || deliveredTime <= 0) {
+      authDiagnostics.record("history.older_skipped", { room: chatId.startsWith("u") ? "dm" : "group", localCount: cached.messages.length });
       const decorated = await recoverMissingStickerMetadata(
         chatId,
         false,
@@ -3675,10 +3677,15 @@ async function loadTalkMessagesBefore(
       );
       return { messages: decorated, hasMore: cached.hasMore };
     }
+    const olderDiagnostic = { room: chatId.startsWith("u") ? "dm" : "group", localCount: cached.messages.length };
     const remote = await fetchTalkMessagesNormalized(chatId, remaining, {
       messageId: BigInt(pivotId),
       deliveredTime,
+    }).catch((error) => {
+      authDiagnostics.record("history.older_error", { ...olderDiagnostic, message: errorInfo(error).message });
+      throw error;
     });
+    if (!remote.length) authDiagnostics.record("history.older_empty", olderDiagnostic);
     const olderRemote = remote
       .filter((message: any) => {
         const time = Number(message?.createdTime ?? 0);
@@ -6879,9 +6886,20 @@ async function handle(request: any) {
           result = friend;
           break;
         }
-        case "friend.block": result = await LineJsAdapter.blockFriend(client, params.mid); break;
-        case "friend.unblock": result = await LineJsAdapter.unblockFriend(client, params.mid); break;
-        case "friend.blocked_list": result = { mids: await LineJsAdapter.listBlockedFriendIds(client) }; break;
+        case "friend.block":
+          result = await LineJsAdapter.blockFriend(client, params.mid);
+          database.setHiddenItem(ACCOUNT_ID, "blocked", String(params.mid), true);
+          break;
+        case "friend.unblock":
+          result = await LineJsAdapter.unblockFriend(client, params.mid);
+          database.setHiddenItem(ACCOUNT_ID, "blocked", String(params.mid), false);
+          break;
+        case "friend.blocked_list": {
+          const mids = await LineJsAdapter.listBlockedFriendIds(client);
+          database.replaceHiddenItems(ACCOUNT_ID, "blocked", mids);
+          result = { mids };
+          break;
+        }
         case "group.kick": result = await LineJsAdapter.kickGroupMembers(client, params.chatId, params.mids); break;
         case "group.cancel_invite": result = await LineJsAdapter.cancelGroupInvitations(client, params.chatId, params.mids); break;
         case "group.invitation": result = await LineJsAdapter.respondGroupInvitation(client, params.chatId, params.accept); break;
@@ -7311,6 +7329,7 @@ async function handle(request: any) {
         result: {
           hidden: database.listHiddenItems(ACCOUNT_ID, "chat"),
           muted: database.listHiddenItems(ACCOUNT_ID, "mute").map((item) => item.id),
+          blocked: database.listHiddenItems(ACCOUNT_ID, "blocked").map((item) => item.id),
         },
       });
       return;
