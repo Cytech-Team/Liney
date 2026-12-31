@@ -1933,4 +1933,15 @@ canvas.call-remote-video { aspect-ratio: auto; max-height: 320px; }
 
 .call-card.expanded { width: min(1100px, 100%); height: 100%; max-height: none; padding-top: 60px; }
 .call-card.expanded .call-expand { z-index: 1; }
+
+.call-self-video { position: absolute; left: 17px; top: 17px; z-index: 1; width: 112px; max-height: 112px; object-fit: contain; border-radius: 10px; background: #0b1119; box-shadow: 0 6px 18px rgba(0,0,0,.45); pointer-events: none; }
+.call-popout { position:absolute; right:59px; top:17px; z-index:1; width:34px; height:34px; display:grid; place-items:center; border-radius:10px; color:#adbacb; background:rgba(255,255,255,.06); }
+.call-popout:hover { color:#eef4fb; background:rgba(255,255,255,.12); }
+body.call-window { margin: 0; }
+.call-window .call-backdrop { padding: 0; overflow: hidden; background: #121a26; }
+.call-window .call-card.expanded { width: 100%; height: 100%; min-height: 0; border: 0; border-radius: 0; }
+.call-window .call-popout { right: 17px; }
+.call-window .call-card.expanded .call-self-video { width: min(220px, 28%); }
+.call-self-video.mirrored { transform: scaleX(-1); }
+.call-card.expanded .call-self-video { width: 220px; max-height: 220px; }
 .call-card.expanded .call-remote-video { flex: 1 1 0; min-height: 180px; max-height: none; }
