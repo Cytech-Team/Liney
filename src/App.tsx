@@ -39,6 +39,8 @@ import {
   LogOut,
   Forward,
   Maximize2,
+  Minimize2,
+  MonitorUp,
   Mail,
   MessageCircle,
   Mic,
@@ -9221,14 +9223,15 @@ function CallModal({
               : state === "ended"
                 ? t("สิ้นสุดการโทร")
                 : t("สายเสียง");
+  const [expanded, setExpanded] = useState(false);
   const peerLabel = chat.name || peer;
   const selectedOutput = outputDevices.find((device) => device.id === outputTarget);
   const outputLabel = outputTarget === ""
     ? t("ค่าเริ่มต้น")
     : (selectedOutput?.description || selectedOutput?.name || t("ลำโพง"));
   return <motion.div className="call-backdrop" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
-    <motion.div className="call-card" initial={{ scale: .94, y: 16 }} animate={{ scale: 1, y: 0 }} exit={{ scale: .96, y: 10 }}>
-      <button className="call-expand" type="button" aria-label={t("ปิดหน้าต่าง")} onClick={onClose}><Maximize2 size={16}/></button>
+    <motion.div className={expanded ? "call-card expanded" : "call-card"} initial={{ scale: .94, y: 16 }} animate={{ scale: 1, y: 0 }} exit={{ scale: .96, y: 10 }}>
+      <button className="call-expand" type="button" aria-label={expanded ? t("ย่อหน้าจอสาย") : t("ขยายหน้าจอสาย")} title={expanded ? t("ย่อหน้าจอสาย") : t("ขยายหน้าจอสาย")} onClick={() => setExpanded((value) => !value)}>{expanded ? <Minimize2 size={16}/> : <Maximize2 size={16}/>}</button>
       {videoCalls && videoLive ? <>{videoStalled ? <Avatar chat={chat} size="large" /> : null}<canvas className="call-remote-video" ref={attachVideoCanvas} style={videoStalled ? { display: "none" } : undefined} aria-label={t("วิดีโอจากอีกฝั่ง")} /></> : videoCalls && remoteVideoFrame ? <img className="call-remote-video" src={remoteVideoFrame} alt={t("วิดีโอจากอีกฝั่ง")} /> : <Avatar chat={chat} size="large" />}
       <h2>{peerLabel}</h2>
       <p>{status}</p>
@@ -9261,7 +9264,7 @@ function CallModal({
           </label>
           {videoCalls && state === "in-call" ? <>
             <button type="button" className={videoEnabled ? "active" : ""} disabled={!cameraAvailable || !(videoCapable || videoLive)} title={!(videoCapable || videoLive) ? t("LINE ยังไม่ได้เปิดช่องวิดีโอสำหรับสายนี้") : cameraAvailable ? (videoEnabled ? t("ปิดกล้อง") : t("เปิดกล้อง")) : t("ไม่พบกล้อง · สายยังทำงานต่อได้")} onClick={onToggleVideo}><Video size={19}/><span>{cameraAvailable ? (videoEnabled ? t("ปิดกล้อง") : t("เปิดกล้อง")) : t("ไม่มีกล้อง")}</span></button>
-            <button type="button" className={screenSharing ? "active" : ""} disabled={!(videoLive || (screenAvailable && videoCapable))} title={!(videoCapable || videoLive) ? t("LINE ยังไม่ได้เปิดช่องวิดีโอสำหรับสายนี้") : screenAvailable || videoLive ? (screenSharing ? t("หยุดแชร์หน้าจอ") : t("แชร์หน้าจอ")) : t("แชร์หน้าจอไม่ได้บนระบบนี้")} onClick={onToggleScreen}><Maximize2 size={19}/><span>{screenSharing ? t("หยุดแชร์") : t("แชร์จอ")}</span></button>
+            <button type="button" className={screenSharing ? "active" : ""} disabled={!(videoLive || (screenAvailable && videoCapable))} title={!(videoCapable || videoLive) ? t("LINE ยังไม่ได้เปิดช่องวิดีโอสำหรับสายนี้") : screenAvailable || videoLive ? (screenSharing ? t("หยุดแชร์หน้าจอ") : t("แชร์หน้าจอ")) : t("แชร์หน้าจอไม่ได้บนระบบนี้")} onClick={onToggleScreen}><MonitorUp size={19}/><span>{screenSharing ? t("หยุดแชร์") : t("แชร์จอ")}</span></button>
             {!videoLive && screenAvailable && screenTargets.length > 1 && !screenSharing ? <label className="call-device-picker" title={t("เลือกหน้าจอที่จะแชร์")}><span>{screenTargets.find((target) => target.id === screenTarget)?.name ?? t("หน้าจอ")}</span><select aria-label={t("เลือกหน้าจอที่จะแชร์")} value={screenTarget} onChange={(event) => onScreenTarget(event.target.value)}>{screenTargets.map((target) => <option key={target.id} value={target.id}>{target.name}</option>)}</select></label> : null}
           </> : null}
           <button className="hangup" type="button" onClick={onClose}><Phone size={20}/><span>{t("วางสาย")}</span></button>
