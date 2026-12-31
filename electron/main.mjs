@@ -26,6 +26,7 @@ import { channelFromManifest, resolveRuntimePaths } from "./runtime-paths.mjs";
 import { getFlatpakMigrationStatus, runPendingFlatpakMigration, scheduleFlatpakMigration } from "./flatpak-migration.mjs";
 import { isPermittedNavigation } from "./navigation.mjs";
 import { CONTENT_SECURITY_POLICY } from "./csp.mjs";
+import { allowCallWindow } from "./call-window.mjs";
 import { normalizeExternalUrl } from "./external-links.mjs";
 import { autostartEntry } from "./autostart.mjs";
 import { handleLineyMediaRequest } from "./media-protocol.mjs";
@@ -707,10 +708,7 @@ function createWindow(label="main", opts={}) {
       },1000);
     });
   }
-  win.webContents.setWindowOpenHandler(({url})=>{
-    if(/^https?:\/\//.test(url)) void shell.openExternal(url);
-    return {action:"deny"};
-  });
+  allowCallWindow(win, url=>shell.openExternal(url), {title:"Liney",icon});
   win.webContents.on("will-navigate",(event,url)=>{
     if(!isPermittedNavigation(url, process.env.LINEY_ELECTRON_DEV_URL)) event.preventDefault();
   });
