@@ -5,11 +5,26 @@ type Send = (vp8: Uint8Array, keyframe: boolean) => void;
 
 let stop: (() => void) | null = null;
 
+/** What we are sending, so the call window can show it back to us. */
+let sending: MediaStream | null = null;
+let preview: HTMLVideoElement | null = null;
+
+export function attachSelfPreview(element: HTMLVideoElement | null): void {
+  preview = element;
+  if (element) element.srcObject = sending;
+}
+
+function showSelf(stream: MediaStream | null): void {
+  sending = stream;
+  if (preview) preview.srcObject = stream;
+}
+
 /** Stops whichever capture is running. */
 export function stopCamera(): void {
   generation++;
   stop?.();
   stop = null;
+  showSelf(null);
 }
 
 /** A capture that opens after another stop or start is closed again. */
@@ -97,6 +112,7 @@ async function wanted(request: Promise<MediaStream>): Promise<MediaStream | null
 
 function encodeTrack(stream: MediaStream, send: Send, bitrate: number): void {
   const track = stream.getVideoTracks()[0]!;
+  showSelf(stream);
   const Processor = (window as unknown as { MediaStreamTrackProcessor: TrackProcessor }).MediaStreamTrackProcessor;
   encode(new Processor({ track }).readable, () => track.stop(), send, bitrate);
 }

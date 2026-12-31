@@ -107,7 +107,7 @@ import { chatPreviewParts } from "./lib/chat-preview";
 import { canLeaveChatFromList } from "./lib/chat-context-menu";
 import { buildMentionMetadata, mentionQueryAt, parseMessageMentions, type MentionCandidate, type MentionOption, type MessageMention } from "./lib/mentions";
 import { pendingNotificationJump } from "./lib/notification-jump";
-import { showCameraOff, startCamera, startScreen, stopCamera } from "./lib/vp8-camera";
+import { attachSelfPreview, showCameraOff, startCamera, startScreen, stopCamera } from "./lib/vp8-camera";
 import { attachVideoCanvas, onVideoDecodeError, pushVideoFrame, resetVideoPlayer } from "./lib/vp8-player";
 import { MarketingSite, type MarketingView } from "./marketing/MarketingSite";
 import {
@@ -9233,6 +9233,7 @@ function CallModal({
     <motion.div className={expanded ? "call-card expanded" : "call-card"} initial={{ scale: .94, y: 16 }} animate={{ scale: 1, y: 0 }} exit={{ scale: .96, y: 10 }}>
       <button className="call-expand" type="button" aria-label={expanded ? t("ย่อหน้าจอสาย") : t("ขยายหน้าจอสาย")} title={expanded ? t("ย่อหน้าจอสาย") : t("ขยายหน้าจอสาย")} onClick={() => setExpanded((value) => !value)}>{expanded ? <Minimize2 size={16}/> : <Maximize2 size={16}/>}</button>
       {videoCalls && videoLive ? <>{videoStalled ? <Avatar chat={chat} size="large" /> : null}<canvas className="call-remote-video" ref={attachVideoCanvas} style={videoStalled ? { display: "none" } : undefined} aria-label={t("วิดีโอจากอีกฝั่ง")} /></> : videoCalls && remoteVideoFrame ? <img className="call-remote-video" src={remoteVideoFrame} alt={t("วิดีโอจากอีกฝั่ง")} /> : <Avatar chat={chat} size="large" />}
+      {videoCalls && videoLive && (videoEnabled || screenSharing) ? <video className={screenSharing ? "call-self-video" : "call-self-video mirrored"} ref={attachSelfPreview} autoPlay muted playsInline aria-label={t("ภาพที่คุณกำลังส่ง")} /> : null}
       <h2>{peerLabel}</h2>
       <p>{status}</p>
       {error ? <div className="call-note call-error" role="status" aria-live="polite">{td(error)}</div> : null}
