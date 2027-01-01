@@ -35,7 +35,7 @@ export {
   type CallSessionState,
 } from "@evex/linejs/call";
 
-export const LINEJS_VERSION = "3.6.14";
+export const LINEJS_VERSION = "3.6.15";
 export type LineClient = Client;
 
 /**

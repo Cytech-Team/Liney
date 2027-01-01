@@ -5,7 +5,7 @@
     "": {
       "name": "liney",
       "dependencies": {
-        "@evex/linejs": "npm:@jsr/evex__linejs@3.6.14",
+        "@evex/linejs": "npm:@jsr/evex__linejs@3.6.15",
         "@jsr/evex__linejs-types": "^3.5.0",
         "@jsr/evex__loose-types": "^1.0.1",
         "@noble/ciphers": "^2.2",
@@ -65,7 +65,7 @@
     },
   },
   "patchedDependencies": {
-    "@jsr/evex__linejs@3.6.14": "patches/@jsr%2Fevex__linejs@3.6.14.patch",
+    "@jsr/evex__linejs@3.6.15": "patches/@jsr%2Fevex__linejs@3.6.15.patch",
     "lucide-react@1.41.0": "patches/lucide-react@1.41.0.patch",
   },
   "packages": {
@@ -87,9 +87,9 @@
 
     "@electron/windows-sign": ["@electron/windows-sign@1.2.2", "", { "dependencies": { "cross-dirname": "^0.1.0", "debug": "^4.3.4", "fs-extra": "^11.1.1", "minimist": "^1.2.8", "postject": "^1.0.0-alpha.6" }, "bin": { "electron-windows-sign": "bin/electron-windows-sign.js" } }, "sha512-dfZeox66AvdPtb2lD8OsIIQh12Tp0GNCRUDfBHIKGpbmopZto2/A8nSpYYLoedPIHpqkeblZ/k8OV0Gy7PYuyQ=="],
 
-    "@evex-dev/linejs-types": ["@evex-dev/linejs-types@3.6.14", "", { "optionalDependencies": { "@types/node": "^24.19.4" } }, "sha512-b6HnHSDp7fHpCFHJJTkbpZ/mk1bm4SC73MyuayH2zJU2LTIGfCeZfu9nJzUjIezdWPZ9931bVV3a829PUOqZLA=="],
+    "@evex-dev/linejs-types": ["@evex-dev/linejs-types@3.6.15", "", { "optionalDependencies": { "@types/node": "^24.19.5" } }, "sha512-BYKciP3jF8mMJ0R+Of4+OHfgM2SkZSZsLFbmqqwXmOevTTjOclT/YNPqlilfw21PJA5OVWvBfVpBrIOumKot6w=="],
 
-    "@evex/linejs": ["@jsr/evex__linejs@3.6.14", "https://npm.jsr.io/~/11/@jsr/evex__linejs/3.6.14.tgz", { "dependencies": { "@evex-dev/linejs-types": "^3.6.14", "@noble/ciphers": "^2.2.0", "@types/crypto-js": "^4.2.2", "@types/thrift": "^0.10.17", "crypto-js": "^4.2.0", "curve25519-js": "^0.0.4", "node-bignumber": "^1.2.2", "node-int64": "^0.4.0", "opusscript": "^0.1.1", "thrift": "^0.25.0", "tweetnacl": "^1.0.3", "undici": "^7.30.5" } }, "sha512-r4+GXDkPCn/oGtTsSU//yfOv4BNqt7QsMmIoNYko9Ey+8roFZvqufoQ9oeI5yO8RbiYKib++EgVPU3sA56K7Jw=="],
+    "@evex/linejs": ["@jsr/evex__linejs@3.6.15", "https://npm.jsr.io/@jsr/evex__linejs/-/evex__linejs-3.6.15.tgz", { "dependencies": { "@evex-dev/linejs-types": "^3.6.15", "@noble/ciphers": "^2.5.0", "@types/crypto-js": "^4.2.2", "@types/thrift": "^0.10.17", "crypto-js": "^4.2.0", "curve25519-js": "^0.0.4", "node-bignumber": "^1.2.2", "node-int64": "^0.4.0", "opusscript": "^0.1.1", "thrift": "^0.25.0", "tweetnacl": "^1.0.3", "undici": "^7.30.5" } }, "sha512-PhQekePYzR1L2JssLIzkBFu+6DhuQj8c4Is7O1EuWFPUVIALDkz7BmiWBFZv9kFDx/EIoJBK4SskG8qsQasfHQ=="],
 
     "@isaacs/fs-minipass": ["@isaacs/fs-minipass@4.0.1", "", { "dependencies": { "minipass": "^7.0.4" } }, "sha512-wgm9Ehl2jpeqP3zw/7mo3kRHFp5MEDhqAdwy1fTGkHAwnkGOVsgpvQhL8B5n1qlb01jV3n/bI0ZfZp5lWA1k4w=="],
 
@@ -974,6 +974,8 @@
     "@electron/windows-sign/fs-extra": ["fs-extra@11.3.1", "", { "dependencies": { "graceful-fs": "^4.2.0", "jsonfile": "^6.0.1", "universalify": "^2.0.0" } }, "sha512-eXvGGwZ5CL17ZSwHWd3bbgk7UUpF6IFHtP57NYYakPvHOs8GDgDe5KJI36jIJzDkJ6eJjuzRA8eBQb6SkKue0g=="],
 
     "@evex-dev/linejs-types/@types/node": ["@types/node@24.19.5", "", { "dependencies": { "undici-types": ">=7.24.0 <7.24.7" } }, "sha512-ec/rFZqAUZi/EC7ULlCz+5PA1LhVyJRuKosNWxIwxqmTBl2s3HrNfHePxJboPKzzjPl4POoSp1b0bSyrjz2sRQ=="],
+
+    "@evex/linejs/@noble/ciphers": ["@noble/ciphers@2.5.0", "", {}, "sha512-8GB6VZwFrAex77/Mu3UBHhoTKxod8lc0yXxoGyhhyp9uXDLBVE4LoIQCJyOcQInmU7s7GcT0jqa3Vm7aTu7Xww=="],
 
     "@evex/linejs/thrift": ["thrift@0.25.0", "", { "dependencies": { "browser-or-node": "^1.2.1", "isomorphic-ws": "^4.0.1", "node-int64": "^0.4.0", "uuid": "^11.1.1", "ws": "^8.21.0" } }, "sha512-Eaei7TIK9bBwD5wQwAU3RLs51ZIsyq0weKNv4gDNpM1XyaFPcA1AkwG/UjLmu89te4vUqWmAbn1mNGe++fkb9A=="],
 

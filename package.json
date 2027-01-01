@@ -34,7 +34,7 @@
     "build:flatpak": "sh scripts/build-flatpak.sh"
   },
   "dependencies": {
-    "@evex/linejs": "npm:@jsr/evex__linejs@3.6.14",
+    "@evex/linejs": "npm:@jsr/evex__linejs@3.6.15",
     "@tanstack/react-virtual": "^3.14.13",
     "argparse": "^2.0.1",
     "builder-util-runtime": "9.7.0",
@@ -96,7 +96,7 @@
   "repository": "https://github.com/Cytech-Team/Liney",
   "patchedDependencies": {
     "lucide-react@1.41.0": "patches/lucide-react@1.41.0.patch",
-    "@jsr/evex__linejs@3.6.14": "patches/@jsr%2Fevex__linejs@3.6.14.patch"
+    "@jsr/evex__linejs@3.6.15": "patches/@jsr%2Fevex__linejs@3.6.15.patch"
   },
   "main": "electron/main.mjs",
   "build": {
