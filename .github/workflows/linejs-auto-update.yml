@@ -5,6 +5,7 @@ on:
     paths:
       - 'package.json'
       - 'bun.lock'
+      - 'patches/@jsr%2Fevex__linejs@*.patch'
       - 'engine/linejs/**'
       - 'scripts/*linejs*'
       - '.github/workflows/linejs-auto-update.yml'
@@ -88,7 +89,7 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git checkout -B "$branch"
-          git add package.json bun.lock engine/linejs/adapter.ts
+          git add package.json bun.lock engine/linejs/adapter.ts patches
           git commit -m "deps(linejs): update to v${VERSION}"
           git push --force-with-lease origin "HEAD:${branch}"
 

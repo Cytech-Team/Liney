@@ -4,7 +4,10 @@
   The updater chooses the highest published, non-yanked stable semantic version;
   it does not install prerelease packages or a GitHub-only, unpublished tag.
 - **Dependency:** exact `npm:@jsr/evex__linejs@VERSION` pin, lockfile, and
-  `LINEJS_VERSION` in the adapter are advanced together.
+  `LINEJS_VERSION` in the adapter are advanced together. Liney's local
+  `patchedDependencies` entry is re-keyed and its patch file renamed for the
+  candidate version. If Bun reports that the patch no longer applies, the
+  updater restores the current pin and fails so the patch is rebased first.
 - **GitHub Actions:** every six hours (and manually) the LINEJS update workflow
   checks JSR. When a newer stable version exists, it builds and tests the
   candidate and opens an **unmerged PR** with upstream notes and the review

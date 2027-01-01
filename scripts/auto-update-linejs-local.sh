@@ -52,6 +52,7 @@ if [ -n "$(git status --porcelain --untracked-files=normal)" ]; then
 fi
 BACKUP=$(mktemp -d "$STATE_DIR/linejs-update.XXXXXX")
 cp package.json bun.lock engine/linejs/adapter.ts "$BACKUP/"
+cp -a patches "$BACKUP/patches"
 UPDATED=0
 
 rollback() {
@@ -61,6 +62,7 @@ rollback() {
     cp "$BACKUP/package.json" package.json
     cp "$BACKUP/bun.lock" bun.lock
     cp "$BACKUP/adapter.ts" engine/linejs/adapter.ts
+    rm -rf patches && cp -a "$BACKUP/patches" patches
     "$BUN" install --frozen-lockfile >/dev/null 2>&1 || true
     printf 'failed version=%s at=%s\n' "$BEFORE" "$(date -Is)" > "$STATUS_FILE"
   fi

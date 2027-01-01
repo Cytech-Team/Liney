@@ -1,7 +1,8 @@
 import { expect, test } from "bun:test";
 import { buildRtp, deriveSrtpContext, parseRtp, SRTP_KEYING_LEN, srtpDecrypt, srtpEncrypt } from "@evex/linejs/call";
 
-// Guards patches/ for evex-dev/linejs#332: fails if a LINEJS update drops the fix.
+// Guards evex-dev/linejs#332: absorbed upstream in LINEJS 3.6.15, but a
+// compatibility-floor guard so a later update cannot drop the fix silently.
 test("SRTP receive follows a sequence wrap, including reordering across it", async () => {
   const keying = new Uint8Array(SRTP_KEYING_LEN).fill(7);
   const send = await deriveSrtpContext(keying);
