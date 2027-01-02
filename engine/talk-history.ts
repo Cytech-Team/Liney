@@ -69,3 +69,15 @@ export function additionalTalkHistoryBoxIds(
       .filter((id) => Boolean(id) && !joined.has(id)),
   )];
 }
+
+type UnreadRow = { unread?: number; lastMessageTime?: number };
+
+/**
+ * LINE's unread count, unless this snapshot has none or is older than the saved
+ * row. A missing count is not "read", so it must not clear the saved one.
+ */
+export function resolveUnread(current: UnreadRow, known: UnreadRow): number {
+  const time = Number(current.lastMessageTime ?? 0);
+  const stale = time > 0 && time < Number(known.lastMessageTime ?? 0);
+  return current.unread === undefined || stale ? Number(known.unread ?? 0) : current.unread;
+}
