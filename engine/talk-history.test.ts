@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { additionalTalkHistoryBoxIds, LINE_SYSTEM_ACCOUNT_MID, shouldRetryTalkHistory, talkMessageBoxHasHistory, talkMessageBoxHistoryState } from "./talk-history";
+import { additionalTalkHistoryBoxIds, LINE_SYSTEM_ACCOUNT_MID, shouldRetryTalkHistory, talkMessageBoxHasHistory, talkMessageBoxHistoryState, resolveUnread } from "./talk-history";
 
 describe("Talk message-box history discovery", () => {
   test("keeps historical rooms that are absent from the active joined-chat list", () => {
@@ -55,5 +55,21 @@ describe("Talk message-box history discovery", () => {
     expect(shouldRetryTalkHistory({ messageId: "last" }, 0)).toBe(true);
     expect(shouldRetryTalkHistory({ messageId: "last" }, 1)).toBe(false);
     expect(shouldRetryTalkHistory(undefined, 0)).toBe(false);
+  });
+});
+
+describe("Talk unread count", () => {
+  const known = { unread: 3, lastMessageTime: 200 };
+
+  test("keeps the saved count when the snapshot has none or is older", () => {
+    expect(resolveUnread({ lastMessageTime: 0 }, known)).toBe(3);
+    expect(resolveUnread({ lastMessageTime: 200 }, known)).toBe(3);
+    expect(resolveUnread({ unread: 0, lastMessageTime: 100 }, known)).toBe(3);
+  });
+
+  test("accepts a current count, including a read on another device", () => {
+    expect(resolveUnread({ unread: 0, lastMessageTime: 200 }, known)).toBe(0);
+    expect(resolveUnread({ unread: 5, lastMessageTime: 300 }, known)).toBe(5);
+    expect(resolveUnread({ unread: 0, lastMessageTime: 0 }, known)).toBe(0);
   });
 });

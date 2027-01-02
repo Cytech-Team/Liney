@@ -92,6 +92,7 @@ import {
   LINE_SYSTEM_ACCOUNT_MID,
   talkMessageBoxHistoryState,
   talkMessageBoxId,
+  resolveUnread,
 } from "./talk-history";
 import { flexAltText, parseFlexMessage } from "./flex";
 import { parseRichMessage } from "./rich";
@@ -2503,7 +2504,7 @@ async function normalizeTalkChat(chat: any, box: any, historyState = talkMessage
     avatarUrl,
     preview,
     ...(previewEmoji.length ? { previewEmoji } : {}),
-    unread: Number(box?.unreadCount ?? 0),
+    unread: box?.unreadCount == null ? undefined : Number(box.unreadCount),
     lastMessageTime: historyState === "new" ? 0 : talkBoxLastTime(box),
     favoriteTimestamp,
     pinned: favoriteTimestamp > 0,
@@ -2740,6 +2741,7 @@ function mergeKnownTalkChats(remote: any[]): any[] {
       name: usefulName ? currentName : known.name,
       avatarUrl: current.avatarUrl || known.avatarUrl,
       preview: current.preview || known.preview,
+      unread: resolveUnread(current, known),
       lastMessageTime: Math.max(Number(current.lastMessageTime ?? 0), Number(known.lastMessageTime ?? 0)),
       historyState: known.historyState === "available" ? "available" : current.historyState ?? known.historyState ?? "available",
       identityKey: profileIdentityKey || current.identityKey || known.identityKey,
@@ -3176,7 +3178,7 @@ async function loadOpenChatList(persist = true, canPersist: () => boolean = () =
       avatarUrl: cdnUrl(chat?.raw?.chatImageObsHash),
       preview,
       ...(previewEmoji.length ? { previewEmoji } : {}),
-      unread: Number(status?.otherStatus?.unreadMessageCount ?? 0),
+      unread: status?.otherStatus?.unreadMessageCount == null ? undefined : Number(status.otherStatus.unreadMessageCount),
       memberCount: Number(status?.otherStatus?.memberCount ?? 0),
       lastMessageTime: Number(last?.createdTime ?? 0),
       raw: normalize(chat.raw),
@@ -3185,7 +3187,9 @@ async function loadOpenChatList(persist = true, canPersist: () => boolean = () =
   const byId = new Map<string, any>(result.map((chat) => [String(chat.id), chat]));
   for (const known of database.listChats(ACCOUNT_ID, "openchat")) {
     if (leftChatIds.has(known.id)) continue;
-    if (!byId.has(known.id)) byId.set(known.id, known);
+    const current = byId.get(known.id);
+    if (!current) byId.set(known.id, known);
+    else current.unread = resolveUnread(current, known);
   }
   const merged = [...byId.values()].filter((chat) => !leftChatIds.has(String(chat.id)));
   if (!merged.length && joinedError) throw joinedError;
